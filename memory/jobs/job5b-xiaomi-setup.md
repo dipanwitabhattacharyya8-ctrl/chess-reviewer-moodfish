@@ -1,0 +1,11 @@
+# Job 5b — Xiaomi 17 Setup & Real Test (Planned)
+- **Goal:** Set up and verify Moodfish Overlay on the Xiaomi 17 (`SM8850`, HyperOS 3) after `CHECK.md` fixes and `run_check_suite.py` pass on OnePlus 13.
+- **Status:** PENDING.
+- **Manual steps required on Xiaomi 17 (HyperOS 3):**
+  - Developer options -> **Install via USB** (ON)
+  - Developer options -> **USB debugging (Security settings)** (ON; Mi account sign-in required for `settings put`)
+  - App info -> Battery saver -> **No restrictions** (and Autostart ON / app lock in Recents)
+- **Pass/Fail Checks:**
+  - [ ] Phantom-process killer disabled via `settings put global settings_enable_monitor_phantom_procs false` and verified across reboot; undo steps recorded.
+  - [ ] `levels_game.py` (`0 late`) and `verification/run_check_suite.py` pass on Xiaomi 17.
+  - [ ] Real game check (clocks, moves, result banners, crash recovery).

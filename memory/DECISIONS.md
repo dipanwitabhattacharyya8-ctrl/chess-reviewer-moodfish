@@ -1,0 +1,23 @@
+# DECISIONS.md — One Line per Decision
+
+- 2026-12-20 | Engine runs on phone, offline only (`INTERNET`/`ACCESS_NETWORK_STATE` removed) | Owner rule; no LAN/cloud offload and no network permissions.
+- 2026-12-20 | Bundle Moodfish v3.3 natively as `jniLibs/arm64-v8a/lib*.so` (keeping Stockfish 19 + Maia-3 23M sidecar) | Route (a) in `FEASIBILITY.md`: no Termux, no bridge, no internet.
+- 2026-12-20 | Hint mode only; Review mode hidden/removed; `"Moodfish's move"` / `"Moodfish resigns"` copy | Matches Moodfish's human-like play design instead of Stockfish best-move grading.
+- 2026-12-20 | Single level setting (11 presets + Custom 400–3000 step 50 + Full power + Calm/Persistent); friend profiles cut | Simplifies UI while keeping screen result OCR and local Game Log.
+- 2026-12-20 | Keep `HOME`/`XDG_DATA_HOME` set and never send `ucinewgame` on resume/restart, noting v3.3 uses `MemorySession` | Preserves in-process count; cross-kill persistence requires engine change (forbidden in Job 3).
+- 2026-12-20 | Whole-screen capture (`createConfigForDefaultDisplay()`) stays default; app-only capture is a Job 5 experiment | Owner decision (`HARDWARE-PLAN.md` rev 3); keeps overlay/cross-app behaviour intact.
+- 2026-12-20 | Core pinning (`files/pin_slower_cores`, `taskset 3f`) kept OFF by default | Slightly cooler (`+2.2` vs `+2.6 °C`, peak CPU `39.0` vs `40.1 °C`) but failed `levels_pinned.json` with 1 late move in `engine mode` (`2612 ms`).
+- 2026-12-20 | Export source + reports + `SWAP.diff` (no binaries, fresh history) to private `chess-reviewer-moodfish` | Lets another AI review Job 3/4 cleanly without leaking weights or upstream git history.
+- 2026-12-20 | Earlier move detection from faster `captureAndProcess` accepted (D1 option a) | `SILICON-MAP.md` rev 2: saves latency without altering per-frame values or Moodfish logic.
+- 2026-12-20 | 1-second idle capture checks (K1/C4) allowed only if `M7` game-start test passes on both phones (D2) | Prevents missing fast opening moves after idle detach.
+- 2026-12-20 | Do not use Hexagon NPU (`qnn-htp-fp32` / `qnn-htp-fp16`) for Maia-3 23M | Failed 500-pos gate (`497/500` no-Einsum, `498/500` orig) due to forced FP16 math (`45 MB` context) and ran `86–103 ms` vs `36–39 ms` CPU.
+- 2026-12-20 | Wire Adreno GPU (`qnn-gpu`, FP32, `maia3-23m-noeinsum.graph`) behind `"AI chip"` switch (OFF by default) via local `AF_UNIX` JNI server + 7 KB shim | Passed 500/500 gate (`max_diff=9e-06` vs stock ORT 1.32.0 CPU) at `9.58 ms` median (`4.1×` faster than CPU); shim keeps untouched CPU path when OFF and requires zero `INTERNET` permission.
+- 2026-12-20 | Use `settings put global settings_enable_monitor_phantom_procs false` instead of `set_sync_disabled_for_tests` | Avoids freezing all server-pushed feature flags phone-wide; must verify reboot persistence and document undo commands.
+- 2026-12-20 | Adopt `memory/` + `AGENTS.md` + `verification/run_check_suite.py` before pushing any job | Gives persistent cross-session state and repeatable regression gates without altering tests silently.
+- 2026-12-20 | Screen-reading energy target is 100× less energy with zero change to Moodfish's moves/timing (whole-app ceiling ~5–15×, unmeasured) | Owner goal (`HARDWARE-PLAN.md` / `SILICON-MAP.md`); engine share bounds whole-app gains.
+- 2026-12-20 | Measure energy using battery charge counter (not %), repeat runs in alternating order, include overlay-off control run, on both phones | Battery % is too coarse and order/drift confound comparisons.
+- 2026-12-20 | Accept earlier move detection; keep 1-second idle checks only if games still start cleanly when a bot moves immediately when board appears (`M7`) | Prevents missing move 1 / `ucinewgame` after idle detach.
+- 2026-12-20 | Keep whole-screen capture default, engine on the phone, app offline | Fixed owner constraints.
+- 2026-12-20 | Job 4 (NPU/GPU Maia) is for fun; keep AI-chip switch OFF by default | Exploratory acceleration; CPU ORT 1.32.0 remains the reference default.
+- 2026-12-20 | Work order after Job 4: (1) `memory/` push, (2) `CHECK.md` fixes + `run_check_suite.py`, (3) Xiaomi 17 setup + real test, (4) efficiency job | Sequences correctness/regression safety and dual-phone setup ahead of optimization.
+- 2026-12-20 | Xiaomi 17 (HyperOS 3) requires manual setup: Install via USB, USB debugging (Security settings), Battery "No restrictions" | HyperOS blocks `adb install` / `settings put` / background execution without manual toggles.

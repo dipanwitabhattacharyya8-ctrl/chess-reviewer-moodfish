@@ -21,7 +21,7 @@ index 7e6e994..6ada977 100644
 +    implementation 'com.google.mlkit:text-recognition:16.0.1'
  }
 diff --git a/overlay-reviewer/app/src/main/AndroidManifest.xml b/overlay-reviewer/app/src/main/AndroidManifest.xml
-index 4ad6623..abc54e7 100644
+index 4ad6623..bdb69bf 100644
 --- a/overlay-reviewer/app/src/main/AndroidManifest.xml
 +++ b/overlay-reviewer/app/src/main/AndroidManifest.xml
 @@ -1,13 +1,19 @@
@@ -46,7 +46,17 @@ index 4ad6623..abc54e7 100644
          android:icon="@mipmap/ic_launcher"
          android:label="@string/app_name"
          android:roundIcon="@mipmap/ic_launcher_round"
-@@ -26,6 +32,11 @@
+@@ -15,6 +21,9 @@
+         android:extractNativeLibs="true"
+         android:theme="@style/Theme.ChessOverlayReviewer">
+ 
++        <uses-native-library android:name="libOpenCL.so" android:required="false" />
++        <uses-native-library android:name="libcdsprpc.so" android:required="false" />
++
+         <activity
+             android:name=".MainActivity"
+             android:exported="true"
+@@ -26,6 +35,11 @@
              </intent-filter>
          </activity>
  
@@ -8672,7 +8682,7 @@ index 41d43ab..803d0bc 100644
       * In a single legal chess move, at most 4 squares change (e.g., castling changes 4 squares).
       * If more than 4 squares differ between two positions (and it wasn't a 2-move pair),
 diff --git a/overlay-reviewer/app/src/main/java/com/chess/overlay/ChessEngine.kt b/overlay-reviewer/app/src/main/java/com/chess/overlay/ChessEngine.kt
-index bfdd952..940866f 100644
+index bfdd952..7a9e2be 100644
 --- a/overlay-reviewer/app/src/main/java/com/chess/overlay/ChessEngine.kt
 +++ b/overlay-reviewer/app/src/main/java/com/chess/overlay/ChessEngine.kt
 @@ -1,28 +1,57 @@
@@ -8736,7 +8746,7 @@ index bfdd952..940866f 100644
  
      @Volatile
      private var process: Process? = null
-@@ -32,165 +61,531 @@ class ChessEngine(private val context: Context) {
+@@ -32,165 +61,544 @@ class ChessEngine(private val context: Context) {
      private var reader: BufferedReader? = null
      @Volatile
      private var isEngineReady = false
@@ -8753,7 +8763,8 @@ index bfdd952..940866f 100644
 +    @Volatile
 +    var currentState: EngineState = EngineState.NOT_RUNNING
 +        private set
-+
+ 
+-    suspend fun startEngine(): Boolean = withContext(Dispatchers.IO) {
 +    init {
 +        UciLogger.init(context)
 +    }
@@ -8785,8 +8796,7 @@ index bfdd952..940866f 100644
 +            }
 +        }
 +    }
- 
--    suspend fun startEngine(): Boolean = withContext(Dispatchers.IO) {
++
 +    suspend fun startEngine(config: EngineConfig): Boolean = withContext(Dispatchers.IO) {
 +        isShuttingDown = false
          ioMutex.withLock {
@@ -8840,6 +8850,19 @@ index bfdd952..940866f 100644
 +            val pb = ProcessBuilder(cmd)
 +            pb.environment()["HOME"] = homeDir.absolutePath
 +            pb.environment()["XDG_DATA_HOME"] = xdgDataDir.absolutePath
++            val aiChipEnabled = PreferencesManager.isAiChipEnabled(context) || File(context.filesDir, "enable_ai_chip").exists()
++            if (aiChipEnabled) {
++                val sockPath = MaiaQnnServer.start(context)
++                if (sockPath != null) {
++                    pb.environment()["MOODFISH_MAIA_SOCK"] = sockPath
++                    UciLogger.log("AI_CHIP_ACTIVE sock=$sockPath backend=qnn-gpu")
++                } else {
++                    UciLogger.log("AI_CHIP_FALLBACK_CPU")
++                }
++            } else {
++                MaiaQnnServer.stop()
++                UciLogger.log("AI_CHIP_OFF backend=cpu")
++            }
              pb.redirectErrorStream(true)
              val proc = pb.start()
              process = proc
@@ -9005,9 +9028,8 @@ index bfdd952..940866f 100644
 -        return File(context.filesDir, "stockfish")
 +        modeOpt?.let { writeLineLocked(out, "setoption name $it value ${config.mode.uciValue}") }
 +        lastAppliedConfig = config
-     }
- 
--    suspend fun newGame() = withContext(Dispatchers.IO) {
++    }
++
 +    private suspend fun applyConfigLocked(config: EngineConfig, timeoutMs: Long): Boolean {
 +        if (lastAppliedConfig == config) return true
 +        val w = writer ?: return false
@@ -9023,8 +9045,9 @@ index bfdd952..940866f 100644
 +            }
 +            false
 +        } ?: false
-+    }
-+
+     }
+ 
+-    suspend fun newGame() = withContext(Dispatchers.IO) {
 +    suspend fun newGame(config: EngineConfig): Boolean = withContext(Dispatchers.IO) {
 +        isShuttingDown = false
          ioMutex.withLock {
@@ -9364,7 +9387,7 @@ index bfdd952..940866f 100644
          val proc = process
          val out = writer
          val inp = reader
-@@ -198,14 +593,79 @@ class ChessEngine(private val context: Context) {
+@@ -198,14 +606,80 @@ class ChessEngine(private val context: Context) {
          writer = null
          reader = null
  
@@ -9394,6 +9417,7 @@ index bfdd952..940866f 100644
 +        if (rootPid != null) {
 +            killDescendantsByPpid(rootPid)
 +        }
++        MaiaQnnServer.stop()
 +    }
 +
 +    private fun extractPid(proc: Process?): Int? {
@@ -10129,7 +10153,7 @@ index 0000000..577ebc0
 +    }
 +}
 diff --git a/overlay-reviewer/app/src/main/java/com/chess/overlay/MainActivity.kt b/overlay-reviewer/app/src/main/java/com/chess/overlay/MainActivity.kt
-index bd60729..e74b15e 100644
+index bd60729..7bc4ae7 100644
 --- a/overlay-reviewer/app/src/main/java/com/chess/overlay/MainActivity.kt
 +++ b/overlay-reviewer/app/src/main/java/com/chess/overlay/MainActivity.kt
 @@ -1,29 +1,40 @@
@@ -10185,7 +10209,7 @@ index bd60729..e74b15e 100644
              } else {
                  Toast.makeText(this, "Screen capture permission is required to read the board", Toast.LENGTH_SHORT).show()
              }
-@@ -54,11 +65,12 @@ class MainActivity : AppCompatActivity() {
+@@ -54,11 +65,19 @@ class MainActivity : AppCompatActivity() {
          setContentView(binding.root)
  
          applySystemBarInsets()
@@ -10199,10 +10223,17 @@ index bd60729..e74b15e 100644
 +        syncConfigViews(PreferencesManager.getPendingConfig(this))
 +        renderStatus(OverlayService.instance?.getCurrentStatus())
 +        renderGameLog()
++        if (intent?.getBooleanExtra("bench_gpu_server", false) == true) {
++            UciLogger.init(applicationContext)
++            Thread {
++                val sock = MaiaQnnServer.start(applicationContext)
++                UciLogger.log("BENCH_GPU_SERVER sock=${sock ?: "FAILED"}")
++            }.start()
++        }
      }
  
      private fun applySystemBarInsets() {
-@@ -76,6 +88,17 @@ class MainActivity : AppCompatActivity() {
+@@ -76,6 +95,17 @@ class MainActivity : AppCompatActivity() {
          OverlayService.onServiceStateChanged = { running ->
              runOnUiThread {
                  updateOverlayToggleButton(running)
@@ -10220,7 +10251,7 @@ index bd60729..e74b15e 100644
              }
          }
      }
-@@ -83,57 +106,189 @@ class MainActivity : AppCompatActivity() {
+@@ -83,57 +113,200 @@ class MainActivity : AppCompatActivity() {
      override fun onStop() {
          super.onStop()
          OverlayService.onServiceStateChanged = null
@@ -10234,8 +10265,8 @@ index bd60729..e74b15e 100644
 +        syncConfigViews(PreferencesManager.getPendingConfig(this))
 +        renderStatus(OverlayService.instance?.getCurrentStatus())
 +        renderGameLog()
-     }
- 
++    }
++
 +    private fun buildLevelButtons() {
 +        val density = resources.displayMetrics.density
 +        val marginPx = (3 * density).toInt()
@@ -10275,8 +10306,8 @@ index bd60729..e74b15e 100644
 +            binding.gridLevels.addView(btn)
 +            levelButtons.add(elo to btn)
 +        }
-+    }
-+
+     }
+ 
 +    @SuppressLint("BatteryLife")
      private fun setupButtons() {
          binding.btnGrantOverlay.setOnClickListener {
@@ -10376,6 +10407,16 @@ index bd60729..e74b15e 100644
 +                applyConfig(cur.copy(mode = mode))
 +            }
 +        }
++
++        binding.switchAiChip.setOnCheckedChangeListener { _, isChecked ->
++            if (suppressUiCallbacks) return@setOnCheckedChangeListener
++            PreferencesManager.setAiChipEnabled(this, isChecked)
++            Toast.makeText(
++                this,
++                if (isChecked) "AI chip ON (applies next overlay start)" else "AI chip OFF (CPU, applies next overlay start)",
++                Toast.LENGTH_SHORT
++            ).show()
++        }
 +    }
 +
 +    private fun syncConfigViews(cfg: EngineConfig) {
@@ -10386,7 +10427,7 @@ index bd60729..e74b15e 100644
 +                val selected = !cfg.fullPower && cfg.elo == elo
 +                btn.backgroundTintList = ColorStateList.valueOf(if (selected) accentColor else 0xFF263238.toInt())
 +                btn.strokeColor = ColorStateList.valueOf(if (selected) 0xFF81C784.toInt() else 0xFF455A64.toInt())
-             }
++            }
 +            binding.btnFullPower.backgroundTintList = ColorStateList.valueOf(
 +                if (cfg.fullPower) 0xFFD84315.toInt() else 0xFF263238.toInt()
 +            )
@@ -10405,7 +10446,8 @@ index bd60729..e74b15e 100644
 +                binding.rbModePersistent.isChecked = true
 +            } else {
 +                binding.rbModeCalm.isChecked = true
-+            }
+             }
++            binding.switchAiChip.isChecked = PreferencesManager.isAiChipEnabled(this)
 +        } finally {
 +            suppressUiCallbacks = false
          }
@@ -10426,7 +10468,7 @@ index bd60729..e74b15e 100644
      private fun maybeRequestNotificationPermission() {
          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
              val granted = ContextCompat.checkSelfPermission(
-@@ -146,31 +301,49 @@ class MainActivity : AppCompatActivity() {
+@@ -146,31 +319,49 @@ class MainActivity : AppCompatActivity() {
          }
      }
  
@@ -10484,12 +10526,12 @@ index bd60729..e74b15e 100644
 +        if (entries.isEmpty()) {
 +            binding.tvGameLog.text = "No games logged yet."
 +            return
-         }
++        }
 +        val sb = StringBuilder()
 +        for (e in entries.take(20)) {
 +            if (sb.isNotEmpty()) sb.append('\n')
 +            sb.append("${e.dateText} | ${e.levelLabel} | ${e.mode} | ${e.result} (${e.endedBy})")
-+        }
+         }
 +        if (entries.size > 20) {
 +            sb.append("\n…and ${entries.size - 20} more")
 +        }
@@ -10497,7 +10539,7 @@ index bd60729..e74b15e 100644
      }
  
      private fun updatePermissionStates() {
-@@ -182,6 +355,15 @@ class MainActivity : AppCompatActivity() {
+@@ -182,6 +373,15 @@ class MainActivity : AppCompatActivity() {
          }
          binding.btnGrantOverlay.isEnabled = !hasOverlay
  
@@ -10513,7 +10555,7 @@ index bd60729..e74b15e 100644
          updateOverlayToggleButton(OverlayService.instance != null)
      }
  
-@@ -192,21 +374,4 @@ class MainActivity : AppCompatActivity() {
+@@ -192,21 +392,4 @@ class MainActivity : AppCompatActivity() {
              "Start Overlay Service"
          }
      }
@@ -11265,10 +11307,10 @@ index d2adbdd..98ae719 100644
      }
  
 diff --git a/overlay-reviewer/app/src/main/java/com/chess/overlay/PreferencesManager.kt b/overlay-reviewer/app/src/main/java/com/chess/overlay/PreferencesManager.kt
-index b7dfbf0..f900bfa 100644
+index b7dfbf0..5b00cfc 100644
 --- a/overlay-reviewer/app/src/main/java/com/chess/overlay/PreferencesManager.kt
 +++ b/overlay-reviewer/app/src/main/java/com/chess/overlay/PreferencesManager.kt
-@@ -1,28 +1,273 @@
+@@ -1,28 +1,286 @@
  package com.chess.overlay
  
  import android.content.Context
@@ -11355,6 +11397,7 @@ index b7dfbf0..f900bfa 100644
 +    private const val KEY_ELO = "moodfish_elo"
 +    private const val KEY_FULL_POWER = "moodfish_full_power"
 +    private const val KEY_MODE = "moodfish_mode"
++    private const val KEY_AI_CHIP = "moodfish_ai_chip"
 +    private const val SAVED_GAME_FILE = "active_game.json"
 +    private const val GAME_LOG_FILE = "game_log.json"
 +    private const val MAX_LOG_ENTRIES = 100
@@ -11394,6 +11437,18 @@ index b7dfbf0..f900bfa 100644
 +            .putString(KEY_MODE, norm.mode.uciValue)
 +            .apply()
 +        return norm
++    }
++
++    fun isAiChipEnabled(context: Context): Boolean {
++        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
++            .getBoolean(KEY_AI_CHIP, false)
++    }
++
++    fun setAiChipEnabled(context: Context, enabled: Boolean) {
++        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
++            .edit()
++            .putBoolean(KEY_AI_CHIP, enabled)
++            .apply()
 +    }
 +
 +    // --- Simple Game Log (date, level, mode, result, how it ended) ---
@@ -12756,7 +12811,7 @@ index 0000000..d2a7881
 +    }
 +}
 diff --git a/overlay-reviewer/app/src/main/res/layout/activity_main.xml b/overlay-reviewer/app/src/main/res/layout/activity_main.xml
-index c36a13a..7d19f13 100644
+index c36a13a..b6ec00f 100644
 --- a/overlay-reviewer/app/src/main/res/layout/activity_main.xml
 +++ b/overlay-reviewer/app/src/main/res/layout/activity_main.xml
 @@ -12,12 +12,12 @@
@@ -12867,7 +12922,7 @@ index c36a13a..7d19f13 100644
              app:cardBackgroundColor="@color/surface"
              app:cardCornerRadius="14dp"
              app:cardElevation="0dp"
-@@ -99,53 +115,125 @@
+@@ -99,53 +115,145 @@
                  <TextView
                      android:layout_width="wrap_content"
                      android:layout_height="wrap_content"
@@ -12944,11 +12999,10 @@ index c36a13a..7d19f13 100644
 +                        android:textSize="11sp" />
                  </LinearLayout>
  
--                <TextView
 +                <com.google.android.material.slider.Slider
 +                    android:id="@+id/sliderCustomElo"
-                     android:layout_width="match_parent"
-                     android:layout_height="wrap_content"
++                    android:layout_width="match_parent"
++                    android:layout_height="wrap_content"
 +                    android:stepSize="50"
 +                    android:value="400"
 +                    android:valueFrom="400"
@@ -12958,14 +13012,12 @@ index c36a13a..7d19f13 100644
 +                    app:trackColorActive="@color/accent"
 +                    app:trackColorInactive="#455A64" />
 +
-+                <TextView
+                 <TextView
 +                    android:layout_width="wrap_content"
 +                    android:layout_height="wrap_content"
-                     android:layout_marginTop="10dp"
--                    android:text="Screen Capture permission is requested per session when you tap Start Overlay Service. No Accessibility Service is used."
++                    android:layout_marginTop="10dp"
 +                    android:text="Mode"
-                     android:textColor="@color/text_secondary"
--                    android:textSize="12sp" />
++                    android:textColor="@color/text_secondary"
 +                    android:textSize="12sp"
 +                    android:textStyle="bold" />
 +
@@ -12996,6 +13048,28 @@ index c36a13a..7d19f13 100644
 +                        android:textSize="13sp"
 +                        app:buttonTint="@color/accent" />
 +                </RadioGroup>
++
++                <com.google.android.material.materialswitch.MaterialSwitch
++                    android:id="@+id/switchAiChip"
+                     android:layout_width="match_parent"
+                     android:layout_height="wrap_content"
+                     android:layout_marginTop="10dp"
+-                    android:text="Screen Capture permission is requested per session when you tap Start Overlay Service. No Accessibility Service is used."
++                    android:checked="false"
++                    android:text="AI chip (GPU acceleration for Maia)"
++                    android:textColor="@color/text_primary"
++                    android:textOff=""
++                    android:textOn=""
++                    android:textSize="13sp"
++                    app:showText="false" />
++
++                <TextView
++                    android:layout_width="match_parent"
++                    android:layout_height="wrap_content"
++                    android:text="Uses Adreno GPU (ORT-QNN FP32, 500/500 match, ~9.6 ms). Off = CPU. Hexagon NPU failed gate (497/500, FP16)."
+                     android:textColor="@color/text_secondary"
+-                    android:textSize="12sp" />
++                    android:textSize="11sp" />
  
              </LinearLayout>
          </com.google.android.material.card.MaterialCardView>
@@ -13010,7 +13084,7 @@ index c36a13a..7d19f13 100644
              app:cardBackgroundColor="@color/surface"
              app:cardCornerRadius="14dp"
              app:cardElevation="0dp"
-@@ -161,61 +249,68 @@
+@@ -161,61 +269,68 @@
                  <TextView
                      android:layout_width="wrap_content"
                      android:layout_height="wrap_content"
@@ -13116,7 +13190,7 @@ index c36a13a..7d19f13 100644
  
              </LinearLayout>
          </com.google.android.material.card.MaterialCardView>
-@@ -225,7 +320,7 @@
+@@ -225,7 +340,7 @@
              android:id="@+id/btnToggleOverlay"
              android:layout_width="match_parent"
              android:layout_height="56dp"
@@ -13125,7 +13199,7 @@ index c36a13a..7d19f13 100644
              android:text="Start Overlay Service"
              android:textAllCaps="false"
              android:textColor="@android:color/white"
-@@ -233,14 +328,125 @@
+@@ -233,14 +348,125 @@
              app:backgroundTint="@color/accent"
              app:cornerRadius="14dp" />
  

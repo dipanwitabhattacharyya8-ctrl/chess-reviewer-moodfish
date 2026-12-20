@@ -83,6 +83,7 @@ object PreferencesManager {
     private const val KEY_ELO = "moodfish_elo"
     private const val KEY_FULL_POWER = "moodfish_full_power"
     private const val KEY_MODE = "moodfish_mode"
+    private const val KEY_AI_CHIP = "moodfish_ai_chip"
     private const val SAVED_GAME_FILE = "active_game.json"
     private const val GAME_LOG_FILE = "game_log.json"
     private const val MAX_LOG_ENTRIES = 100
@@ -117,6 +118,18 @@ object PreferencesManager {
             .putString(KEY_MODE, norm.mode.uciValue)
             .apply()
         return norm
+    }
+
+    fun isAiChipEnabled(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_AI_CHIP, false)
+    }
+
+    fun setAiChipEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_AI_CHIP, enabled)
+            .apply()
     }
 
     // --- Simple Game Log (date, level, mode, result, how it ended) ---

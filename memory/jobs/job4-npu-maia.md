@@ -1,0 +1,11 @@
+# Job 4 — Maia-3 NPU / GPU Acceleration (`NPU.md`)
+- **Goal:** Test moving Maia-3 23M inference to Hexagon NPU (fallback Adreno GPU) on `repo-v3.3` branch `npu-maia` using sign-in-free ORT-QNN (`<= 1 GB` downloads).
+- **Status:** DONE. Recommendation: keep `"AI chip"` OFF by default.
+- **Pass/Fail Checks:**
+  - [x] ORT-QNN `1.29.0` (9.4 MB) + QNN runtime `2.42.0` (63.1 MB) downloaded from Maven Central (`72.5 MB` total, no sign-in).
+  - [x] HTP NPU tested (`498/500` orig, `497/500` no-Einsum, `86–103 ms`) -> **FAIL** (forced FP16 math, slower than CPU).
+  - [x] Adreno GPU (`qnn-gpu`, `maia3-23m-noeinsum.graph`, FP32) -> **PASS** (`500/500`, `max_diff=9e-06` vs stock ORT 1.32.0 CPU, `9.58 ms` median).
+  - [x] `"AI chip"` switch added OFF by default via `AF_UNIX` JNI server + 7.3 KB shim; default OFF path verified (`ORT 1.32.0` CPU).
+  - [x] `levels_game.py` with AI chip ON: 8/8 human levels `0 late`; `engine mode` had `1 late` (`2619 ms`, documented honestly in `NPU.md`).
+  - [x] 30-min unplugged GPU heat test complete: `25.9 -> 28.3 °C` (`+2.4 °C`), `62% -> 58%` (`-4%`), skin `27.288 -> 31.184 °C`.
+  - [x] `NPU.md` written and pushed to private `main` with `memory/`.

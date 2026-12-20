@@ -153,6 +153,19 @@ class ChessEngine(
             val pb = ProcessBuilder(cmd)
             pb.environment()["HOME"] = homeDir.absolutePath
             pb.environment()["XDG_DATA_HOME"] = xdgDataDir.absolutePath
+            val aiChipEnabled = PreferencesManager.isAiChipEnabled(context) || File(context.filesDir, "enable_ai_chip").exists()
+            if (aiChipEnabled) {
+                val sockPath = MaiaQnnServer.start(context)
+                if (sockPath != null) {
+                    pb.environment()["MOODFISH_MAIA_SOCK"] = sockPath
+                    UciLogger.log("AI_CHIP_ACTIVE sock=$sockPath backend=qnn-gpu")
+                } else {
+                    UciLogger.log("AI_CHIP_FALLBACK_CPU")
+                }
+            } else {
+                MaiaQnnServer.stop()
+                UciLogger.log("AI_CHIP_OFF backend=cpu")
+            }
             pb.redirectErrorStream(true)
             val proc = pb.start()
             process = proc
@@ -619,6 +632,7 @@ class ChessEngine(
         if (rootPid != null) {
             killDescendantsByPpid(rootPid)
         }
+        MaiaQnnServer.stop()
     }
 
     private fun extractPid(proc: Process?): Int? {

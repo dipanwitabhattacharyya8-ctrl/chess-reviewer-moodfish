@@ -1,0 +1,15 @@
+# Job 5 — Fix `CHECK.md` High & Medium Findings (`review/check-job3`)
+- **Goal:** Fix every High and Medium finding in `CHECK.md`, apply owner refinements, update `MOODFISH-SWAP.md`, add repeatable `verification/run_check_suite.py`, test on OnePlus 13, then push to `main`.
+- **Status:** PENDING (starts after Job 4 + `memory/` push).
+- **Pass/Fail Checks:**
+  - [ ] A1 (High): kill process tree BEFORE closing reader/writer; move `stopEngine()` off main thread.
+  - [ ] A2 (High): wrap `uci` / `readyok` / config / `newGame` reads in `engineScope.async` so timeouts fire.
+  - [ ] A3 (High): BFS collect descendant PIDs BEFORE killing root; fallback `Process.toString()` + log `KILL_TREE_SKIPPED`.
+  - [ ] A4 (Med-High): treat start position as new game only after game end or clock reset (or non-move); keep repetitions (`1. Nf3 Nf6 2. Ng1 Ng8`) in same game.
+  - [ ] A5 (Med): subtract elapsed time on timeout retry; skip retry if `< 3 s` remains.
+  - [ ] A6 (Med): never send `wtime 0` / `btime 0`; send real clock minus small margin (`>= 100 ms`); verify Moodfish moves in `< 3 s` (e.g. `0:01.5`, `0:02.0`).
+  - [ ] A7 (Med-Low): send `stop` only while search is in flight, discard `bestmove`, drain `isready` -> `readyok` before next `go`.
+  - [ ] Phantom-process killer: switch doc to `settings put global settings_enable_monitor_phantom_procs false` (no `set_sync_disabled_for_tests`), verify reboot persistence, add undo commands for everything.
+  - [ ] Correct overstated `"Fixed"` claims (`A7`, `N13`, `M4`, `M5`) and ply-1 flag claim (`A9`) in `MOODFISH-SWAP.md`.
+  - [ ] `verification/run_check_suite.py` runs all tests (including stop mid-search, 50× restart, kill during startup, zero orphans) and passes without changing tests silently.
+  - [ ] Pushed to `main` with updated `memory/STATE.md` and `memory/DECISIONS.md`.

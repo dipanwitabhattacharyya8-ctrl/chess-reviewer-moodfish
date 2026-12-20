@@ -71,6 +71,13 @@ class MainActivity : AppCompatActivity() {
         syncConfigViews(PreferencesManager.getPendingConfig(this))
         renderStatus(OverlayService.instance?.getCurrentStatus())
         renderGameLog()
+        if (intent?.getBooleanExtra("bench_gpu_server", false) == true) {
+            UciLogger.init(applicationContext)
+            Thread {
+                val sock = MaiaQnnServer.start(applicationContext)
+                UciLogger.log("BENCH_GPU_SERVER sock=${sock ?: "FAILED"}")
+            }.start()
+        }
     }
 
     private fun applySystemBarInsets() {
@@ -242,6 +249,16 @@ class MainActivity : AppCompatActivity() {
                 applyConfig(cur.copy(mode = mode))
             }
         }
+
+        binding.switchAiChip.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressUiCallbacks) return@setOnCheckedChangeListener
+            PreferencesManager.setAiChipEnabled(this, isChecked)
+            Toast.makeText(
+                this,
+                if (isChecked) "AI chip ON (applies next overlay start)" else "AI chip OFF (CPU, applies next overlay start)",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
     }
 
     private fun syncConfigViews(cfg: EngineConfig) {
@@ -272,6 +289,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 binding.rbModeCalm.isChecked = true
             }
+            binding.switchAiChip.isChecked = PreferencesManager.isAiChipEnabled(this)
         } finally {
             suppressUiCallbacks = false
         }

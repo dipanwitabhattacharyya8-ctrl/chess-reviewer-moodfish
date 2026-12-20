@@ -1,0 +1,11 @@
+# Job 3 — Moodfish Swap (`MOODFISH-SWAP.md` + `SWAP.diff`)
+- **Goal:** Switch `overlay-reviewer/` on branch `moodfish` to Moodfish v3.3 (Hint mode only, 11 levels + Custom + Full power + Calm/Persistent, ML Kit clock + result OCR + Game Log, offline only, A5 allocation fix, `REVIEW.md` fixes).
+- **Status:** DONE, pushed to private `main` as `3f2cc6d`. Open follow-ups tracked in `CHECK.md` (Job 5 below).
+- **Pass/Fail Checks:**
+  - [x] No `INTERNET` / `ACCESS_NETWORK_STATE`; 86 `.so`s 16 KB aligned.
+  - [x] `levels_game.py` pre & post: ALL OK, `0 late`.
+  - [x] A5 5-min check: `0 GC`, `0 LOS` freed (vs 19 LOS / 323 MB on v1.0).
+  - [x] Functional checks (clocks, stop/discard, kill/resume, 9/9 banners, M1 guard, 10 consecutive games).
+  - [x] Two 30-min unplugged heat runs: unpinned `+2.6 °C / -4%`, pinned `3f` `+2.2 °C / -4%`; pinning kept OFF (`levels_pinned.json` had 1 late move in `engine mode`).
+  - [x] `MOODFISH-SWAP.md` & `SWAP.diff` generated; pushed to `main` (`3f2cc6d`).
+  - [ ] Known gaps / `CHECK.md` items deferred to `review/check-job3` fix job.

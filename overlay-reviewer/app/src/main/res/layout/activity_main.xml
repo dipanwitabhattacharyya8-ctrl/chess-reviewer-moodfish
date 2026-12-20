@@ -226,6 +226,26 @@
                         app:buttonTint="@color/accent" />
                 </RadioGroup>
 
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchAiChip"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:checked="false"
+                    android:text="AI chip (GPU acceleration for Maia)"
+                    android:textColor="@color/text_primary"
+                    android:textOff=""
+                    android:textOn=""
+                    android:textSize="13sp"
+                    app:showText="false" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Uses Adreno GPU (ORT-QNN FP32, 500/500 match, ~9.6 ms). Off = CPU. Hexagon NPU failed gate (497/500, FP16)."
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp" />
+
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
