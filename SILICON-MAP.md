@@ -4,6 +4,8 @@ Reader: an AI that will implement, measure and build per-chip profiles. Companio
 
 Tags: [Sn] = source n (list at end). [CR file:line] = read in the real app, dipanwitabhattacharyya8-ctrl/chess-reviewer-moodfish @ main 6db70cd, path overlay-reviewer/app/src/main/java/com/chess/overlay/ unless given. [CODE] = moodfish repo or Stockfish source, as cited in HARDWARE-PLAN.md. [CALC] = arithmetic from sourced or read numbers. [GUESS] = my estimate, not sourced. [TO MEASURE] = unknown; §3 says how agy measures it.
 
+Revision 2 (Dec 20 2026), owner decisions: D1 earlier detection accepted. D2 1-second idle checks accepted only if agy's game-start test M7 passes on both phones; otherwise idle keeps today's 200 ms ticks (the cheap per-tick reading from C2 still applies).
+
 Fixed by the owner (still standing): the engine runs on the phone; the app stays offline (INTERNET removed [CR AndroidManifest.xml:12-13]); whole-screen capture is the default; app-only capture is one measured experiment in job 5. Moodfish's moves and timing must not change; clock reads must give identical values.
 
 ---
@@ -26,7 +28,7 @@ Identity rules used everywhere below:
 - R-ID3 (overlay). Pixels drawn over the board stay exactly as today.
 - R-ID4 (engine). No change to Moodfish, presets, Stockfish options or Maia numerics; no setting that lowers nodes per second during a search unless G2 passes per phone (HARDWARE-PLAN.md §0).
 
-One caveat the owner should see (decision D1). Because of I1, making `captureAndProcess` faster shortens the real tick period from 200 + t to about 200 ms. Today t already varies frame to frame, so live clock reads are not reproducible run to run even now; but the average detection moment moves earlier by the time saved (likely tens of ms on OnePlus 13 [GUESS; TO MEASURE: tick period before/after]). Likewise removing OCR work can send `go` earlier. Moodfish's own think time and the values read from any given frame stay identical. Options: (a) accept (my suggestion: earlier detection only gives Moodfish more of its own clock, and it stays inside today's jitter); (b) pad each tick to the old per-phone mean period, which keeps average timing but wastes nothing but wall time. Default in this plan: (a), measured and reported.
+Decision D1 (owner, Dec 20 2026: accepted, option a). Because of I1, making `captureAndProcess` faster shortens the real tick period from 200 + t to about 200 ms. Today t already varies frame to frame, so live clock reads are not reproducible run to run even now; but the average detection moment moves earlier by the time saved (likely tens of ms on OnePlus 13 [GUESS; TO MEASURE: tick period before/after]). Likewise removing OCR work can send `go` earlier. Moodfish's own think time and the values read from any given frame stay identical. Options: (a) accept (my suggestion: earlier detection only gives Moodfish more of its own clock, and it stays inside today's jitter); (b) pad each tick to the old per-phone mean period, which keeps average timing but wastes nothing but wall time. Owner chose (a); the tick period before/after is still measured and reported (M5 MFPROBE).
 
 ---
 
@@ -261,7 +263,26 @@ Builds to run through M5: B0 today; then one build per change in §5, in rank or
 - Replay: old and new code on the same frames (JVM test for Kotlin paths; on-device instrumentation for native and ML Kit). Pass = 100 % bit-equal for R-ID1 items. Any mismatch blocks the change.
 - Engine: G1 and G2 from HARDWARE-PLAN.md §0 for any J8 change.
 
-Rough run time per phone: M0–M4 ≈ 1.5 h; M5 ≈ 2 h per build; M6 runs on the Wyse.
+### M7. Game-start test for 1-second idle checks (pass/fail, gates C4 per phone)
+Question: with idle checks at 1 s (K1), does a game still start cleanly when the opponent moves the instant the board appears?
+
+Clean start, per trial (from the app's UCI log [CR UciLogger.kt]): one `NEW_GAME ... userIsWhite=<correct side>` line; no `Mid-game detected` line; the opponent's first move logged as `MOVE_OPP` at ply 1; Moodfish's first own move evaluated (a `go` line follows) with the same `go` form as the baseline build (clock form vs `movetime`).
+
+Builds: B0 (today's ticks) and B-K1 (same build with K1 on). Both get identical trials.
+
+Part A, deterministic (video replay, worst case):
+- Make clips on the Wyse from recorded games: a menu screen, then the board in the starting position, then the opponent's first move appearing after a delay d. Sweep d = 0, 50, 100, 200, 300, 500, 700, 1000, 1500 ms; user as Black (opponent moves first). Also the same clips with the user as White (no opponent move until the user's).
+- The board must appear after the app has been in IDLE for ≥ 15 s (so K1's surface detach is active).
+- Each clip × 10 repeats × each build, played full screen in a local video player; agy starts each clip with `adb shell am start` on the file and waits for the clip's end; then reads `adb shell run-as com.chess.overlay cat files/moodfish_uci.log` (debug build) and truncates it between trials.
+
+Part B, live (realism): the user's chess apps against their fastest bot, user as Black, 10 games per app per build per phone, started by agy with `adb shell input tap` on coordinates recorded once with `adb shell uiautomator dump`; agy resigns each game after Moodfish's first move.
+
+Pass, per phone: in every trial where B0 starts cleanly, B-K1 also starts cleanly, across all of Part A and Part B (100 %, no exceptions). Also report the smallest d where each build starts cleanly; B0 itself may miss d below about 200 ms [GUESS], and that does not count against K1.
+Fail on any trial → that phone's profile sets `idle_tick_ms` to 200 (today's behaviour while idle); C4 is dropped for that phone. A failure on one phone does not change the other phone's result.
+
+This test plays bot games and installs debug builds on the user's phones, so like everything in §3 it runs only after the owner's yes.
+
+Rough run time per phone: M0–M4 ≈ 1.5 h; M5 ≈ 2 h per build; M6 runs on the Wyse; M7 ≈ 2 h (Part A) + 1 h (Part B).
 
 ---
 
@@ -281,7 +302,7 @@ Rough run time per phone: M0–M4 ≈ 1.5 h; M5 ≈ 2 h per build; M6 runs on th
   "cpu": { "prime_mask": "TO MEASURE (M1)", "perf_mask": "TO MEASURE (M1)" },
   "meters": { "power_rails": "TO MEASURE (M2)", "battery_current_readable": "TO MEASURE (M2)" },
   "vision": { "threads_on": "perf", "adpf_prefer_power_efficiency": true },
-  "capture": { "width_px": 1440, "g6_passed_widths": [] },
+  "capture": { "width_px": 1440, "g6_passed_widths": [], "idle_tick_ms": "1000 only if M7 passed on this phone, else 200" },
   "engine": {
     "placement_by_heat": { "cool": "default", "warm": "TO MEASURE (M3 + G2)", "hot": "TO MEASURE (M3 + G2)" },
     "evidence": "run ids"
@@ -292,7 +313,7 @@ Rough run time per phone: M0–M4 ≈ 1.5 h; M5 ≈ 2 h per build; M6 runs on th
 ```
 Rules: a field is set only from a run id in the CSV; thresholds 0.6 / 0.85 are placeholders [GUESS] until M3's heat curve gives the headroom at which nodes per second start to drop. `capture.width_px` changes from native resolution only if that width passed M6 on that phone.
 
-Default profile (unknown chip): today's behaviour for everything that touches identity (native capture width, 200 ms tick, engine unpinned) plus the chip-independent savings that are identical by construction (C1–C4, C9, C10 in §5). Vision threads on "not the fastest cluster" if clusters differ, else unpinned.
+Default profile (unknown chip): today's behaviour for everything that touches identity (native capture width, 200 ms tick, engine unpinned) plus the chip-independent savings that are identical by construction (C1–C3, C9, C10 in §5). C4 (1 s idle checks) is off on unknown chips: idle keeps 200 ms ticks because M7 has not run there. Vision threads on "not the fastest cluster" if clusters differ, else unpinned.
 
 ### 4.3 Live sensing
 Inputs (sampled on a low-priority thread every 10 s in a game, 30 s otherwise, and on callbacks):
@@ -302,7 +323,7 @@ Inputs (sampled on a low-priority thread every 10 s in a game, 30 s otherwise, a
 - App state: IDLE (no board), GAME_WAIT (opponent's turn), GAME_SEARCH (Moodfish searching), RESULT.
 
 Allowed knobs (do not change any output):
-- K1 Idle capture: in IDLE after 10 s without a board, `VirtualDisplay.setSurface(null)`; re-attach for one tick each second; any board seen → full 200 ms ticks again before any game logic runs. Gain ∝ idle time. Owner decision D2: board appearance (game start or resume) may then be noticed up to 1 s later; Moodfish's play inside a game is unaffected.
+- K1 Idle capture: in IDLE after 10 s without a board, `VirtualDisplay.setSurface(null)`; re-attach for one tick each second; any board seen → full 200 ms ticks again before any game logic runs. Gain ∝ idle time. Owner decision D2 (Dec 20 2026): accepted **only if M7 passes on both phones**. Risk M7 tests: if the opponent's first move lands within the 1 s gap after the board appears, the app may never see the starting position, so it would not send `ucinewgame` [CR ScreenBoardTracker.kt:421-461] and would fall into "Mid-game detected without saved move list" [CR :494-496]. Fallback if M7 fails on a phone: that phone's profile sets `idle_tick_ms` to 200 (today's ticks, no surface detach); only the cheaper per-tick reading (C2) saves energy while idle.
 - K2 Thread placement: vision, OCR and logging threads on Performance cores with an ADPF hint session and `setPreferPowerEfficiency(true)` [S18]. Outputs identical; latency effect per D1.
 - K3 Heat shedding outside the engine: when headroom ≥ warm, flush logs only at game end, run idle sampling at 0.5 Hz, and defer anything optional. The engine is never slowed on purpose.
 - K4 Engine placement by heat bucket: only the placements the profile lists for that bucket, each proven by G2 on that phone (M3 heat curve shows where prime cores lose their advantage once throttled [TO MEASURE]). Unknown chip: no change.
@@ -322,7 +343,7 @@ Rank = expected saving on the 100× screen-reading target × confidence ÷ ident
 | C1 (R1) | Stop the whole-screen OCR: no 3-s scans, no whole-screen scans after moves, no `bitmap.copy`; result = board rules + one ML Kit run on a board-area crop when the board vanishes, is covered, or changes with no legal move; 0:00 from the own-move clock read | OCR input per 10-min game ≈ 1,468 MP → ≈ 28 MP on OnePlus 13 (≈ 50×) [CALC: 280 × 4.56 MP + 560 × 0.298 MP + 80 × 0.298 MP vs 80 × 0.298 MP + ~2 × 2.07 MP]; ML Kit calls ≈ 920 → ≈ 85; plus up to 280 × 18.25 MB allocations gone. Likely the largest item [GUESS] | Result events must match 100 % on M6; clock reads untouched | M5: ML Kit calls and ms per game from MFPROBE; E(S2) before/after; M6 result events |
 | C2 (R3) | Zero-copy vision: read the Image plane in place (step 1: Kotlin over `asIntBuffer` with byte swap; step 2: native sparse reader) | CPU memory traffic per processed frame 73 → 1.7 MB (43×) without padding, 110 → 1.7 MB (64×) with padding [CALC §1.3]; CPU ms per frame [TO MEASURE], likely ≥ 20× lower [GUESS] | By construction (N1, N2); proven on ≥ 1,000 frames per phone | M6 bit-equal DetectedBoard; MFPROBE ms per frame; M4 J/GB × bytes saved; E(S2) |
 | C3 | Clock strips cut natively from the buffer into small Bitmaps (same bytes); drop the full-frame Bitmap entirely | Removes the last full-frame Bitmap that C2 would otherwise keep alive [CALC]; small energy | By construction; M6 compares strip bytes | M6 strip byte-equality; heap size |
-| C4 | Idle capture detach + 1 Hz sampling when no board (K1) | Composition and vision drop to ~1 frame/s or less while no board is visible; size depends on idle share [TO MEASURE] | Outside games only; D2 | M5 with a scenario that alternates 5 min idle / 5 min game |
+| C4 | Idle capture detach + 1 Hz sampling when no board (K1) | Composition and vision drop to ~1 frame/s or less while no board is visible; size depends on idle share [TO MEASURE] | Outside games only; kept per phone only if M7 passes (D2), else 200 ms idle ticks | M7 pass/fail first; then M5 with a scenario that alternates 5 min idle / 5 min game |
 | C5 | Clock-box crop for ML Kit (only the clock digits, not the full-width strip) | Clock OCR pixels ÷ ~7 [GUESS on box size ~350×120 px] | Changes ML Kit input → must give identical text on M6 (100 % of ≥ 10,000 reads per phone) | M6; MFPROBE ms per clock read |
 | C6 (R2) | Smaller capture surface (e.g. 720 px wide) | Composition bytes ÷ 4 at 720 px (OnePlus 13: 18.25 → 4.6 MB; Xiaomi 17: 12.96 → 4.5 MB at 720 × 1567) [CALC]; vision reads unchanged in count | Changes every pixel → M6 must show identical DetectedBoard **and** identical clock text at that width; per phone, per theme | M6 at 540 / 720 / 960; E(S2) |
 | C7 | Vision/OCR threads on Performance cores with ADPF power-efficiency hint (K2) | Energy per unit of vision work ÷ up to 4–10× vs prime at peak [CALC from S25]; less heat for the engine | Outputs identical; D1 | M5 per-core CPU time from `sched_switch`; skin temperature after 30 min |
@@ -341,7 +362,7 @@ Not worth doing: GPU or NPU for vision (43k sparse reads per frame; wake costs e
 - End-to-end gain = 1 / (c + k + (1 − c − k)/g), where c = composition share and k = clock-OCR share of today's screen-reading energy, g ≈ 50 [CALC form]. Example: c = 2 %, k = 1.5 % → ≈ 18×; c = 0.5 %, k = 0.5 % → ≈ 33× [CALC].
 - 100× therefore needs C5 (clock box, k ÷ 7) **and** C6 (720 px, c ÷ 4) to pass M6, plus a small composition share in M5. My honest estimate: 15–40× at strict identity; 60–150× if C5 and C6 pass the replay test on both phones and M5 shows composition is done by HWC rather than the GPU [GUESS].
 
-Work order: M0–M2 on both phones → P0 probe build → M5 baseline (B0) → C1 → C2 → C3 → C9 → C10 → C4 → C7/C8 → C5, C6, C13 experiments → C11, C12 (engine, G2) → M5 again.
+Work order: M0–M2 on both phones → P0 probe build → M5 baseline (B0) → C1 → C2 → C3 → C9 → C10 → M7, then C4 only on phones that pass → C7/C8 → C5, C6, C13 experiments → C11, C12 (engine, G2) → M5 again.
 
 ---
 
@@ -363,7 +384,7 @@ Costs and limits:
 
 ## 7. Digest for another AI (< 200 words)
 
-Chess Reviewer reads the screen by composing a full-resolution mirror (18.25 MB OnePlus 13, 12.96 MB Xiaomi 17), copying it twice into Kotlin arrays (73–110 MB per frame), then reading only ~43k pixels. It also runs whole-screen ML Kit every 3 s and after every move. Identity rules: keep the 200 ms tick, newest-frame, two-tick confirm while a board is visible; clock strips come from the confirming frame and feed `go wtime/btime winc/binc`; pixels over the board unchanged; engine untouched unless G2 passes. Cheapest blocks: composition on HWC if available; vision native on one Performance core reading the gralloc buffer in place; ML Kit only for clock strips (same bytes) and rare result crops; engine on the core type with lowest J/node that keeps searches depth-capped; nothing on NPU/GPU. Top changes: C1 drop whole-screen OCR (~50× fewer OCR pixels), C2 zero-copy vision (43–64× less traffic), C3 native strip crops. Expect 15–40× at strict identity; 100× needs clock-box crops and 720-px capture to pass replay identity. Measure first: M2 meters, M5 S1/S2/S3 scenarios, M6 bit-equal replay. Profiles keyed by SOC_MODEL; unknown chips keep today's identity-relevant behaviour.
+Chess Reviewer reads the screen by composing a full-resolution mirror (18.25 MB OnePlus 13, 12.96 MB Xiaomi 17), copying it twice into Kotlin arrays (73–110 MB per frame), then reading only ~43k pixels. It also runs whole-screen ML Kit every 3 s and after every move. Identity rules: keep the 200 ms tick, newest-frame, two-tick confirm while a board is visible; clock strips come from the confirming frame and feed `go wtime/btime winc/binc`; pixels over the board unchanged; engine untouched unless G2 passes. Cheapest blocks: composition on HWC if available; vision native on one Performance core reading the gralloc buffer in place; ML Kit only for clock strips (same bytes) and rare result crops; engine on the core type with lowest J/node that keeps searches depth-capped; nothing on NPU/GPU. Top: C1 drop whole-screen OCR (~50× fewer OCR pixels), C2 zero-copy vision (43–64× less traffic), C3 native strip crops. Expect 15–40× at strict identity; 100× needs clock-box crops and 720-px capture to pass replay identity. Measure first: M2 meters, M5 scenarios, M6 replay. Owner: earlier detection accepted; 1 s idle checks only where M7 game-start test passes, else 200 ms. Profiles keyed by SOC_MODEL.
 
 ---
 
