@@ -8672,7 +8672,7 @@ index 41d43ab..803d0bc 100644
       * In a single legal chess move, at most 4 squares change (e.g., castling changes 4 squares).
       * If more than 4 squares differ between two positions (and it wasn't a 2-move pair),
 diff --git a/overlay-reviewer/app/src/main/java/com/chess/overlay/ChessEngine.kt b/overlay-reviewer/app/src/main/java/com/chess/overlay/ChessEngine.kt
-index bfdd952..c97a22b 100644
+index bfdd952..940866f 100644
 --- a/overlay-reviewer/app/src/main/java/com/chess/overlay/ChessEngine.kt
 +++ b/overlay-reviewer/app/src/main/java/com/chess/overlay/ChessEngine.kt
 @@ -1,28 +1,57 @@
@@ -8973,7 +8973,7 @@ index bfdd952..c97a22b 100644
 +            for (cpu in slow) {
 +                if (cpu in 0..62) mask = mask or (1L shl cpu)
 +            }
-+            if (mask == 0L) null else "0x${java.lang.Long.toHexString(mask)}"
++            if (mask == 0L) null else java.lang.Long.toHexString(mask)
 +        } catch (e: Exception) {
 +            UciLogger.log("WARN computeSlowerCoresMask failed: ${e.message}")
 +            null

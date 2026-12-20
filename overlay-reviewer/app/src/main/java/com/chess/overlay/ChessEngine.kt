@@ -261,7 +261,7 @@ class ChessEngine(
             for (cpu in slow) {
                 if (cpu in 0..62) mask = mask or (1L shl cpu)
             }
-            if (mask == 0L) null else "0x${java.lang.Long.toHexString(mask)}"
+            if (mask == 0L) null else java.lang.Long.toHexString(mask)
         } catch (e: Exception) {
             UciLogger.log("WARN computeSlowerCoresMask failed: ${e.message}")
             null
