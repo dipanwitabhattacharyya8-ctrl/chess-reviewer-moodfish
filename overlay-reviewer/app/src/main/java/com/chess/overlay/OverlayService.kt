@@ -1,0 +1,634 @@
+package com.chess.overlay
+
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.provider.Settings
+import android.util.DisplayMetrics
+import android.util.Log
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.core.app.NotificationCompat
+
+enum class StatusTone {
+    INFO,
+    WARNING,
+    RESIGN
+}
+
+data class MoveReview(
+    val fromSquare: String,
+    val toSquare: String,
+    val moveUci: String,
+    val resigned: Boolean = false
+)
+
+class OverlayService : Service() {
+
+    companion object {
+        const val EXTRA_RESULT_CODE = "media_projection_result_code"
+        const val EXTRA_DATA = "media_projection_data"
+
+        @Volatile
+        var instance: OverlayService? = null
+            private set
+
+        var onServiceStateChanged: ((Boolean) -> Unit)? = null
+        var onStatusChanged: ((TrackerStatus) -> Unit)? = null
+        var onGameLogChanged: (() -> Unit)? = null
+    }
+
+    private val tag = "OverlayService"
+    private lateinit var windowManager: WindowManager
+    private var bubbleView: FloatingBubbleView? = null
+    private var highlightView: BoardHighlightView? = null
+    private var statusPillView: TextView? = null
+    private var resultBannerView: LinearLayout? = null
+    private var resultBannerText: TextView? = null
+    private var resultFixRow: LinearLayout? = null
+    private var boardTracker: ScreenBoardTracker? = null
+    private var autoHideResultRunnable: Runnable? = null
+
+    @Volatile
+    var isAssistanceActive = true
+        private set
+
+    @Volatile
+    var currentReview: MoveReview? = null
+        private set
+
+    @Volatile
+    private var isBoardVisible = false
+
+    @Volatile
+    private var lastStatus: TrackerStatus? = null
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    override fun onCreate() {
+        super.onCreate()
+        windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+
+        startForegroundServiceNotification()
+
+        if (!Settings.canDrawOverlays(this)) {
+            Log.e(tag, "SYSTEM_ALERT_WINDOW permission not granted; stopping OverlayService")
+            stopSelf()
+            return
+        }
+
+        if (!setupOverlayViews()) {
+            stopSelf()
+            return
+        }
+
+        instance = this
+        onServiceStateChanged?.invoke(true)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent != null && boardTracker == null) {
+            val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
+            val data: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(EXTRA_DATA, Intent::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(EXTRA_DATA)
+            }
+
+            if (resultCode == Activity.RESULT_OK && data != null) {
+                startScreenTracker(resultCode, data)
+            } else {
+                Log.w(tag, "Missing MediaProjection grant; stopping OverlayService")
+                stopSelf()
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun startScreenTracker(resultCode: Int, data: Intent) {
+        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        val projection = try {
+            mpm.getMediaProjection(resultCode, data)
+        } catch (e: Exception) {
+            Log.e(tag, "Failed to obtain MediaProjection", e)
+            stopSelf()
+            return
+        }
+
+        if (projection == null) {
+            stopSelf()
+            return
+        }
+
+        val (width, height, dpi) = getScreenMetrics()
+        val tracker = ScreenBoardTracker(
+            context = this,
+            mediaProjection = projection,
+            screenWidth = width,
+            screenHeight = height,
+            screenDensityDpi = dpi,
+            onProjectionStopped = {
+                mainHandler.post { stopSelf() }
+            },
+            onStatusChanged = { status ->
+                val prevEngineState = lastStatus?.engineState
+                lastStatus = status
+                mainHandler.post {
+                    bubbleView?.engineState = status.engineState
+                    if (status.engineState == EngineState.LOADING) {
+                        if (!status.needsNewGame && !status.gameOver && !status.resigned) {
+                            showLoadingMessage("Loading Moodfish…")
+                        }
+                    } else if (prevEngineState == EngineState.LOADING) {
+                        when {
+                            status.needsNewGame -> showStatusMessage("Needs a new game", StatusTone.WARNING)
+                            status.gameOver -> showStatusMessage("Game over", StatusTone.WARNING)
+                            status.resigned -> showStatusMessage("Moodfish resigns", StatusTone.RESIGN)
+                            currentReview == null -> statusPillView?.visibility = View.GONE
+                        }
+                    }
+                    onStatusChanged?.invoke(status)
+                }
+            }
+        )
+        boardTracker = tracker
+        tracker.start()
+    }
+
+    fun onPendingConfigChanged() {
+        boardTracker?.onPendingConfigChanged()
+    }
+
+    fun notifyGameLogChanged() {
+        mainHandler.post { onGameLogChanged?.invoke() }
+    }
+
+    fun getCurrentStatus(): TrackerStatus? = boardTracker?.getCurrentStatus() ?: lastStatus
+
+    private fun getScreenMetrics(): Triple<Int, Int, Int> {
+        val dpi = resources.displayMetrics.densityDpi
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = windowManager.currentWindowMetrics.bounds
+            Triple(bounds.width(), bounds.height(), dpi)
+        } else {
+            val dm = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.getRealMetrics(dm)
+            Triple(dm.widthPixels, dm.heightPixels, dm.densityDpi)
+        }
+    }
+
+    private fun startForegroundServiceNotification() {
+        val channelId = "moodfish_overlay_channel"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                channelId,
+                "Moodfish Overlay",
+                NotificationManager.IMPORTANCE_LOW
+            )
+            val manager = getSystemService(NotificationManager::class.java)
+            manager?.createNotificationChannel(channel)
+        }
+
+        val notification: Notification = NotificationCompat.Builder(this, channelId)
+            .setContentTitle("Moodfish Overlay Running")
+            .setContentText("Moodfish's move will appear automatically when ready")
+            .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(1001, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        } else {
+            startForeground(1001, notification)
+        }
+    }
+
+    private fun setupOverlayViews(): Boolean {
+        val density = resources.displayMetrics.density
+
+        val hlParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 0
+            y = 0
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+
+        val hlView = BoardHighlightView(this).apply { visibility = View.GONE }
+
+        val (screenW, screenH, _) = getScreenMetrics()
+        val bubbleW = (78 * density).toInt()
+        val bubbleH = (68 * density).toInt()
+        val bubbleParams = WindowManager.LayoutParams(
+            bubbleW,
+            bubbleH,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = (screenW - bubbleW - (10 * density).toInt()).coerceAtLeast(0)
+            // Park below the board AND below the bottom-right clock strip
+            y = (screenH * 0.895f).toInt().coerceAtMost((screenH - bubbleH - (12 * density).toInt()).coerceAtLeast(0))
+        }
+
+        val bView = FloatingBubbleView(this, windowManager, bubbleParams).apply {
+            onClickListener = { onBubbleClicked() }
+            onLongClickListener = { toggleAssistance() }
+            visibility = View.GONE
+        }
+
+        val pillBg = GradientDrawable().apply {
+            setColor(0xEE181C24.toInt())
+            cornerRadius = 18 * density
+            setStroke((1.5f * density).toInt().coerceAtLeast(1), 0xFF4CAF50.toInt())
+        }
+        val sPill = TextView(this).apply {
+            background = pillBg
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding((14 * density).toInt(), (7 * density).toInt(), (14 * density).toInt(), (7 * density).toInt())
+            visibility = View.GONE
+            gravity = Gravity.CENTER
+        }
+        val pillParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = (36 * density).toInt()
+        }
+
+        val bannerBg = GradientDrawable().apply {
+            setColor(0xF51A2029.toInt())
+            cornerRadius = 16 * density
+            setStroke((1.5f * density).toInt().coerceAtLeast(1), 0xFFFFB300.toInt())
+        }
+        val bText = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            maxLines = 2
+            maxWidth = (195 * density).toInt()
+            setPadding((8 * density).toInt(), (4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
+        }
+        val fBtn = TextView(this).apply {
+            text = "Fix"
+            setTextColor(0xFF0D1117.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            isSingleLine = true
+            gravity = Gravity.CENTER
+            minWidth = (44 * density).toInt()
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { leftMargin = (6 * density).toInt() }
+            background = GradientDrawable().apply {
+                setColor(0xFFFFB300.toInt())
+                cornerRadius = 10 * density
+            }
+            setPadding((12 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
+            setOnClickListener {
+                autoHideResultRunnable?.let { mainHandler.removeCallbacks(it) }
+                resultFixRow?.visibility = View.VISIBLE
+            }
+        }
+        val topBannerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(bText)
+            addView(fBtn)
+        }
+        fun makeFixChoice(label: String, bgHex: Int, onTap: () -> Unit): TextView {
+            return TextView(this).apply {
+                text = label
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                background = GradientDrawable().apply {
+                    setColor(bgHex)
+                    cornerRadius = 8 * density
+                }
+                setPadding((10 * density).toInt(), (5 * density).toInt(), (10 * density).toInt(), (5 * density).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins((4 * density).toInt(), 0, (4 * density).toInt(), 0) }
+                setOnClickListener { onTap() }
+            }
+        }
+        val fixRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, (6 * density).toInt(), 0, 0)
+            visibility = View.GONE
+            addView(makeFixChoice("Moodfish", 0xFF2E7D32.toInt()) { applyBannerFix("Moodfish won") })
+            addView(makeFixChoice("Draw", 0xFF455A64.toInt()) { applyBannerFix("Draw") })
+            addView(makeFixChoice("Opponent", 0xFFC62828.toInt()) { applyBannerFix("Opponent won") })
+            addView(makeFixChoice("×", 0xFF37474F.toInt()) { hideResultBanner() })
+        }
+        val rBanner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = bannerBg
+            setPadding((10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
+            visibility = View.GONE
+            addView(topBannerRow)
+            addView(fixRow)
+        }
+        val bannerParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.START
+            x = (10 * density).toInt()
+            // Sit in the bottom-left pill slot clear of clocks and the right-side bubble
+            y = (36 * density).toInt()
+        }
+
+        isBoardVisible = false
+
+        return try {
+            windowManager.addView(hlView, hlParams)
+            windowManager.addView(sPill, pillParams)
+            windowManager.addView(rBanner, bannerParams)
+            windowManager.addView(bView, bubbleParams)
+            highlightView = hlView
+            statusPillView = sPill
+            resultBannerView = rBanner
+            resultBannerText = bText
+            resultFixRow = fixRow
+            bubbleView = bView
+            true
+        } catch (e: Exception) {
+            Log.e(tag, "Failed to attach overlay views", e)
+            try { windowManager.removeView(hlView) } catch (_: Exception) {}
+            try { windowManager.removeView(sPill) } catch (_: Exception) {}
+            try { windowManager.removeView(rBanner) } catch (_: Exception) {}
+            false
+        }
+    }
+
+    private fun applyBannerFix(resultLabel: String) {
+        hideResultBanner()
+        boardTracker?.fixLoggedResult(resultLabel)
+    }
+
+    fun hideResultBanner() {
+        mainHandler.post {
+            autoHideResultRunnable?.let { mainHandler.removeCallbacks(it) }
+            autoHideResultRunnable = null
+            resultFixRow?.visibility = View.GONE
+            resultBannerView?.visibility = View.GONE
+        }
+    }
+
+    fun showResultBannerWithFix(label: String) {
+        mainHandler.post {
+            val banner = resultBannerView ?: return@post
+            resultBannerText?.text = label
+            resultFixRow?.visibility = View.GONE
+            statusPillView?.visibility = View.GONE
+            banner.visibility = if (isAssistanceActive) View.VISIBLE else View.GONE
+            autoHideResultRunnable?.let { mainHandler.removeCallbacks(it) }
+            val r = Runnable { hideResultBanner() }
+            autoHideResultRunnable = r
+            mainHandler.postDelayed(r, 8000L)
+        }
+    }
+
+    fun getBubbleScreenRect(): Rect? {
+        val b = bubbleView ?: return null
+        if (b.visibility != View.VISIBLE || b.width <= 0 || b.height <= 0) return null
+        val loc = IntArray(2)
+        b.getLocationOnScreen(loc)
+        val pad = (2 * resources.displayMetrics.density).toInt().coerceAtLeast(4)
+        return Rect(loc[0] - pad, loc[1] - pad, loc[0] + b.width + pad, loc[1] + b.height + pad)
+    }
+
+    fun getStatusPillScreenRect(): Rect? {
+        val rects = listOfNotNull(
+            statusPillView?.takeIf { it.visibility == View.VISIBLE && it.width > 0 && it.height > 0 },
+            resultBannerView?.takeIf { it.visibility == View.VISIBLE && it.width > 0 && it.height > 0 }
+        )
+        if (rects.isEmpty()) return null
+        val union = Rect()
+        val loc = IntArray(2)
+        rects.forEachIndexed { i, v ->
+            v.getLocationOnScreen(loc)
+            val pad = (4 * resources.displayMetrics.density).toInt().coerceAtLeast(6)
+            val r = Rect(loc[0] - pad, loc[1] - pad, loc[0] + v.width + pad, loc[1] + v.height + pad)
+            if (i == 0) union.set(r) else union.union(r)
+        }
+        return union
+    }
+
+    private fun onBubbleClicked() {
+        if (!isAssistanceActive) {
+            Toast.makeText(this, "Moodfish paused (long-press to resume)", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val status = getCurrentStatus()
+        when {
+            status?.engineState == EngineState.LOADING -> {
+                Toast.makeText(this, "Loading Moodfish…", Toast.LENGTH_SHORT).show()
+                return
+            }
+            status?.gameOver == true -> {
+                showStatusMessage("Game over", StatusTone.WARNING)
+                return
+            }
+            status?.needsNewGame == true -> {
+                showStatusMessage("Needs a new game", StatusTone.WARNING)
+                Toast.makeText(this, "Needs a new game", Toast.LENGTH_SHORT).show()
+                return
+            }
+            status?.resigned == true -> {
+                showStatusMessage("Moodfish resigns", StatusTone.RESIGN)
+                return
+            }
+        }
+
+        val hlView = highlightView ?: return
+        if (hlView.isShowing) {
+            hlView.dismiss()
+            return
+        }
+
+        val review = currentReview
+        if (review != null) {
+            showReview(review)
+            return
+        }
+
+        when (status?.engineState) {
+            EngineState.THINKING -> Toast.makeText(this, "Moodfish is thinking...", Toast.LENGTH_SHORT).show()
+            EngineState.RESTARTING -> Toast.makeText(this, "Restarting Moodfish...", Toast.LENGTH_SHORT).show()
+            else -> Toast.makeText(this, "Waiting for Moodfish's move", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun toggleAssistance() {
+        isAssistanceActive = !isAssistanceActive
+        bubbleView?.isAssistanceActive = isAssistanceActive
+        if (!isAssistanceActive) {
+            highlightView?.dismiss()
+            statusPillView?.visibility = View.GONE
+            hideResultBanner()
+            Toast.makeText(this, "Moodfish Overlay paused", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(this, "Moodfish Overlay active", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun setLatestReview(review: MoveReview, autoShow: Boolean = true) {
+        UciLogger.log("OVERLAY_REVIEW move=${review.moveUci} from=${review.fromSquare} to=${review.toSquare} resigned=${review.resigned} autoShow=$autoShow")
+        mainHandler.post {
+            currentReview = review
+            bubbleView?.hasMoveAvailable = true
+            if (autoShow && isAssistanceActive && isBoardVisible) {
+                showReview(review)
+            }
+        }
+    }
+
+    fun showLoadingMessage(message: String) {
+        mainHandler.post {
+            val pill = statusPillView ?: return@post
+            val bg = pill.background as? GradientDrawable
+            bg?.setStroke((1.5f * resources.displayMetrics.density).toInt().coerceAtLeast(1), 0xFF42A5F5.toInt())
+            pill.text = message
+            pill.visibility = if (isAssistanceActive) View.VISIBLE else View.GONE
+        }
+    }
+
+    fun showStatusMessage(message: String, tone: StatusTone) {
+        mainHandler.post {
+            val pill = statusPillView ?: return@post
+            val bg = pill.background as? GradientDrawable
+            val strokeColor = when (tone) {
+                StatusTone.INFO -> 0xFF4CAF50.toInt()
+                StatusTone.WARNING -> 0xFFFFB300.toInt()
+                StatusTone.RESIGN -> 0xFFEF5350.toInt()
+            }
+            bg?.setStroke((1.5f * resources.displayMetrics.density).toInt().coerceAtLeast(1), strokeColor)
+            pill.text = message
+            pill.visibility = if (isBoardVisible && isAssistanceActive) View.VISIBLE else View.GONE
+        }
+    }
+
+    fun clearReview() {
+        currentReview = null
+        mainHandler.post {
+            currentReview = null
+            bubbleView?.hasMoveAvailable = false
+            highlightView?.dismiss()
+            val st = lastStatus
+            if (st?.needsNewGame != true && st?.resigned != true && st?.gameOver != true && st?.engineState != EngineState.LOADING) {
+                statusPillView?.visibility = View.GONE
+            }
+        }
+    }
+
+    fun setBoardVisible(visible: Boolean) {
+        if (isBoardVisible == visible) return
+        isBoardVisible = visible
+        mainHandler.post {
+            if (visible) {
+                bubbleView?.visibility = View.VISIBLE
+                val st = lastStatus
+                when {
+                    st?.engineState == EngineState.LOADING && isAssistanceActive -> showLoadingMessage("Loading Moodfish…")
+                    st?.gameOver == true && isAssistanceActive -> showStatusMessage("Game over", StatusTone.WARNING)
+                    st?.needsNewGame == true && isAssistanceActive -> showStatusMessage("Needs a new game", StatusTone.WARNING)
+                    st?.resigned == true && isAssistanceActive -> showStatusMessage("Moodfish resigns", StatusTone.RESIGN)
+                }
+            } else {
+                bubbleView?.visibility = View.GONE
+                if (lastStatus?.engineState != EngineState.LOADING) {
+                    statusPillView?.visibility = View.GONE
+                    hideResultBanner()
+                }
+                highlightView?.dismissImmediate()
+            }
+        }
+    }
+
+    private fun showReview(review: MoveReview) {
+        if (!isBoardVisible) return
+        val tracker = boardTracker ?: return
+        val fromBounds = tracker.getSquareBounds(review.fromSquare)
+        val toBounds = tracker.getSquareBounds(review.toSquare)
+        highlightView?.showHighlight(fromBounds, toBounds, resigned = review.resigned)
+
+        val msg = if (review.resigned) {
+            "Moodfish resigns"
+        } else {
+            "Moodfish's move: ${review.moveUci}"
+        }
+        showStatusMessage(msg, if (review.resigned) StatusTone.RESIGN else StatusTone.INFO)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        boardTracker?.stop()
+        boardTracker = null
+        if (instance == this) {
+            instance = null
+            onServiceStateChanged?.invoke(false)
+        }
+        mainHandler.removeCallbacksAndMessages(null)
+        try { bubbleView?.let { windowManager.removeView(it) } } catch (_: Exception) {}
+        try { resultBannerView?.let { windowManager.removeView(it) } } catch (_: Exception) {}
+        try { statusPillView?.let { windowManager.removeView(it) } } catch (_: Exception) {}
+        try { highlightView?.let { windowManager.removeView(it) } } catch (_: Exception) {}
+        bubbleView = null
+        resultBannerView = null
+        resultBannerText = null
+        resultFixRow = null
+        statusPillView = null
+        highlightView = null
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}

@@ -1,0 +1,168 @@
+package com.chess.overlay
+
+import android.graphics.Bitmap
+import android.graphics.Rect
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognizer
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+
+data class DetectedGameResult(
+    val resultLabel: String, // "Moodfish won", "Friend won", "Draw", "Aborted"
+    val aborted: Boolean = false,
+    val endedBy: String,     // "resignation", "time out", "checkmate", "stalemate", "agreement", ...
+    val displayLabel: String,
+    val matchedText: String,
+    val rawText: String
+)
+
+class GameResultReader(
+    private val recognizer: TextRecognizer
+) {
+    suspend fun scanFullScreen(
+        bitmapCopy: Bitmap,
+        excludeRects: List<Rect>,
+        userIsWhite: Boolean
+    ): DetectedGameResult? = try {
+        val lines = suspendCancellableCoroutine<List<String>> { cont ->
+            val input = InputImage.fromBitmap(bitmapCopy, 0)
+            recognizer.process(input)
+                .addOnSuccessListener { result ->
+                    if (!cont.isActive) return@addOnSuccessListener
+                    val kept = mutableListOf<String>()
+                    for (block in result.textBlocks) {
+                        for (line in block.lines) {
+                            val box = line.boundingBox
+                            if (box != null && excludeRects.any { Rect.intersects(box, it) }) {
+                                continue
+                            }
+                            val txt = line.text.trim()
+                            if (txt.isNotEmpty()) kept.add(txt)
+                        }
+                    }
+                    cont.resume(kept)
+                }
+                .addOnFailureListener { e ->
+                    if (!cont.isActive) return@addOnFailureListener
+                    UciLogger.log("RESULT_OCR_ERROR ${e.message}")
+                    cont.resume(emptyList())
+                }
+        }
+        if (lines.isEmpty()) null else parseResultLines(lines, userIsWhite)
+    } finally {
+        bitmapCopy.recycle()
+    }
+
+    companion object {
+        private val scoreWhiteWin = Regex("""(?<!\d)1\s*[-–—]\s*0(?!\d)""")
+        private val scoreBlackWin = Regex("""(?<!\d)0\s*[-–—]\s*1(?!\d)""")
+        private val scoreDraw = Regex("""(½\s*[-–—]\s*½|1\s*/\s*2\s*[-–—]\s*1\s*/\s*2)""")
+
+        private val youWonRegex = Regex("""\b(you\s+won|you\s+win)\b""")
+        private val youLostRegex = Regex("""\b(you\s+lost|you\s+lose)\b""")
+        private val oppWonRegex = Regex("""\b(opponent\s+won|opponent\s+wins|friend\s+won|friend\s+wins|computer\s+won|computer\s+wins|engine\s+won|engine\s+wins)\b""")
+        private val oppLostRegex = Regex("""\b(opponent\s+lost|friend\s+lost|computer\s+lost|engine\s+lost)\b""")
+        private val whiteWonRegex = Regex("""\b(white\s+won|white\s+wins|white\s+is\s+victorious)\b""")
+        private val blackWonRegex = Regex("""\b(black\s+won|black\s+wins|black\s+is\s+victorious)\b""")
+        private val whiteLostRegex = Regex("""\bwhite\s+(resigned|timed\s+out|timeout|lost|abandoned|flagged|forfeited)\b""")
+        private val blackLostRegex = Regex("""\bblack\s+(resigned|timed\s+out|timeout|lost|abandoned|flagged|forfeited)\b""")
+        private val youResignedRegex = Regex("""\byou\s+(resigned|timed\s+out|abandoned|flagged|forfeited)\b""")
+        private val oppResignedRegex = Regex("""\b(opponent|friend|computer|engine)\s+(resigned|timed\s+out|abandoned|flagged|forfeited)\b""")
+
+        private val drawPhraseRegex = Regex(
+            """\b(draw\s+by\s+agreement|drawn\s+by\s+agreement|agreed\s+draw|mutual\s+agreement|""" +
+                """draw\s+by\s+repetition|threefold\s+repetition|repetition\s+draw|""" +
+                """insufficient\s+material|stalemate|game\s+drawn|it'?s\s+a\s+draw|match\s+drawn|draw\s+agreed|""" +
+                """game\s+is\s+a\s+draw|ended\s+in\s+a\s+draw|by\s+repetition)\b"""
+        )
+        private val abortedRegex = Regex("""\b(game\s+aborted|match\s+aborted|aborted)\b""")
+        private val abandonedGenericRegex = Regex("""\b(game\s+abandoned|abandoned|abandonment)\b""")
+        private val reasonResignRegex = Regex("""\b(resign|resigned|resignation|resigns)\b""")
+        private val reasonTimeRegex = Regex("""\b(on\s+time|time\s*out|timed\s+out|flagged)\b""")
+        private val reasonMateRegex = Regex("""\b(checkmate|checkmated|by\s+mate)\b""")
+        private val reasonStalemateRegex = Regex("""\bstalemate\b""")
+        private val reasonAgreementRegex = Regex("""\b(agreement|agreed)\b""")
+        private val reasonRepetitionRegex = Regex("""\b(repetition|threefold)\b""")
+        private val reasonInsufficientRegex = Regex("""\binsufficient\s+material\b""")
+
+        /** "you" always refers to Moodfish (the bottom side of the board). */
+        fun parseResultLines(lines: List<String>, userIsWhite: Boolean): DetectedGameResult? {
+            val joined = lines.joinToString(" \n ")
+            val norm = joined.lowercase()
+                .replace('\u2019', '\'')
+                .replace('\u00bd', '½')
+
+            val reason = detectReason(norm)
+
+            if (abortedRegex.containsMatchIn(norm)) {
+                return DetectedGameResult(
+                    resultLabel = "Aborted",
+                    aborted = true,
+                    endedBy = "aborted",
+                    displayLabel = "Game aborted",
+                    matchedText = abortedRegex.find(norm)?.value ?: "aborted",
+                    rawText = joined.take(240)
+                )
+            }
+
+            val whiteWinLbl = if (userIsWhite) "Moodfish won" else "Opponent won"
+            val blackWinLbl = if (userIsWhite) "Opponent won" else "Moodfish won"
+
+            fun buildWin(who: String, match: String): DetectedGameResult {
+                val lbl = if (reason.isNotEmpty()) "$who: $reason" else who
+                return DetectedGameResult(who, false, reason.ifEmpty { "result" }, lbl, match, joined.take(240))
+            }
+
+            fun buildDraw(match: String): DetectedGameResult {
+                val lbl = if (reason.isNotEmpty()) "Draw: $reason" else "Draw"
+                return DetectedGameResult("Draw", false, reason.ifEmpty { "draw" }, lbl, match, joined.take(240))
+            }
+
+            youWonRegex.find(norm)?.let { return buildWin("Moodfish won", it.value) }
+            youLostRegex.find(norm)?.let { return buildWin("Opponent won", it.value) }
+            oppWonRegex.find(norm)?.let { return buildWin("Opponent won", it.value) }
+            oppLostRegex.find(norm)?.let { return buildWin("Moodfish won", it.value) }
+
+            whiteWonRegex.find(norm)?.let { return buildWin(whiteWinLbl, it.value) }
+            blackWonRegex.find(norm)?.let { return buildWin(blackWinLbl, it.value) }
+            whiteLostRegex.find(norm)?.let { return buildWin(blackWinLbl, it.value) }
+            blackLostRegex.find(norm)?.let { return buildWin(whiteWinLbl, it.value) }
+
+            youResignedRegex.find(norm)?.let { return buildWin("Opponent won", it.value) }
+            oppResignedRegex.find(norm)?.let { return buildWin("Moodfish won", it.value) }
+
+            drawPhraseRegex.find(norm)?.let { return buildDraw(it.value) }
+            scoreDraw.find(norm)?.let { return buildDraw(it.value) }
+
+            scoreWhiteWin.find(norm)?.let { return buildWin(whiteWinLbl, it.value) }
+            scoreBlackWin.find(norm)?.let { return buildWin(blackWinLbl, it.value) }
+
+            if (norm.contains("game abandoned")) {
+                return DetectedGameResult(
+                    resultLabel = "Abandoned",
+                    aborted = false,
+                    endedBy = "abandonment",
+                    displayLabel = "Game abandoned",
+                    matchedText = "game abandoned",
+                    rawText = joined.take(240)
+                )
+            }
+
+            return null
+        }
+
+        private fun detectReason(norm: String): String {
+            return when {
+                reasonResignRegex.containsMatchIn(norm) -> "resignation"
+                reasonTimeRegex.containsMatchIn(norm) -> "time out"
+                reasonMateRegex.containsMatchIn(norm) -> "checkmate"
+                reasonStalemateRegex.containsMatchIn(norm) -> "stalemate"
+                reasonAgreementRegex.containsMatchIn(norm) -> "agreement"
+                reasonRepetitionRegex.containsMatchIn(norm) -> "repetition"
+                reasonInsufficientRegex.containsMatchIn(norm) -> "insufficient material"
+                abandonedGenericRegex.containsMatchIn(norm) -> "abandonment"
+                else -> ""
+            }
+        }
+    }
+}

@@ -1,0 +1,26 @@
+# Binaries, APKs, native libraries, Moodfish engine/data/weights
+**/jniLibs/
+*.so
+*.apk
+*.aab
+*.jar
+*.onnx
+*.nnue
+*.pt
+*.bin
+*.pth
+*.tflite
+*.png
+*.jpg
+*.jpeg
+*.webp
+
+# Build outputs & local config
+**/build/
+**/.gradle/
+**/.kotlin/
+local.properties
+*.keystore
+*.jks
+keystore.properties
+.DS_Store

@@ -1,0 +1,304 @@
+package com.chess.overlay
+
+import android.graphics.Bitmap
+import android.graphics.Rect
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToLong
+
+data class ClockReading(
+    val myClockMs: Long?,
+    val oppClockMs: Long?,
+    val myRawText: String,
+    val oppRawText: String,
+    val topStripRaw: String,
+    val bottomStripRaw: String
+) {
+    val bothFound: Boolean
+        get() = myClockMs != null && oppClockMs != null
+}
+
+data class ClockGoArgs(
+    val wtimeMs: Long,
+    val btimeMs: Long,
+    val wincMs: Long,
+    val bincMs: Long,
+    val myActualClockMs: Long,
+    val myReportedClockMs: Long,
+    val oppClockMs: Long
+)
+
+data class ClockStrips(
+    val topStrip: Bitmap?,
+    val botStrip: Bitmap?,
+    val topBubbleLocal: Rect?,
+    val botBubbleLocal: Rect?,
+    val topRange: IntRange,
+    val botRange: IntRange
+)
+
+class ClockReader {
+    internal val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+
+    // Matches H:MM:SS, MM:SS.d, M:SS, MM:SS (tolerant to spaces around ':')
+    private val hmsRegex = Regex("""(?<!\d)(\d{1,2})\s*:\s*([0-5]\d)\s*:\s*([0-5]\d)(?!\d)""")
+    private val msRegex = Regex("""(?<!\d)(\d{1,2})\s*:\s*([0-5]\d)(?:\s*\.\s*(\d{1,2}))?(?!\d)""")
+
+    /**
+     * Synchronously crops only the narrow top and bottom strips around the board so the caller
+     * can release/reuse the full-screen bitmap immediately before async ML Kit OCR runs.
+     */
+    fun captureStrips(
+        fullBitmap: Bitmap,
+        boardBounds: Rect,
+        bubbleRect: Rect?
+    ): ClockStrips {
+        val w = fullBitmap.width
+        val h = fullBitmap.height
+        val sq = (boardBounds.width() / 8f).coerceAtLeast(40f)
+        val stripH = (sq * 1.15f).toInt().coerceIn(80, 260)
+
+        val topY0 = max(0, boardBounds.top - stripH)
+        val topY1 = max(topY0 + 1, boardBounds.top)
+        val botY0 = min(h - 1, boardBounds.bottom)
+        val botY1 = min(h, boardBounds.bottom + stripH)
+
+        val topStrip = if (topY1 - topY0 >= 16) {
+            Bitmap.createBitmap(fullBitmap, 0, topY0, w, topY1 - topY0)
+        } else null
+        val botStrip = if (botY1 - botY0 >= 16) {
+            Bitmap.createBitmap(fullBitmap, 0, botY0, w, botY1 - botY0)
+        } else null
+
+        val topBubbleLocal = bubbleRect?.let {
+            val r = Rect(it.left, it.top - topY0, it.right, it.bottom - topY0)
+            if (r.intersects(0, 0, w, topY1 - topY0)) r else null
+        }
+        val botBubbleLocal = bubbleRect?.let {
+            val r = Rect(it.left, it.top - botY0, it.right, it.bottom - botY0)
+            if (r.intersects(0, 0, w, botY1 - botY0)) r else null
+        }
+
+        return ClockStrips(
+            topStrip = topStrip,
+            botStrip = botStrip,
+            topBubbleLocal = topBubbleLocal,
+            botBubbleLocal = botBubbleLocal,
+            topRange = topY0..topY1,
+            botRange = botY0..botY1
+        )
+    }
+
+    suspend fun readStrips(strips: ClockStrips): ClockReading {
+        val (oppMs, oppMatched, topAll) = try {
+            if (strips.topStrip != null) {
+                ocrStrip(strips.topStrip, strips.topBubbleLocal, preferBottom = true)
+            } else Triple(null, "", "")
+        } finally {
+            strips.topStrip?.recycle()
+        }
+
+        val (myMs, myMatched, botAll) = try {
+            if (strips.botStrip != null) {
+                ocrStrip(strips.botStrip, strips.botBubbleLocal, preferBottom = false)
+            } else Triple(null, "", "")
+        } finally {
+            strips.botStrip?.recycle()
+        }
+
+        val reading = ClockReading(
+            myClockMs = myMs,
+            oppClockMs = oppMs,
+            myRawText = myMatched,
+            oppRawText = oppMatched,
+            topStripRaw = topAll,
+            bottomStripRaw = botAll
+        )
+        UciLogger.log(
+            "CLOCK_OCR top=[$topAll] -> opp=${oppMs}ms('$oppMatched') | " +
+                "bot=[$botAll] -> my=${myMs}ms('$myMatched') | " +
+                "strips=top(${strips.topRange.first}..${strips.topRange.last}) bot(${strips.botRange.first}..${strips.botRange.last})"
+        )
+        return reading
+    }
+
+    suspend fun readClocks(
+        fullBitmap: Bitmap,
+        boardBounds: Rect,
+        bubbleRect: Rect?
+    ): ClockReading {
+        return readStrips(captureStrips(fullBitmap, boardBounds, bubbleRect))
+    }
+
+    private suspend fun ocrStrip(
+        strip: Bitmap,
+        excludeRect: Rect?,
+        preferBottom: Boolean
+    ): Triple<Long?, String, String> = suspendCancellableCoroutine { cont ->
+        val input = InputImage.fromBitmap(strip, 0)
+        recognizer.process(input)
+            .addOnSuccessListener { result ->
+                if (!cont.isActive) return@addOnSuccessListener
+                val rawAll = result.text.replace('\n', ' ').trim()
+                data class Candidate(val ms: Long, val text: String, val centerY: Int, val hasTenths: Boolean)
+                val cands = mutableListOf<Candidate>()
+
+                for (block in result.textBlocks) {
+                    for (line in block.lines) {
+                        val box = line.boundingBox
+                        if (box != null && excludeRect != null && Rect.intersects(box, excludeRect)) {
+                            continue
+                        }
+                        val norm = normalizeClockText(line.text)
+                        val cy = box?.centerY() ?: (strip.height / 2)
+
+                        val hms = hmsRegex.find(norm)
+                        if (hms != null) {
+                            val hh = hms.groupValues[1].toLong()
+                            val mm = hms.groupValues[2].toLong()
+                            val ss = hms.groupValues[3].toLong()
+                            if (hh <= 24 && mm < 60 && ss < 60) {
+                                val ms = ((hh * 3600L) + (mm * 60L) + ss) * 1000L
+                                cands.add(Candidate(ms, hms.value, cy, false))
+                                continue
+                            }
+                        }
+
+                        // Check elements first in case two clocks or eval + clock share a line
+                        var lineMatched = false
+                        for (elem in line.elements) {
+                            val eBox = elem.boundingBox
+                            if (eBox != null && excludeRect != null && Rect.intersects(eBox, excludeRect)) continue
+                            val eNorm = normalizeClockText(elem.text)
+                            val m = msRegex.find(eNorm)
+                            if (m != null) {
+                                val parsed = parseMsMatch(m)
+                                if (parsed != null) {
+                                    cands.add(Candidate(parsed.first, m.value, eBox?.centerY() ?: cy, parsed.second))
+                                    lineMatched = true
+                                }
+                            }
+                        }
+                        if (!lineMatched) {
+                            val m = msRegex.find(norm)
+                            if (m != null) {
+                                val parsed = parseMsMatch(m)
+                                if (parsed != null) {
+                                    cands.add(Candidate(parsed.first, m.value, cy, parsed.second))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Prefer the candidate closest to the board edge (top strip -> max Y, bottom strip -> min Y)
+                val best = if (preferBottom) {
+                    cands.maxByOrNull { it.centerY }
+                } else {
+                    cands.minByOrNull { it.centerY }
+                }
+                cont.resume(Triple(best?.ms, best?.text ?: "", rawAll))
+            }
+            .addOnFailureListener { e ->
+                if (!cont.isActive) return@addOnFailureListener
+                UciLogger.log("CLOCK_OCR_ERROR ${e.message}")
+                cont.resume(Triple(null, "", "ERR:${e.message}"))
+            }
+    }
+
+    private fun normalizeClockText(raw: String): String {
+        // Only apply gentle character fixes for OCR confusion around digits/colons
+        return raw.trim()
+            .replace('O', '0')
+            .replace('o', '0')
+            .replace(';', ':')
+            .replace('；', ':')
+            .replace('：', ':')
+    }
+
+    private fun parseMsMatch(m: MatchResult): Pair<Long, Boolean>? {
+        val mm = m.groupValues[1].toLongOrNull() ?: return null
+        val ss = m.groupValues[2].toLongOrNull() ?: return null
+        if (mm > 180 || ss >= 60) return null
+        val fracStr = m.groupValues[3]
+        var ms = (mm * 60L + ss) * 1000L
+        val hasTenths = fracStr.isNotEmpty()
+        if (hasTenths) {
+            ms += if (fracStr.length == 1) fracStr.toLong() * 100L else fracStr.toLong() * 10L
+        }
+        return Pair(ms, hasTenths)
+    }
+
+    fun close() {
+        try {
+            recognizer.close()
+        } catch (_: Exception) {}
+    }
+
+    companion object {
+        const val MY_CLOCK_BUFFER_MS = 2000L
+
+        /**
+         * Learns increment in ms from consecutive own-turn readings (accounting for elapsed wall time).
+         * Returns updated increment in ms, or currentIncMs if no increment signal detected.
+         */
+        fun inferIncrementMs(
+            prevMyClockMs: Long?,
+            prevTurnElapsedMs: Long?,
+            currMyClockMs: Long?,
+            currentIncMs: Long
+        ): Long {
+            if (prevMyClockMs == null || currMyClockMs == null) return currentIncMs
+            val elapsed = (prevTurnElapsedMs ?: 0L).coerceAtLeast(0L)
+            // If clock went strictly up by itself, increment must be at least (curr - prev)
+            val rawGain = currMyClockMs - prevMyClockMs
+            val estimatedInc = rawGain + elapsed
+            if (rawGain >= 500L || (elapsed >= 500L && estimatedInc >= 800L && currMyClockMs >= prevMyClockMs - elapsed + 800L)) {
+                val roundedSec = (estimatedInc / 1000.0).roundToLong()
+                if (roundedSec in 1L..60L) {
+                    val candidate = roundedSec * 1000L
+                    if (currentIncMs == 0L || abs(candidate - currentIncMs) >= 1000L) {
+                        return candidate
+                    }
+                }
+            }
+            return currentIncMs
+        }
+
+        fun buildGoArgs(
+            userIsWhite: Boolean,
+            myClockMs: Long,
+            oppClockMs: Long,
+            incMs: Long
+        ): ClockGoArgs {
+            val myReported = (myClockMs - MY_CLOCK_BUFFER_MS).coerceAtLeast(0L)
+            return if (userIsWhite) {
+                ClockGoArgs(
+                    wtimeMs = myReported,
+                    btimeMs = oppClockMs.coerceAtLeast(0L),
+                    wincMs = incMs,
+                    bincMs = incMs,
+                    myActualClockMs = myClockMs,
+                    myReportedClockMs = myReported,
+                    oppClockMs = oppClockMs
+                )
+            } else {
+                ClockGoArgs(
+                    wtimeMs = oppClockMs.coerceAtLeast(0L),
+                    btimeMs = myReported,
+                    wincMs = incMs,
+                    bincMs = incMs,
+                    myActualClockMs = myClockMs,
+                    myReportedClockMs = myReported,
+                    oppClockMs = oppClockMs
+                )
+            }
+        }
+    }
+}

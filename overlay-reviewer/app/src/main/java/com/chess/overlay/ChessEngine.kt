@@ -1,0 +1,671 @@
+package com.chess.overlay
+
+import android.content.Context
+import android.os.Process as AndroidProcess
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.BufferedReader
+import java.io.File
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.util.concurrent.TimeUnit
+
+enum class EngineState {
+    NOT_RUNNING,
+    LOADING,
+    READY,
+    THINKING,
+    RESTARTING
+}
+
+data class EngineResult(
+    val bestMoveUci: String,
+    val from: String,
+    val to: String,
+    val scoreCp: Int? = null,
+    val mateIn: Int? = null,
+    val resigned: Boolean = false,
+    val isNoneMove: Boolean = false
+)
+
+class ChessEngine(
+    private val context: Context,
+    private val onStateChanged: ((EngineState) -> Unit)? = null
+) {
+    companion object {
+        const val UCI_TIMEOUT_MS = 60_000L
+        const val INITIAL_READY_TIMEOUT_MS = 120_000L // First readyok waits for Maia-3 to load (up to 2 min)
+        const val READY_TIMEOUT_MS = 30_000L
+        const val NO_CLOCK_MOVETIME_MS = 3000L
+        const val MIN_MOVETIME_MS = 2600L // Never send less than 2600 ms
+        const val MIN_STUCK_TIMEOUT_MS = 30_000L // Wait at least 30 s (helper restart can take up to 19 s)
+    }
+
+    private val tag = "MoodfishEngine"
+    private val ioMutex = Mutex()
+    private val writeLock = Any()
+    private val engineScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
+    @Volatile
+    private var process: Process? = null
+    @Volatile
+    private var writer: OutputStreamWriter? = null
+    @Volatile
+    private var reader: BufferedReader? = null
+    @Volatile
+    private var isEngineReady = false
+    @Volatile
+    private var isGoInFlight = false
+    @Volatile
+    private var stopSentForCurrentGo = false
+    @Volatile
+    private var isShuttingDown = false
+    @Volatile
+    private var advertisedOptions: Set<String> = emptySet()
+    @Volatile
+    private var lastAppliedConfig: EngineConfig? = null
+    @Volatile
+    var currentState: EngineState = EngineState.NOT_RUNNING
+        private set
+
+    init {
+        UciLogger.init(context)
+    }
+
+    private fun setState(state: EngineState) {
+        if (currentState != state) {
+            currentState = state
+            onStateChanged?.invoke(state)
+        }
+    }
+
+    /**
+     * Thread-safe stop request when the board changes while Moodfish is thinking.
+     * Sends "stop" immediately without killing the engine; the in-flight searchMove()
+     * consumes and discards its bestmove before the next search sends a new "go".
+     */
+    fun requestStop() {
+        if (!isGoInFlight || stopSentForCurrentGo) return
+        val w = writer ?: return
+        synchronized(writeLock) {
+            if (!isGoInFlight || stopSentForCurrentGo) return
+            stopSentForCurrentGo = true
+            try {
+                UciLogger.log(">>> stop (board changed mid-search)")
+                w.write("stop\n")
+                w.flush()
+            } catch (e: Exception) {
+                UciLogger.log("WARN failed sending stop: ${e.message}")
+            }
+        }
+    }
+
+    suspend fun startEngine(config: EngineConfig): Boolean = withContext(Dispatchers.IO) {
+        isShuttingDown = false
+        ioMutex.withLock {
+            startEngineLocked(config)
+        }
+    }
+
+    private suspend fun startEngineLocked(config: EngineConfig): Boolean {
+        if (isShuttingDown) return false
+        if (process != null && process?.isAlive == true && isEngineReady) {
+            val ok = applyConfigLocked(config, READY_TIMEOUT_MS)
+            if (ok) {
+                setState(EngineState.READY)
+                return true
+            }
+        }
+
+        // Guarantee at most one Moodfish process tree
+        destroyProcessTreeLocked()
+        setState(EngineState.LOADING)
+
+        try {
+            val executable = getExecutableFile()
+            if (!executable.exists()) {
+                UciLogger.log("ERROR Moodfish launcher missing at ${executable.absolutePath}")
+                setState(EngineState.NOT_RUNNING)
+                return false
+            }
+            if (!executable.canExecute()) {
+                executable.setExecutable(true)
+            }
+
+            UciLogger.log("LAUNCH ${executable.absolutePath} (config=${config.displayLabel()}, mode=${config.mode.uciValue})")
+            val homeDir = File(context.filesDir, "moodfish_home").apply { mkdirs() }
+            val xdgDataDir = File(homeDir, "data").apply { mkdirs() }
+            val pinFlag = File(context.filesDir, "pin_slower_cores").exists()
+            val tasksetMask = if (pinFlag) computeSlowerCoresMask() else null
+            val cmd = if (tasksetMask != null && File("/system/bin/taskset").exists()) {
+                UciLogger.log("TASKSET_PIN mask=$tasksetMask exec=${executable.absolutePath}")
+                listOf("/system/bin/taskset", tasksetMask, executable.absolutePath)
+            } else {
+                listOf(executable.absolutePath)
+            }
+            val pb = ProcessBuilder(cmd)
+            pb.environment()["HOME"] = homeDir.absolutePath
+            pb.environment()["XDG_DATA_HOME"] = xdgDataDir.absolutePath
+            pb.redirectErrorStream(true)
+            val proc = pb.start()
+            process = proc
+
+            val outWriter = OutputStreamWriter(proc.outputStream, Charsets.UTF_8)
+            val inReader = BufferedReader(InputStreamReader(proc.inputStream, Charsets.UTF_8))
+            writer = outWriter
+            reader = inReader
+
+            val uciOk = withTimeoutOrNull(UCI_TIMEOUT_MS) {
+                writeLineLocked(outWriter, "uci")
+                val opts = mutableSetOf<String>()
+                while (true) {
+                    val line = inReader.readLine() ?: return@withTimeoutOrNull false
+                    val trimmed = line.trim()
+                    if (trimmed.isNotEmpty()) {
+                        UciLogger.log("<<< $trimmed")
+                    }
+                    if (trimmed.startsWith("option name ")) {
+                        val after = trimmed.removePrefix("option name ")
+                        val typeIdx = after.indexOf(" type ")
+                        val optName = (if (typeIdx != -1) after.substring(0, typeIdx) else after).trim()
+                        if (optName.isNotEmpty()) opts.add(optName)
+                    }
+                    if (trimmed == "uciok") {
+                        advertisedOptions = opts
+                        UciLogger.log("ADVERTISED_OPTIONS $opts")
+                        return@withTimeoutOrNull true
+                    }
+                }
+                false
+            } ?: false
+
+            if (!uciOk) {
+                UciLogger.log("ERROR Moodfish uci handshake timed out or EOF")
+                destroyProcessTreeLocked()
+                setState(EngineState.NOT_RUNNING)
+                return false
+            }
+
+            // Set advertised options ONLY (never touch Skill Level!)
+            applyConfigOptionsLocked(outWriter, config)
+
+            // First readyok waits for Maia-3 sidecar to load (allow up to 2 minutes)
+            writeLineLocked(outWriter, "isready")
+            val readyOk = withTimeoutOrNull(INITIAL_READY_TIMEOUT_MS) {
+                while (true) {
+                    val line = inReader.readLine() ?: return@withTimeoutOrNull false
+                    val trimmed = line.trim()
+                    if (trimmed.isNotEmpty()) {
+                        UciLogger.log("<<< $trimmed")
+                    }
+                    if (trimmed == "readyok") return@withTimeoutOrNull true
+                }
+                false
+            } ?: false
+
+            if (readyOk) {
+                isEngineReady = true
+                lastAppliedConfig = config
+                setState(EngineState.READY)
+                UciLogger.log("READY Moodfish initialized (config=${config.displayLabel()}, mode=${config.mode.uciValue})")
+                return true
+            } else {
+                UciLogger.log("ERROR Moodfish initial readyok timed out (>${INITIAL_READY_TIMEOUT_MS}ms) or EOF")
+                destroyProcessTreeLocked()
+                setState(EngineState.NOT_RUNNING)
+                return false
+            }
+        } catch (e: Exception) {
+            Log.e(tag, "Failed to start Moodfish", e)
+            UciLogger.log("ERROR start failed: ${e.message}")
+            destroyProcessTreeLocked()
+            setState(EngineState.NOT_RUNNING)
+            return false
+        }
+    }
+
+    private fun getExecutableFile(): File {
+        val nativeDir = File(context.applicationInfo.nativeLibraryDir)
+        return File(nativeDir, "libstockfish.so")
+    }
+
+    /**
+     * Computes a taskset hex bitmask for all CPU cores whose cpuinfo_max_freq is strictly below
+     * the fastest core's max frequency (works across big.LITTLE / tri-cluster SoCs without hardcoding).
+     * Returns null if all cores share the same max frequency or cannot be queried.
+     */
+    private fun computeSlowerCoresMask(): String? {
+        return try {
+            val freqs = mutableListOf<Pair<Int, Long>>()
+            val cpuRoot = File("/sys/devices/system/cpu")
+            val dirs = cpuRoot.listFiles { f -> f.isDirectory && f.name.matches(Regex("cpu\\d+")) } ?: return null
+            for (d in dirs) {
+                val idx = d.name.removePrefix("cpu").toIntOrNull() ?: continue
+                val fFile = File(d, "cpufreq/cpuinfo_max_freq")
+                if (!fFile.canRead()) continue
+                val maxFreq = fFile.readText().trim().toLongOrNull() ?: continue
+                freqs.add(idx to maxFreq)
+            }
+            if (freqs.size < 2) return null
+            val topMax = freqs.maxOf { it.second }
+            val slow = freqs.filter { it.second < topMax }.map { it.first }.sorted()
+            if (slow.isEmpty() || slow.size == freqs.size) return null
+            var mask = 0L
+            for (cpu in slow) {
+                if (cpu in 0..62) mask = mask or (1L shl cpu)
+            }
+            if (mask == 0L) null else "0x${java.lang.Long.toHexString(mask)}"
+        } catch (e: Exception) {
+            UciLogger.log("WARN computeSlowerCoresMask failed: ${e.message}")
+            null
+        }
+    }
+
+    private fun canonicalOptionName(name: String): String? {
+        return advertisedOptions.firstOrNull { it.equals(name, ignoreCase = true) }
+    }
+
+    /**
+     * Per Moodfish spec:
+     * - Limited: UCI_LimitStrength true, then UCI_Elo <number>
+     * - Full power: UCI_LimitStrength false
+     * - Mode: Calm (default) or Persistent
+     * - NEVER touch Skill Level
+     */
+    private fun applyConfigOptionsLocked(out: OutputStreamWriter, config: EngineConfig) {
+        val limitOpt = canonicalOptionName("UCI_LimitStrength")
+        val eloOpt = canonicalOptionName("UCI_Elo")
+        val modeOpt = canonicalOptionName("Mode")
+
+        if (config.fullPower) {
+            limitOpt?.let { writeLineLocked(out, "setoption name $it value false") }
+        } else {
+            limitOpt?.let { writeLineLocked(out, "setoption name $it value true") }
+            eloOpt?.let { writeLineLocked(out, "setoption name $it value ${config.elo}") }
+        }
+        modeOpt?.let { writeLineLocked(out, "setoption name $it value ${config.mode.uciValue}") }
+        lastAppliedConfig = config
+    }
+
+    private suspend fun applyConfigLocked(config: EngineConfig, timeoutMs: Long): Boolean {
+        if (lastAppliedConfig == config) return true
+        val w = writer ?: return false
+        val r = reader ?: return false
+        applyConfigOptionsLocked(w, config)
+        writeLineLocked(w, "isready")
+        return withTimeoutOrNull(timeoutMs) {
+            while (true) {
+                val line = r.readLine() ?: return@withTimeoutOrNull false
+                val trimmed = line.trim()
+                if (trimmed.isNotEmpty()) UciLogger.log("<<< $trimmed")
+                if (trimmed == "readyok") return@withTimeoutOrNull true
+            }
+            false
+        } ?: false
+    }
+
+    suspend fun newGame(config: EngineConfig): Boolean = withContext(Dispatchers.IO) {
+        isShuttingDown = false
+        ioMutex.withLock {
+            if (isShuttingDown) return@withLock false
+            if (!isEngineReady || process?.isAlive != true) {
+                if (!startEngineLocked(config)) return@withLock false
+            }
+            try {
+                val w = writer ?: return@withLock false
+                val r = reader ?: return@withLock false
+                applyConfigOptionsLocked(w, config)
+                writeLineLocked(w, "ucinewgame")
+                writeLineLocked(w, "isready")
+                val ok = withTimeoutOrNull(READY_TIMEOUT_MS) {
+                    while (true) {
+                        val line = r.readLine() ?: return@withTimeoutOrNull false
+                        val trimmed = line.trim()
+                        if (trimmed.isNotEmpty()) UciLogger.log("<<< $trimmed")
+                        if (trimmed == "readyok") return@withTimeoutOrNull true
+                    }
+                    false
+                } ?: false
+                if (!ok) {
+                    if (isShuttingDown) return@withLock false
+                    UciLogger.log("WARN newGame timed out/EOF; restarting")
+                    setState(EngineState.RESTARTING)
+                    return@withLock startEngineLocked(config)
+                }
+                setState(EngineState.READY)
+                true
+            } catch (e: Exception) {
+                if (isShuttingDown) return@withLock false
+                UciLogger.log("WARN newGame error: ${e.message}; restarting")
+                setState(EngineState.RESTARTING)
+                startEngineLocked(config)
+            }
+        }
+    }
+
+    /**
+     * Strictly one `go` at a time via `ioMutex`.
+     * Caller invokes `requestStop()` when the board changes mid-search; this call consumes and returns
+     * the interrupted `bestmove` (which the caller discards via generation check) before the next
+     * `searchMove()` acquires `ioMutex`.
+     *
+     * Timeout rule: `max(30 s, myRemainingClock + 10 s)`.
+     * Never sends `go movetime` below `2600 ms` (sends `3000 ms` without clock).
+     */
+    suspend fun searchMove(
+        movesUci: List<String>,
+        config: EngineConfig,
+        clockArgs: ClockGoArgs?,
+        timeoutMs: Long,
+        shouldAbort: () -> Boolean
+    ): EngineResult? = withContext(Dispatchers.IO) {
+        ioMutex.withLock {
+            if (shouldAbort() || isShuttingDown) return@withLock null
+            val effectiveTimeout = timeoutMs.coerceAtLeast(MIN_STUCK_TIMEOUT_MS)
+
+            for (attempt in 1..2) {
+                if (shouldAbort() || isShuttingDown) {
+                    if (isShuttingDown) setState(EngineState.NOT_RUNNING)
+                    return@withLock null
+                }
+
+                if (!isEngineReady || process?.isAlive != true) {
+                    setState(EngineState.RESTARTING)
+                    if (!startEngineLocked(config)) {
+                        setState(EngineState.NOT_RUNNING)
+                        return@withLock null
+                    }
+                } else if (lastAppliedConfig != config) {
+                    val ok = applyConfigLocked(config, READY_TIMEOUT_MS)
+                    if (!ok) {
+                        setState(EngineState.RESTARTING)
+                        destroyProcessTreeLocked()
+                        continue
+                    }
+                }
+
+                if (shouldAbort() || isShuttingDown) return@withLock null
+
+                val posCmd = if (movesUci.isEmpty()) {
+                    "position startpos"
+                } else {
+                    "position startpos moves ${movesUci.joinToString(" ")}"
+                }
+                val goCmd = if (clockArgs != null) {
+                    "go wtime ${clockArgs.wtimeMs} btime ${clockArgs.btimeMs} winc ${clockArgs.wincMs} binc ${clockArgs.bincMs}"
+                } else {
+                    "go movetime ${NO_CLOCK_MOVETIME_MS.coerceAtLeast(MIN_MOVETIME_MS)}"
+                }
+
+                val w = writer
+                val r = reader
+                if (w == null || r == null) {
+                    setState(EngineState.RESTARTING)
+                    continue
+                }
+
+                setState(EngineState.THINKING)
+                var goSent = false
+                val res = try {
+                    synchronized(writeLock) {
+                        if (shouldAbort() || isShuttingDown) {
+                            // Do not start a stale go
+                        } else {
+                            stopSentForCurrentGo = false
+                            UciLogger.log(">>> $posCmd")
+                            w.write(posCmd)
+                            w.write("\n")
+                            UciLogger.log(">>> $goCmd")
+                            w.write(goCmd)
+                            w.write("\n")
+                            w.flush()
+                            isGoInFlight = true
+                            goSent = true
+                        }
+                    }
+                    if (!goSent) {
+                        setState(if (isShuttingDown) EngineState.NOT_RUNNING else EngineState.READY)
+                        return@withLock null
+                    }
+                    val deferred = engineScope.async {
+                        readBestMoveBlocking(r)
+                    }
+                    val result = withTimeoutOrNull(effectiveTimeout) {
+                        deferred.await()
+                    }
+                    synchronized(writeLock) {
+                        isGoInFlight = false
+                        stopSentForCurrentGo = false
+                    }
+
+                    if (result == null) {
+                        if (isShuttingDown) {
+                            deferred.cancel()
+                            setState(EngineState.NOT_RUNNING)
+                            return@withLock null
+                        }
+                        UciLogger.log("TIMEOUT/EOF after ${effectiveTimeout}ms (attempt=$attempt, clock=${clockArgs != null}); restarting Moodfish")
+                        deferred.cancel()
+                        setState(EngineState.RESTARTING)
+                        destroyProcessTreeLocked()
+                        null
+                    } else {
+                        result
+                    }
+                } catch (e: Exception) {
+                    isGoInFlight = false
+                    stopSentForCurrentGo = false
+                    if (isShuttingDown) {
+                        setState(EngineState.NOT_RUNNING)
+                        return@withLock null
+                    }
+                    UciLogger.log("ERROR search attempt=$attempt failed: ${e.message}")
+                    setState(EngineState.RESTARTING)
+                    destroyProcessTreeLocked()
+                    null
+                }
+
+                if (res != null) {
+                    setState(EngineState.READY)
+                    // If board changed while waiting (stop was sent), discard result immediately so next queued go runs
+                    if (shouldAbort()) {
+                        UciLogger.log("DISCARD_STOPPED_BESTMOVE ${res.bestMoveUci}")
+                        return@withLock null
+                    }
+                    return@withLock res
+                }
+
+                if (attempt == 1 && !isShuttingDown && !shouldAbort()) {
+                    // Never send ucinewgame on restart/resume so Moodfish does not count an extra game
+                    UciLogger.log("RESTART_RETRY resending config=${config.displayLabel()} mode=${config.mode.uciValue} + full moves (${movesUci.size} plies) [no ucinewgame]")
+                    if (!startEngineLocked(config)) {
+                        setState(EngineState.NOT_RUNNING)
+                        return@withLock null
+                    }
+                }
+            }
+            setState(EngineState.NOT_RUNNING)
+            null
+        }
+    }
+
+    private fun readBestMoveBlocking(r: BufferedReader): EngineResult? {
+        var bestMove: String? = null
+        var scoreCp: Int? = null
+        var mateIn: Int? = null
+        var resigned = false
+
+        while (true) {
+            val line = r.readLine() ?: return null
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) continue
+            UciLogger.log("<<< $trimmed")
+
+            if (trimmed == "info string resign" || trimmed.startsWith("info string resign ")) {
+                resigned = true
+            } else if (trimmed.startsWith("info ")) {
+                val parts = trimmed.split(" ")
+                val cpIdx = parts.indexOf("cp")
+                if (cpIdx != -1 && cpIdx + 1 < parts.size) {
+                    scoreCp = parts[cpIdx + 1].toIntOrNull()
+                }
+                val mateIdx = parts.indexOf("mate")
+                if (mateIdx != -1 && mateIdx + 1 < parts.size) {
+                    mateIn = parts[mateIdx + 1].toIntOrNull()
+                }
+            } else if (trimmed.startsWith("bestmove ")) {
+                val tokens = trimmed.split(" ")
+                if (tokens.size >= 2) {
+                    bestMove = tokens[1]
+                }
+                break
+            }
+        }
+
+        if (bestMove == "(none)" || bestMove == "0000" || bestMove == null) {
+            return EngineResult(
+                bestMoveUci = bestMove ?: "(none)",
+                from = "",
+                to = "",
+                scoreCp = scoreCp,
+                mateIn = mateIn,
+                resigned = resigned,
+                isNoneMove = true
+            )
+        }
+
+        return if (bestMove.length >= 4) {
+            EngineResult(
+                bestMoveUci = bestMove,
+                from = bestMove.substring(0, 2),
+                to = bestMove.substring(2, 4),
+                scoreCp = scoreCp,
+                mateIn = mateIn,
+                resigned = resigned,
+                isNoneMove = false
+            )
+        } else {
+            EngineResult(
+                bestMoveUci = bestMove,
+                from = "",
+                to = "",
+                scoreCp = scoreCp,
+                mateIn = mateIn,
+                resigned = resigned,
+                isNoneMove = true
+            )
+        }
+    }
+
+    private fun writeLineLocked(out: OutputStreamWriter, cmd: String) {
+        synchronized(writeLock) {
+            UciLogger.log(">>> $cmd")
+            out.write(cmd)
+            out.write("\n")
+            out.flush()
+        }
+    }
+
+    fun stopEngine() {
+        isShuttingDown = true
+        destroyProcessTreeLocked()
+        setState(EngineState.NOT_RUNNING)
+    }
+
+    private fun destroyProcessTreeLocked() {
+        isEngineReady = false
+        isGoInFlight = false
+        stopSentForCurrentGo = false
+        lastAppliedConfig = null
+        advertisedOptions = emptySet()
+
+        val proc = process
+        val out = writer
+        val inp = reader
+        process = null
+        writer = null
+        reader = null
+
+        val rootPid = extractPid(proc)
+        synchronized(writeLock) {
+            try {
+                out?.write("stop\nquit\n")
+                out?.flush()
+            } catch (_: Exception) {}
+            try { out?.close() } catch (_: Exception) {}
+        }
+        try { inp?.close() } catch (_: Exception) {}
+
+        if (proc != null) {
+            try {
+                if (!proc.waitFor(400, TimeUnit.MILLISECONDS)) {
+                    proc.destroy()
+                    if (!proc.waitFor(400, TimeUnit.MILLISECONDS)) {
+                        proc.destroyForcibly()
+                    }
+                }
+            } catch (_: Exception) {
+                try { proc.destroyForcibly() } catch (_: Exception) {}
+            }
+        }
+
+        if (rootPid != null) {
+            killDescendantsByPpid(rootPid)
+        }
+    }
+
+    private fun extractPid(proc: Process?): Int? {
+        if (proc == null) return null
+        return try {
+            val f = proc.javaClass.getDeclaredField("pid")
+            f.isAccessible = true
+            f.getInt(proc)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun killDescendantsByPpid(rootPid: Int) {
+        try {
+            val myUid = AndroidProcess.myUid()
+            val procDir = File("/proc")
+            val dirs = procDir.listFiles { f -> f.isDirectory && f.name.all { it.isDigit() } } ?: return
+            val childrenByParent = HashMap<Int, MutableList<Int>>()
+            for (d in dirs) {
+                val pid = d.name.toIntOrNull() ?: continue
+                val statFile = File(d, "stat")
+                if (!statFile.canRead()) continue
+                val stat = try { statFile.readText() } catch (_: Exception) { continue }
+                val after = stat.substringAfterLast(')')
+                val parts = after.trim().split(Regex("\\s+"))
+                if (parts.size < 2) continue
+                val ppid = parts[1].toIntOrNull() ?: continue
+                childrenByParent.getOrPut(ppid) { mutableListOf() }.add(pid)
+            }
+            val queue = ArrayDeque<Int>()
+            val toKill = mutableListOf<Int>()
+            queue.addLast(rootPid)
+            while (queue.isNotEmpty()) {
+                val cur = queue.removeFirst()
+                val kids = childrenByParent[cur] ?: continue
+                for (kid in kids) {
+                    if (kid != rootPid && kid !in toKill) {
+                        toKill.add(kid)
+                        queue.addLast(kid)
+                    }
+                }
+            }
+            for (pid in toKill.asReversed()) {
+                UciLogger.log("KILL_ORPHAN_CHILD pid=$pid rootPid=$rootPid uid=$myUid")
+                try { AndroidProcess.killProcess(pid) } catch (_: Exception) {}
+            }
+        } catch (_: Exception) {}
+    }
+}
