@@ -175,29 +175,20 @@ class ChessEngine(
             writer = outWriter
             reader = inReader
 
-            val uciOk = withTimeoutOrNull(UCI_TIMEOUT_MS) {
-                writeLineLocked(outWriter, "uci")
-                val opts = mutableSetOf<String>()
-                while (true) {
-                    val line = inReader.readLine() ?: return@withTimeoutOrNull false
-                    val trimmed = line.trim()
-                    if (trimmed.isNotEmpty()) {
-                        UciLogger.log("<<< $trimmed")
-                    }
-                    if (trimmed.startsWith("option name ")) {
-                        val after = trimmed.removePrefix("option name ")
-                        val typeIdx = after.indexOf(" type ")
-                        val optName = (if (typeIdx != -1) after.substring(0, typeIdx) else after).trim()
-                        if (optName.isNotEmpty()) opts.add(optName)
-                    }
-                    if (trimmed == "uciok") {
-                        advertisedOptions = opts
-                        UciLogger.log("ADVERTISED_OPTIONS $opts")
-                        return@withTimeoutOrNull true
-                    }
+            val uciOpts = mutableSetOf<String>()
+            writeLineLocked(outWriter, "uci")
+            val uciOk = readUntilTokenLocked(inReader, UCI_TIMEOUT_MS, "uciok") { trimmed ->
+                if (trimmed.startsWith("option name ")) {
+                    val after = trimmed.removePrefix("option name ")
+                    val typeIdx = after.indexOf(" type ")
+                    val optName = (if (typeIdx != -1) after.substring(0, typeIdx) else after).trim()
+                    if (optName.isNotEmpty()) uciOpts.add(optName)
                 }
-                false
-            } ?: false
+            }
+            if (uciOk) {
+                advertisedOptions = uciOpts
+                UciLogger.log("ADVERTISED_OPTIONS $uciOpts")
+            }
 
             if (!uciOk) {
                 UciLogger.log("ERROR Moodfish uci handshake timed out or EOF")
@@ -211,21 +202,14 @@ class ChessEngine(
 
             // First readyok waits for Maia-3 sidecar to load (allow up to 2 minutes)
             writeLineLocked(outWriter, "isready")
-            val readyOk = withTimeoutOrNull(INITIAL_READY_TIMEOUT_MS) {
-                while (true) {
-                    val line = inReader.readLine() ?: return@withTimeoutOrNull false
-                    val trimmed = line.trim()
-                    if (trimmed.isNotEmpty()) {
-                        UciLogger.log("<<< $trimmed")
-                    }
-                    if (trimmed == "readyok") return@withTimeoutOrNull true
-                }
-                false
-            } ?: false
+            val readyOk = readUntilTokenLocked(inReader, INITIAL_READY_TIMEOUT_MS, "readyok")
 
             if (readyOk) {
                 isEngineReady = true
                 lastAppliedConfig = config
+                if (tasksetMask != null) {
+                    logProcessAffinities(extractPid(proc))
+                }
                 setState(EngineState.READY)
                 UciLogger.log("READY Moodfish initialized (config=${config.displayLabel()}, mode=${config.mode.uciValue})")
                 return true
@@ -307,21 +291,58 @@ class ChessEngine(
         lastAppliedConfig = config
     }
 
+    /**
+     * Reads lines from a blocking BufferedReader on a dedicated IO coroutine so withTimeoutOrNull
+     * actually fires even when the engine is hung/silent (fixes CHECK.md A2).
+     */
+    private suspend fun readUntilTokenLocked(
+        r: BufferedReader,
+        timeoutMs: Long,
+        token: String,
+        onLine: ((String) -> Unit)? = null
+    ): Boolean {
+        val deferred = engineScope.async {
+            try {
+                while (true) {
+                    val line = r.readLine() ?: return@async false
+                    val trimmed = line.trim()
+                    if (trimmed.isNotEmpty()) {
+                        UciLogger.log("<<< $trimmed")
+                        onLine?.invoke(trimmed)
+                    }
+                    if (trimmed == token) return@async true
+                }
+                false
+            } catch (_: Exception) {
+                false
+            }
+        }
+        val ok = withTimeoutOrNull(timeoutMs) {
+            deferred.await()
+        }
+        if (ok == null) {
+            deferred.cancel()
+            return false
+        }
+        return ok
+    }
+
+    private suspend fun drainReadyOkLocked(w: OutputStreamWriter, r: BufferedReader, timeoutMs: Long): Boolean {
+        return try {
+            writeLineLocked(w, "isready")
+            readUntilTokenLocked(r, timeoutMs, "readyok")
+        } catch (e: Exception) {
+            UciLogger.log("WARN drainReadyOk failed: ${e.message}")
+            false
+        }
+    }
+
     private suspend fun applyConfigLocked(config: EngineConfig, timeoutMs: Long): Boolean {
         if (lastAppliedConfig == config) return true
         val w = writer ?: return false
         val r = reader ?: return false
         applyConfigOptionsLocked(w, config)
-        writeLineLocked(w, "isready")
-        return withTimeoutOrNull(timeoutMs) {
-            while (true) {
-                val line = r.readLine() ?: return@withTimeoutOrNull false
-                val trimmed = line.trim()
-                if (trimmed.isNotEmpty()) UciLogger.log("<<< $trimmed")
-                if (trimmed == "readyok") return@withTimeoutOrNull true
-            }
-            false
-        } ?: false
+        return drainReadyOkLocked(w, r, timeoutMs)
     }
 
     suspend fun newGame(config: EngineConfig): Boolean = withContext(Dispatchers.IO) {
@@ -336,20 +357,12 @@ class ChessEngine(
                 val r = reader ?: return@withLock false
                 applyConfigOptionsLocked(w, config)
                 writeLineLocked(w, "ucinewgame")
-                writeLineLocked(w, "isready")
-                val ok = withTimeoutOrNull(READY_TIMEOUT_MS) {
-                    while (true) {
-                        val line = r.readLine() ?: return@withTimeoutOrNull false
-                        val trimmed = line.trim()
-                        if (trimmed.isNotEmpty()) UciLogger.log("<<< $trimmed")
-                        if (trimmed == "readyok") return@withTimeoutOrNull true
-                    }
-                    false
-                } ?: false
+                val ok = drainReadyOkLocked(w, r, READY_TIMEOUT_MS)
                 if (!ok) {
                     if (isShuttingDown) return@withLock false
                     UciLogger.log("WARN newGame timed out/EOF; restarting")
                     setState(EngineState.RESTARTING)
+                    destroyProcessTreeLocked()
                     return@withLock startEngineLocked(config)
                 }
                 setState(EngineState.READY)
@@ -358,6 +371,7 @@ class ChessEngine(
                 if (isShuttingDown) return@withLock false
                 UciLogger.log("WARN newGame error: ${e.message}; restarting")
                 setState(EngineState.RESTARTING)
+                destroyProcessTreeLocked()
                 startEngineLocked(config)
             }
         }
@@ -383,10 +397,24 @@ class ChessEngine(
             if (shouldAbort() || isShuttingDown) return@withLock null
             val effectiveTimeout = timeoutMs.coerceAtLeast(MIN_STUCK_TIMEOUT_MS)
 
+            var activeClockArgs = clockArgs
             for (attempt in 1..2) {
                 if (shouldAbort() || isShuttingDown) {
                     if (isShuttingDown) setState(EngineState.NOT_RUNNING)
                     return@withLock null
+                }
+
+                // On retry after timeout/EOF, adjust clock for elapsed wall time and skip if < 3 s left (fixes CHECK.md A5)
+                if (attempt == 2 && activeClockArgs != null) {
+                    val elapsedMs = (System.currentTimeMillis() - activeClockArgs.readAtMs).coerceAtLeast(0L)
+                    val adjusted = activeClockArgs.remainingAfterElapsed(elapsedMs)
+                    if (adjusted == null) {
+                        UciLogger.log("RETRY_SKIPPED_LOW_CLOCK elapsed=${elapsedMs}ms origActual=${activeClockArgs.myActualClockMs}ms")
+                        setState(EngineState.NOT_RUNNING)
+                        return@withLock null
+                    }
+                    UciLogger.log("RETRY_CLOCK_ADJUSTED elapsed=${elapsedMs}ms newActual=${adjusted.myActualClockMs}ms newReported=${adjusted.myReportedClockMs}ms")
+                    activeClockArgs = adjusted
                 }
 
                 if (!isEngineReady || process?.isAlive != true) {
@@ -411,8 +439,8 @@ class ChessEngine(
                 } else {
                     "position startpos moves ${movesUci.joinToString(" ")}"
                 }
-                val goCmd = if (clockArgs != null) {
-                    "go wtime ${clockArgs.wtimeMs} btime ${clockArgs.btimeMs} winc ${clockArgs.wincMs} binc ${clockArgs.bincMs}"
+                val goCmd = if (activeClockArgs != null) {
+                    "go wtime ${activeClockArgs.wtimeMs} btime ${activeClockArgs.btimeMs} winc ${activeClockArgs.wincMs} binc ${activeClockArgs.bincMs}"
                 } else {
                     "go movetime ${NO_CLOCK_MOVETIME_MS.coerceAtLeast(MIN_MOVETIME_MS)}"
                 }
@@ -422,6 +450,12 @@ class ChessEngine(
                 if (w == null || r == null) {
                     setState(EngineState.RESTARTING)
                     continue
+                }
+
+                val attemptTimeout = if (activeClockArgs != null) {
+                    maxOf(MIN_STUCK_TIMEOUT_MS, activeClockArgs.myActualClockMs + 10_000L)
+                } else {
+                    effectiveTimeout
                 }
 
                 setState(EngineState.THINKING)
@@ -450,7 +484,7 @@ class ChessEngine(
                     val deferred = engineScope.async {
                         readBestMoveBlocking(r)
                     }
-                    val result = withTimeoutOrNull(effectiveTimeout) {
+                    val result = withTimeoutOrNull(attemptTimeout) {
                         deferred.await()
                     }
                     synchronized(writeLock) {
@@ -464,17 +498,31 @@ class ChessEngine(
                             setState(EngineState.NOT_RUNNING)
                             return@withLock null
                         }
-                        UciLogger.log("TIMEOUT/EOF after ${effectiveTimeout}ms (attempt=$attempt, clock=${clockArgs != null}); restarting Moodfish")
+                        UciLogger.log("TIMEOUT/EOF after ${attemptTimeout}ms (attempt=$attempt, clock=${activeClockArgs != null}); restarting Moodfish")
                         deferred.cancel()
                         setState(EngineState.RESTARTING)
                         destroyProcessTreeLocked()
                         null
                     } else {
-                        result
+                        // Drain isready -> readyok after every bestmove to clear stray stop/info (fixes CHECK.md A7)
+                        val drained = drainReadyOkLocked(w, r, READY_TIMEOUT_MS)
+                        if (!drained) {
+                            UciLogger.log("WARN post-bestmove readyok drain failed/timed out; restarting")
+                            destroyProcessTreeLocked()
+                            if (shouldAbort()) {
+                                UciLogger.log("DISCARD_STOPPED_BESTMOVE ${result.bestMoveUci}")
+                                return@withLock null
+                            }
+                            result
+                        } else {
+                            result
+                        }
                     }
                 } catch (e: Exception) {
-                    isGoInFlight = false
-                    stopSentForCurrentGo = false
+                    synchronized(writeLock) {
+                        isGoInFlight = false
+                        stopSentForCurrentGo = false
+                    }
                     if (isShuttingDown) {
                         setState(EngineState.NOT_RUNNING)
                         return@withLock null
@@ -528,10 +576,12 @@ class ChessEngine(
                 val cpIdx = parts.indexOf("cp")
                 if (cpIdx != -1 && cpIdx + 1 < parts.size) {
                     scoreCp = parts[cpIdx + 1].toIntOrNull()
+                    mateIn = null
                 }
                 val mateIdx = parts.indexOf("mate")
                 if (mateIdx != -1 && mateIdx + 1 < parts.size) {
                     mateIn = parts[mateIdx + 1].toIntOrNull()
+                    scoreCp = null
                 }
             } else if (trimmed.startsWith("bestmove ")) {
                 val tokens = trimmed.split(" ")
@@ -586,35 +636,74 @@ class ChessEngine(
         }
     }
 
+    /**
+     * Off-main-thread shutdown for OverlayService.onDestroy() / ScreenBoardTracker.stop() (fixes CHECK.md A1).
+     */
+    fun stopEngineAsync() {
+        isShuttingDown = true
+        Thread({
+            destroyProcessTreeLocked()
+            setState(EngineState.NOT_RUNNING)
+        }, "MoodfishStop").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
     fun stopEngine() {
         isShuttingDown = true
         destroyProcessTreeLocked()
         setState(EngineState.NOT_RUNNING)
     }
 
+    /**
+     * Teardown order (fixes CHECK.md A1 & A3):
+     * 1. Collect descendant PIDs BEFORE killing the root (otherwise children reparent to init).
+     * 2. Send stop (only if go is in flight) + quit; wait -> destroy -> destroyForcibly.
+     * 3. SIGKILL all collected descendants (children first).
+     * 4. ONLY THEN close reader/writer (killing guarantees EOF so readLine() never deadlocks close()).
+     */
     private fun destroyProcessTreeLocked() {
-        isEngineReady = false
-        isGoInFlight = false
-        stopSentForCurrentGo = false
-        lastAppliedConfig = null
-        advertisedOptions = emptySet()
+        val wasGoInFlight: Boolean
+        val proc: Process?
+        val out: OutputStreamWriter?
+        val inp: BufferedReader?
+        synchronized(writeLock) {
+            wasGoInFlight = isGoInFlight
+            isEngineReady = false
+            isGoInFlight = false
+            stopSentForCurrentGo = false
+            lastAppliedConfig = null
+            advertisedOptions = emptySet()
 
-        val proc = process
-        val out = writer
-        val inp = reader
-        process = null
-        writer = null
-        reader = null
+            proc = process
+            out = writer
+            inp = reader
+            process = null
+            writer = null
+            reader = null
+        }
 
         val rootPid = extractPid(proc)
+        val descendants = if (rootPid != null) {
+            collectDescendantPids(rootPid)
+        } else {
+            if (proc != null) {
+                UciLogger.log("KILL_TREE_SKIPPED reason=pid_null proc=$proc")
+            }
+            emptyList()
+        }
+
         synchronized(writeLock) {
             try {
-                out?.write("stop\nquit\n")
+                if (wasGoInFlight) {
+                    out?.write("stop\nquit\n")
+                } else {
+                    out?.write("quit\n")
+                }
                 out?.flush()
             } catch (_: Exception) {}
-            try { out?.close() } catch (_: Exception) {}
         }
-        try { inp?.close() } catch (_: Exception) {}
 
         if (proc != null) {
             try {
@@ -622,35 +711,56 @@ class ChessEngine(
                     proc.destroy()
                     if (!proc.waitFor(400, TimeUnit.MILLISECONDS)) {
                         proc.destroyForcibly()
+                        if (rootPid != null) {
+                            UciLogger.log("KILL_ROOT_SIGKILL rootPid=$rootPid")
+                            try {
+                                AndroidProcess.sendSignal(rootPid, 9) // Android destroyForcibly() may only send SIGTERM
+                            } catch (_: Exception) {}
+                        }
+                        proc.waitFor(500, TimeUnit.MILLISECONDS)
                     }
                 }
             } catch (_: Exception) {
                 try { proc.destroyForcibly() } catch (_: Exception) {}
+                if (rootPid != null) {
+                    try { AndroidProcess.sendSignal(rootPid, 9) } catch (_: Exception) {}
+                }
             }
         }
 
-        if (rootPid != null) {
-            killDescendantsByPpid(rootPid)
+        for (pid in descendants.asReversed()) {
+            UciLogger.log("KILL_ORPHAN_CHILD pid=$pid rootPid=$rootPid")
+            try {
+                AndroidProcess.sendSignal(pid, 9) // SIGKILL
+            } catch (_: Exception) {}
         }
+
+        // Only close streams after the process tree is dead so BufferedReader.close() never blocks on readLine()
+        synchronized(writeLock) {
+            try { out?.close() } catch (_: Exception) {}
+        }
+        try { inp?.close() } catch (_: Exception) {}
         MaiaQnnServer.stop()
     }
 
     private fun extractPid(proc: Process?): Int? {
         if (proc == null) return null
-        return try {
+        try {
             val f = proc.javaClass.getDeclaredField("pid")
             f.isAccessible = true
-            f.getInt(proc)
+            return f.getInt(proc)
+        } catch (_: Exception) {}
+        return try {
+            Regex("""pid=(\d+)""").find(proc.toString())?.groupValues?.get(1)?.toIntOrNull()
         } catch (_: Exception) {
             null
         }
     }
 
-    private fun killDescendantsByPpid(rootPid: Int) {
-        try {
-            val myUid = AndroidProcess.myUid()
+    private fun collectDescendantPids(rootPid: Int): List<Int> {
+        return try {
             val procDir = File("/proc")
-            val dirs = procDir.listFiles { f -> f.isDirectory && f.name.all { it.isDigit() } } ?: return
+            val dirs = procDir.listFiles { f -> f.isDirectory && f.name.all { it.isDigit() } } ?: return emptyList()
             val childrenByParent = HashMap<Int, MutableList<Int>>()
             for (d in dirs) {
                 val pid = d.name.toIntOrNull() ?: continue
@@ -664,21 +774,34 @@ class ChessEngine(
                 childrenByParent.getOrPut(ppid) { mutableListOf() }.add(pid)
             }
             val queue = ArrayDeque<Int>()
-            val toKill = mutableListOf<Int>()
+            val result = mutableListOf<Int>()
             queue.addLast(rootPid)
             while (queue.isNotEmpty()) {
                 val cur = queue.removeFirst()
                 val kids = childrenByParent[cur] ?: continue
                 for (kid in kids) {
-                    if (kid != rootPid && kid !in toKill) {
-                        toKill.add(kid)
+                    if (kid != rootPid && kid !in result) {
+                        result.add(kid)
                         queue.addLast(kid)
                     }
                 }
             }
-            for (pid in toKill.asReversed()) {
-                UciLogger.log("KILL_ORPHAN_CHILD pid=$pid rootPid=$rootPid uid=$myUid")
-                try { AndroidProcess.killProcess(pid) } catch (_: Exception) {}
+            result
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun logProcessAffinities(rootPid: Int?) {
+        if (rootPid == null) return
+        try {
+            val pids = listOf(rootPid) + collectDescendantPids(rootPid)
+            for (pid in pids) {
+                val statusFile = File("/proc/$pid/status")
+                if (!statusFile.canRead()) continue
+                val txt = statusFile.readText()
+                val line = txt.lineSequence().firstOrNull { it.startsWith("Cpus_allowed_list:") } ?: continue
+                UciLogger.log("TASKSET_AFFINITY pid=$pid ${line.trim()}")
             }
         } catch (_: Exception) {}
     }

@@ -54,6 +54,7 @@ class ScreenBoardTracker(
     }
 
     private val trackerJob = SupervisorJob()
+    // Must stay off Dispatchers.Main: stop() uses runBlocking { scanMutex.withLock ... } (CHECK.md §B).
     private val trackerScope = CoroutineScope(Dispatchers.Default + trackerJob)
     private val scanMutex = Mutex()
     private val evaluationGeneration = AtomicLong(0L)
@@ -121,6 +122,8 @@ class ScreenBoardTracker(
     private var lastResultScanAtMs = 0L
     @Volatile
     private var resultScanInFlight = false
+    @Volatile
+    private var lastNewGameJob: Job? = null
     @Volatile
     private var sessionNewGameCount = 0
 
@@ -225,7 +228,8 @@ class ScreenBoardTracker(
         } catch (_: Exception) {}
 
         clockReader.close()
-        engine.stopEngine()
+        // Run process teardown off the main thread to avoid blocking/ANR in OverlayService.onDestroy() (CHECK.md A1)
+        engine.stopEngineAsync()
         emitStatus(engineStateOverride = EngineState.NOT_RUNNING)
     }
 
@@ -418,12 +422,91 @@ class ScreenBoardTracker(
                 OverlayService.instance?.setBoardVisible(true)
             }
 
-            // 1. Standard starting position (exact 32-piece layout) begins a real new game -> send ucinewgame once
+            // 1. Standard starting position (exact 32-piece layout) begins a real new game — EXCEPT legal repetitions
+            // back to startpos (e.g. 1. Nf3 Nf6 2. Ng1 Ng8) without game end or clock reset (CHECK.md A4).
             val startOrientation = vision.detectStartingOrientation(detected)
             if (startOrientation != null) {
                 val startBoard = buildStartingBoard()
                 val prev = currentSnapshot
                 if (prev == null || prev.board != startBoard || userIsWhite != startOrientation || !vision.isCalibrated || needsNewGame || gameOver) {
+                    if (prev != null && prev.board != startBoard && moveList.isNotEmpty() &&
+                        vision.isCalibrated && userIsWhite == startOrientation && !needsNewGame && !gameOver
+                    ) {
+                        val moverIsWhite = prev.sideToMoveIsWhite
+                        val singleNext = vision.inferNextBoardForSingleMove(
+                            prev.board,
+                            detected,
+                            userIsWhite,
+                            moverIsWhite = moverIsWhite,
+                            enPassantTarget = prev.enPassantTarget
+                        )
+                        val repMove = if (singleNext != null) {
+                            ChessBoardState.detectMove(prev.board, singleNext, moverIsWhite = moverIsWhite)
+                        } else null
+
+                        if (singleNext != null && repMove != null) {
+                            val strips = clockReader.captureStrips(bitmap, boardBounds, bubbleRect)
+                            val repReading = if (hasClock && clockInitialMs != null) {
+                                clockReader.readStrips(strips)
+                            } else null
+                            val clockReset = if (repReading != null && repReading.bothFound && clockInitialMs != null) {
+                                val initMs = clockInitialMs!!
+                                val resetDropThreshold = maxOf(3_000L, clockIncMs + 1_000L)
+                                val myCurr = repReading.myClockMs!!
+                                val oppCurr = repReading.oppClockMs!!
+                                val myEstPrev = if (myLastClockMs != null && moverIsWhite != userIsWhite && clockIncMs == 0L) {
+                                    (myLastClockMs!! - (lastMyClockElapsedMs ?: 0L)).coerceAtLeast(0L)
+                                } else myLastClockMs
+                                val myReset = myEstPrev != null && myEstPrev < initMs - resetDropThreshold && myCurr >= initMs - 1_000L
+                                val oppReset = oppLastClockMs != null && oppLastClockMs!! < initMs - resetDropThreshold && oppCurr >= initMs - 1_000L
+                                (myReset || oppReset) && myCurr >= initMs - 1_000L && oppCurr >= initMs - 1_000L
+                            } else {
+                                false
+                            }
+
+                            if (!clockReset) {
+                                if (moverIsWhite == userIsWhite && myTurnStartedAtMs > 0L) {
+                                    lastMyClockElapsedMs = (System.currentTimeMillis() - myTurnStartedAtMs).coerceAtLeast(0L)
+                                    myTurnStartedAtMs = 0L
+                                }
+                                evaluationGeneration.incrementAndGet()
+                                engine.requestStop()
+                                val tag = if (moverIsWhite == userIsWhite) "MOVE_USER" else "MOVE_OPP"
+                                UciLogger.log("$tag ${repMove.uci} (ply=${moveList.size + 1}) [repetition to startpos, same game]")
+                                val nextSnap = advanceSnapshot(prev, repMove, nextSideIsWhite = !moverIsWhite, actualBoard = singleNext)
+                                recordMoveAndSnapshot(repMove.uci, nextSnap)
+                                OverlayService.instance?.clearReview()
+                                if (!checkAndHandleTerminal(nextSnap)) {
+                                    lastGameStatus = if (moverIsWhite == userIsWhite) {
+                                        "Waiting for opponent (ply ${moveList.size})"
+                                    } else {
+                                        "Opponent played ${repMove.uci}"
+                                    }
+                                    emitStatus()
+                                    if (moverIsWhite != userIsWhite) {
+                                        val evalStrips = if (repReading == null) strips else null
+                                        evaluateCurrentTurnAsync(
+                                            nextSnap,
+                                            moveList.toList(),
+                                            activeConfig,
+                                            evalStrips,
+                                            preReadClock = repReading
+                                        )
+                                    } else if (repReading == null) {
+                                        strips.topStrip?.recycle()
+                                        strips.botStrip?.recycle()
+                                    }
+                                } else if (repReading == null) {
+                                    strips.topStrip?.recycle()
+                                    strips.botStrip?.recycle()
+                                }
+                                return
+                            } else {
+                                UciLogger.log("NEW_GAME_CLOCK_RESET prevMy=${myLastClockMs} currMy=${repReading?.myClockMs} prevOpp=${oppLastClockMs} currOpp=${repReading?.oppClockMs} init=$clockInitialMs")
+                            }
+                        }
+                    }
+
                     evaluationGeneration.incrementAndGet()
                     engine.requestStop()
 
@@ -442,7 +525,8 @@ class ScreenBoardTracker(
                     gameResigned = false
 
                     resetClockState()
-                    resetGameState(startBoard, sideToMoveIsWhite = true, newEngineGame = true)
+                    val newGameJob = resetGameState(startBoard, sideToMoveIsWhite = true, newEngineGame = true)
+                    lastNewGameJob = newGameJob
                     sessionNewGameCount++
                     UciLogger.log("NEW_GAME count=$sessionNewGameCount calibrated userIsWhite=$userIsWhite config=${activeConfig.displayLabel()} mode=${activeConfig.mode.uciValue}")
                     lastGameStatus = if (userIsWhite) "New game (White) - thinking..." else "New game (Black) - waiting"
@@ -452,7 +536,7 @@ class ScreenBoardTracker(
 
                     if (userIsWhite) {
                         val strips = clockReader.captureStrips(bitmap, boardBounds, bubbleRect)
-                        evaluateCurrentTurnAsync(currentSnapshot!!, moveList.toList(), activeConfig, strips)
+                        evaluateCurrentTurnAsync(currentSnapshot!!, moveList.toList(), activeConfig, strips, waitForNewGameJob = newGameJob)
                     }
                 }
                 return
@@ -850,7 +934,7 @@ class ScreenBoardTracker(
         lastClockSummary = "No clock read yet"
     }
 
-    private fun resetGameState(squares: Map<String, Char>, sideToMoveIsWhite: Boolean, newEngineGame: Boolean) {
+    private fun resetGameState(squares: Map<String, Char>, sideToMoveIsWhite: Boolean, newEngineGame: Boolean): Job? {
         evaluationGeneration.incrementAndGet()
         pendingBoardSignature = null
         val snap = BoardSnapshot(
@@ -865,11 +949,13 @@ class ScreenBoardTracker(
         history.addLast(snap)
         moveList.clear()
         PreferencesManager.clearActiveGame(context)
-        if (newEngineGame) {
+        return if (newEngineGame) {
             val cfg = activeConfig
             trackerScope.launch {
                 engine.newGame(cfg)
             }
+        } else {
+            null
         }
     }
 
@@ -933,19 +1019,25 @@ class ScreenBoardTracker(
         snapshot: BoardSnapshot,
         movesSoFar: List<String>,
         configForGame: EngineConfig,
-        strips: ClockStrips
+        strips: ClockStrips?,
+        waitForNewGameJob: Job? = lastNewGameJob,
+        preReadClock: ClockReading? = null
     ) {
         // Strictly never ask Moodfish for a move on the opponent's turn (fixes M1)
         if (snapshot.sideToMoveIsWhite != userIsWhite) {
             UciLogger.log("SKIP_EVAL not my turn (sideToMove=${if (snapshot.sideToMoveIsWhite) 'w' else 'b'}, userIsWhite=$userIsWhite)")
-            strips.topStrip?.recycle()
-            strips.botStrip?.recycle()
+            strips?.topStrip?.recycle()
+            strips?.botStrip?.recycle()
             return
         }
-        val overlay = OverlayService.instance ?: return
+        val overlay = OverlayService.instance ?: run {
+            strips?.topStrip?.recycle()
+            strips?.botStrip?.recycle()
+            return
+        }
         if (!overlay.isAssistanceActive) {
-            strips.topStrip?.recycle()
-            strips.botStrip?.recycle()
+            strips?.topStrip?.recycle()
+            strips?.botStrip?.recycle()
             return
         }
 
@@ -953,21 +1045,36 @@ class ScreenBoardTracker(
         myTurnStartedAtMs = System.currentTimeMillis()
 
         trackerScope.launch {
-            val reading = clockReader.readStrips(strips)
+            // Ensure ucinewgame + readyok completes before the first go (fixes CHECK.md A8)
+            waitForNewGameJob?.join()
+            if (gen != evaluationGeneration.get()) {
+                strips?.topStrip?.recycle()
+                strips?.botStrip?.recycle()
+                return@launch
+            }
+
+            val reading = preReadClock ?: if (strips != null) {
+                clockReader.readStrips(strips)
+            } else {
+                ClockReading(null, null, "", "", "", "")
+            }
             if (gen != evaluationGeneration.get()) return@launch
 
             val clockArgs: ClockGoArgs?
             val timeoutMs: Long
-            if (reading.myClockMs == 0L && reading.myRawText.contains("0:00") && reading.oppClockMs != 0L && (hasClock || movesSoFar.size >= 2)) {
-                UciLogger.log("CLOCK_ZERO_TIMEOUT side=MY(Moodfish) raw='${reading.myRawText}' trigger=turn_clock")
+            // Aligned with triggerScreenResultScan: allow ply-1 0:00 flag when both clocks are found and the other is > 0 (CHECK.md A9)
+            val myZero = reading.myClockMs == 0L && reading.myRawText.contains("0:00")
+            val oppZero = reading.oppClockMs == 0L && reading.oppRawText.contains("0:00")
+            if (reading.bothFound && myZero && !oppZero && (reading.oppClockMs ?: 0L) > 0L) {
+                UciLogger.log("CLOCK_ZERO_TIMEOUT side=MY(Moodfish) raw='${reading.myRawText}' opp='${reading.oppRawText}' trigger=turn_clock")
                 gameOver = true
                 lastGameStatus = "Opponent won: time out"
                 logGameResult("Opponent won", "time out", "Opponent won: time out")
                 emitStatus()
                 return@launch
             }
-            if (reading.oppClockMs == 0L && reading.oppRawText.contains("0:00") && reading.myClockMs != 0L && (hasClock || movesSoFar.size >= 2)) {
-                UciLogger.log("CLOCK_ZERO_TIMEOUT side=OPP raw='${reading.oppRawText}' trigger=turn_clock")
+            if (reading.bothFound && oppZero && !myZero && (reading.myClockMs ?: 0L) > 0L) {
+                UciLogger.log("CLOCK_ZERO_TIMEOUT side=OPP raw='${reading.oppRawText}' my='${reading.myRawText}' trigger=turn_clock")
                 gameOver = true
                 lastGameStatus = "Moodfish won: time out"
                 logGameResult("Moodfish won", "time out", "Moodfish won: time out")
@@ -1008,7 +1115,8 @@ class ScreenBoardTracker(
                 )
                 clockArgs = args
                 timeoutMs = maxOf(ChessEngine.MIN_STUCK_TIMEOUT_MS, myMs + CLOCK_TIMEOUT_GRACE_MS)
-                lastClockSummary = "Me ${formatClock(myMs)} (-2s→${formatClock(args.myReportedClockMs)}) | Opp ${formatClock(oppMs)} | +${clockIncMs / 1000}s"
+                val bufText = if (myMs >= ClockReader.LOW_CLOCK_THRESHOLD_MS) "-2s" else "-${myMs - args.myReportedClockMs}ms"
+                lastClockSummary = "Me ${formatClock(myMs)} ($bufText→${formatClock(args.myReportedClockMs)}) | Opp ${formatClock(oppMs)} | +${clockIncMs / 1000}s"
             } else {
                 clockArgs = null
                 timeoutMs = ChessEngine.MIN_STUCK_TIMEOUT_MS

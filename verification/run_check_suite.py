@@ -1,0 +1,915 @@
+#!/usr/bin/env python3
+"""Repeatable regression check suite for CHECK.md High & Medium findings.
+
+Runs on Android device over adb against com.chess.overlay (debug build) and
+verification/clock_test.html served locally on 127.0.0.1:8765 (adb reverse).
+
+Safety rules:
+- Uses only local clock_test.html (never live sites, never signs in).
+- Never runs `logcat -c`; reads logs with `-d -T "<timestamp>"`.
+- Runs bundled engine binaries only via `run-as com.chess.overlay`.
+- Every timed test aborts if Moodfish makes 0 moves / hangs past 180 seconds.
+- Do not modify assertions silently to make a failing test pass.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+ROOT = Path("/home/amitava/projects/moodfish-v3")
+REPO = ROOT / "chess-reviewer-moodfish"
+CHESS_GUIDE = ROOT / "chess-guide"
+MERGED_MANIFEST = (
+    CHESS_GUIDE
+    / "overlay-reviewer/app/build/intermediates/merged_manifests/debug"
+    / "processDebugManifest/AndroidManifest.xml"
+)
+BASE_URL = "http://127.0.0.1:8765/clock_test.html"
+PKG = "com.chess.overlay"
+MAX_WAIT_PER_TEST_S = 180.0
+ENGINE_PROC_PATTERNS = (
+    "libstockfish.so",
+    "libmaia_sidecar",
+    "libsf19_dotprod",
+    "libsf19_armv8",
+)
+
+
+def find_adb() -> str:
+    for cand in (
+        str(ROOT / ".build-tools/android-sdk/platform-tools/adb"),
+        shutil.which("adb") or "",
+        "/home/amitava/platform-tools/adb",
+    ):
+        if cand and Path(cand).exists():
+            return cand
+    raise RuntimeError("adb binary not found")
+
+
+class Device:
+    def __init__(self, adb: str, serial: str):
+        self.adb = adb
+        self.serial = serial
+        self.base = [adb, "-s", serial]
+        self.board_top = 1173
+        self.sq = 180
+
+    def sh(self, *args: str, check: bool = False, timeout: float = 30.0) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            self.base + ["shell"] + list(args),
+            text=True,
+            errors="replace",
+            capture_output=True,
+            check=check,
+            timeout=timeout,
+        )
+
+    def tap(self, x: int, y: int, wait: float = 0.25) -> None:
+        self.sh("input", "tap", str(int(x)), str(int(y)))
+        if wait:
+            time.sleep(wait)
+
+    def sq_center(self, sq: str) -> Tuple[int, int]:
+        f = ord(sq[0]) - ord("a")
+        r = int(sq[1]) - 1
+        return int((f + 0.5) * self.sq), int(self.board_top + (7 - r + 0.5) * self.sq)
+
+    def play(self, uci: str, wait: float = 0.9) -> None:
+        x1, y1 = self.sq_center(uci[:2])
+        x2, y2 = self.sq_center(uci[2:4])
+        self.tap(x1, y1, 0.22)
+        self.tap(x2, y2, wait)
+
+    def open_url(self, url: str, wait: float = 2.2) -> None:
+        self.sh("am", "start", "-a", "android.intent.action.VIEW", "-d", f"'{url}'", "org.mozilla.firefox")
+        time.sleep(wait)
+
+    def read_log(self) -> str:
+        return self.sh("run-as", PKG, "cat", "files/moodfish_uci.log").stdout
+
+    def clear_log(self) -> None:
+        self.sh("run-as", PKG, "rm", "-f", "files/moodfish_uci.log", "files/active_game.json")
+
+    def now_logcat_ts(self) -> str:
+        return self.sh("date", "+'%m-%d %H:%M:%S.000'").stdout.strip()
+
+    def logcat_since(self, ts: str) -> str:
+        return subprocess.run(
+            self.base + ["logcat", "-d", "-T", ts],
+            text=True,
+            errors="replace",
+            capture_output=True,
+            timeout=20.0,
+        ).stdout
+
+    def engine_pids(self) -> List[Tuple[int, str]]:
+        # ps -A shows all processes; filter only app-sandbox engine binaries
+        out = self.sh("ps", "-A", "-o", "PID,NAME,ARGS").stdout
+        hits: List[Tuple[int, str]] = []
+        for line in out.splitlines()[1:]:
+            if any(p in line for p in ENGINE_PROC_PATTERNS):
+                parts = line.strip().split(None, 2)
+                if parts and parts[0].isdigit():
+                    hits.append((int(parts[0]), line.strip()))
+        return hits
+
+    def launcher_pids(self) -> List[int]:
+        out = self.sh("ps", "-A", "-o", "PID,NAME,ARGS").stdout
+        pids = []
+        for line in out.splitlines()[1:]:
+            if "libstockfish.so" in line and "taskset" not in line and "sh -c" not in line:
+                parts = line.strip().split(None, 2)
+                if parts and parts[0].isdigit():
+                    pids.append(int(parts[0]))
+        return pids
+
+    def reset_to_mid_then_url(self, url: str, wait: float = 2.0) -> None:
+        self.open_url(f"{BASE_URL}?mid=1&ts={int(time.time() * 1000)}", 1.2)
+        self.open_url(url, wait)
+
+    def find_button_center(self, label: str, max_swipes: int = 4) -> Optional[Tuple[int, int]]:
+        pat = rf'text="{re.escape(label)}"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"'
+        xml = self.dump_xml()
+        m = re.search(pat, xml)
+        if m:
+            return (int(m.group(1)) + int(m.group(3))) // 2, (int(m.group(2)) + int(m.group(4))) // 2
+        # Swipe down toward bottom first, then back up toward top
+        for direction in ("down", "up"):
+            for _ in range(max_swipes):
+                if direction == "down":
+                    self.sh("input", "swipe", "720", "2500", "720", "650", "260")
+                else:
+                    self.sh("input", "swipe", "720", "650", "720", "2500", "260")
+                time.sleep(0.35)
+                xml = self.dump_xml()
+                m = re.search(pat, xml)
+                if m:
+                    return (int(m.group(1)) + int(m.group(3))) // 2, (int(m.group(2)) + int(m.group(4))) // 2
+        return None
+
+    def stop_overlay(self) -> float:
+        # OverlayService is android:exported="false", so stop it via MainActivity's real button
+        # (which exercises OverlayService.onDestroy() -> stopEngineAsync() on the main thread).
+        self.sh("am", "start", "-n", f"{PKG}/.MainActivity")
+        time.sleep(0.6)
+        btn = self.find_button_center("Stop Overlay Service")
+        if btn is None:
+            raise RuntimeError("Stop Overlay Service button not found in MainActivity")
+        t0 = time.monotonic()
+        self.tap(btn[0], btn[1], 0.4)
+        # Verify button flips back to Start Overlay Service quickly (proves main thread didn't hang)
+        xml = self.dump_xml()
+        dt = time.monotonic() - t0
+        if 'text="Start Overlay Service"' not in xml:
+            time.sleep(0.4)
+            xml2 = self.dump_xml()
+            dt = time.monotonic() - t0
+            if 'text="Start Overlay Service"' not in xml2:
+                raise RuntimeError("Stop Overlay Service did not return to Start state")
+        return dt
+
+    def wait_for_log(self, substr: str, since_len: int, timeout: float) -> Tuple[bool, str]:
+        cap = min(timeout, MAX_WAIT_PER_TEST_S)
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < cap:
+            chunk = self.read_log()[since_len:]
+            if substr in chunk:
+                return True, chunk
+            time.sleep(0.35)
+        return False, self.read_log()[since_len:]
+
+    def dump_xml(self) -> str:
+        self.sh("uiautomator", "dump", "/sdcard/ui.xml")
+        return self.sh("cat", "/sdcard/ui.xml").stdout
+
+    def start_overlay(self, level_label: Optional[str] = None, wait_ready: bool = True, reopen_firefox: bool = True) -> None:
+        self.sh("am", "start", "-n", f"{PKG}/.MainActivity")
+        time.sleep(0.9)
+        if level_label:
+            lvl = self.find_button_center(level_label)
+            if lvl:
+                self.tap(lvl[0], lvl[1], 0.35)
+        btn = self.find_button_center("Start Overlay Service")
+        if btn is None:
+            raise RuntimeError("Start Overlay Service button not found")
+        self.tap(btn[0], btn[1], 0.9)
+        xml = self.dump_xml()
+        m = re.search(r'text="Cast"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+        if not m:
+            raise RuntimeError("Cast button not found")
+        self.tap((int(m.group(1)) + int(m.group(3))) // 2, (int(m.group(2)) + int(m.group(4))) // 2, 0.4)
+        if reopen_firefox:
+            self.sh("am", "start", "-n", "org.mozilla.firefox/.App")
+            time.sleep(0.8)
+        if wait_ready:
+            ok, _ = self.wait_for_log("READY Moodfish initialized", 0, 120.0)
+            if not ok:
+                raise RuntimeError("Moodfish did not reach READY within 120 s")
+
+    def calibrate_board_geometry(self) -> None:
+        # Derive board top/sq from physical screen size and clock_test.html layout (120+44 px CSS above board)
+        out = self.sh("wm", "size").stdout
+        m = re.search(r"(\d+)x(\d+)", out)
+        if m:
+            w = int(m.group(1))
+            if w != 1440:
+                dens_m = re.search(r"(\d+)", self.sh("wm", "density").stdout)
+                dpi = int(dens_m.group(1)) if dens_m else 480
+                scale = dpi / 160.0
+                self.sq = w / 8.0
+                # Firefox toolbar height varies slightly across devices; log reminder
+                self.board_top = int(round((164 + 60) * scale))
+
+    def wait_zero_engine_procs(self, timeout: float = 8.0) -> Tuple[bool, List[Tuple[int, str]]]:
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < timeout:
+            procs = self.engine_pids()
+            if not procs:
+                return True, []
+            time.sleep(0.35)
+        return False, self.engine_pids()
+
+
+def compute_reported_clock_ms(my_clock_ms: int) -> int:
+    if my_clock_ms <= 1:
+        return 1
+    if my_clock_ms >= 2500:
+        return max(500, my_clock_ms - 2000)
+    margin = max(50, min(500, my_clock_ms // 5))
+    return max(1, my_clock_ms - margin)
+
+
+def test_static_contracts() -> Dict:
+    details = []
+    ok = True
+
+    # Offline manifest check
+    if MERGED_MANIFEST.exists():
+        xml = MERGED_MANIFEST.read_text(encoding="utf-8", errors="replace")
+        has_internet = "android.permission.INTERNET" in xml
+        has_netstate = "android.permission.ACCESS_NETWORK_STATE" in xml
+        if has_internet or has_netstate:
+            ok = False
+        details.append(f"merged_manifest INTERNET={has_internet} ACCESS_NETWORK_STATE={has_netstate}")
+    else:
+        details.append("merged_manifest missing (build APK first)")
+        ok = False
+
+    # Source contract checks matching CHECK.md
+    ce_path = CHESS_GUIDE / "overlay-reviewer/app/src/main/java/com/chess/overlay/ChessEngine.kt"
+    ce = ce_path.read_text(encoding="utf-8")
+    checks = [
+        ("A1_stopEngineAsync", "fun stopEngineAsync()" in ce),
+        ("A1_kill_before_close", ce.find("AndroidProcess.sendSignal(pid, 9)") < ce.find("inp?.close()")),
+        ("A2_async_readUntilToken", "engineScope.async" in ce and "readUntilTokenLocked(" in ce),
+        ("A3_bfs_before_kill", ce.find("collectDescendantPids(rootPid)") < ce.find("proc.destroy()")),
+        ("A3_kill_tree_skipped_log", "KILL_TREE_SKIPPED" in ce),
+        ("A5_retry_clock_adjust", "RETRY_SKIPPED_LOW_CLOCK" in ce and "remainingAfterElapsed" in ce),
+        ("A7_post_bestmove_drain", "drainReadyOkLocked(w, r, READY_TIMEOUT_MS)" in ce),
+        ("A10_score_mutual_reset", "mateIn = null" in ce and "scoreCp = null" in ce),
+        ("E_taskset_affinity_log", "TASKSET_AFFINITY" in ce and "Cpus_allowed_list:" in ce),
+    ]
+    for name, passed in checks:
+        details.append(f"{name}={passed}")
+        if not passed:
+            ok = False
+
+    sbt_path = CHESS_GUIDE / "overlay-reviewer/app/src/main/java/com/chess/overlay/ScreenBoardTracker.kt"
+    sbt = sbt_path.read_text(encoding="utf-8")
+    for name, passed in [
+        ("A1_tracker_calls_stopAsync", "engine.stopEngineAsync()" in sbt),
+        ("A4_repetition_guard", "[repetition to startpos, same game]" in sbt and "NEW_GAME_CLOCK_RESET" in sbt),
+        ("A8_newgame_join", "waitForNewGameJob?.join()" in sbt),
+        ("A9_no_moves_ge2_gate", "movesSoFar.size >= 2" not in sbt),
+        ("B_main_comment", "Must stay off Dispatchers.Main" in sbt),
+    ]:
+        details.append(f"{name}={passed}")
+        if not passed:
+            ok = False
+
+    cr_path = CHESS_GUIDE / "overlay-reviewer/app/src/main/java/com/chess/overlay/ClockReader.kt"
+    cr = cr_path.read_text(encoding="utf-8")
+    cr_ok = "LOW_CLOCK_THRESHOLD_MS = 2500L" in cr and "coerceAtLeast(1L)" in cr and "MIN_RETRY_REMAINING_MS = 3000L" in cr
+    details.append(f"A6_A5_clock_reader={cr_ok}")
+    if not cr_ok:
+        ok = False
+
+    # Verify reported clock > 0 for every edge case
+    for ms in (0, 1, 100, 500, 1500, 2000, 2400, 2500, 2800, 10000):
+        rep = compute_reported_clock_ms(ms)
+        if rep <= 0 or (ms >= 500 and rep >= ms):
+            ok = False
+            details.append(f"FAIL computeReportedClockMs({ms})={rep}")
+
+    return {"name": "static_contracts", "passed": ok, "details": details}
+
+
+def test_repo_no_binaries() -> Dict:
+    out = subprocess.run(
+        ["git", "-C", str(REPO), "ls-files"],
+        text=True,
+        capture_output=True,
+        check=True,
+    ).stdout.splitlines()
+    bad_ext = (".so", ".apk", ".aab", ".jar", ".onnx", ".nnue", ".pt", ".bin", ".pth", ".tflite", ".png", ".jpg", ".jpeg", ".webp", ".graph")
+    bad = [f for f in out if f.lower().endswith(bad_ext)]
+    return {
+        "name": "repo_no_binaries",
+        "passed": len(bad) == 0,
+        "details": [f"tracked={len(out)}", f"forbidden={bad}"],
+    }
+
+
+def test_phantom_setting(dev: Device) -> Dict:
+    g = dev.sh("settings", "get", "global", "settings_enable_monitor_phantom_procs").stdout.strip()
+    sync = dev.sh("device_config", "get_sync_disabled_for_tests").stdout.strip()
+    maxp = dev.sh("device_config", "get", "activity_manager", "max_phantom_processes").stdout.strip()
+    return {
+        "name": "phantom_process_setting",
+        "passed": g == "false",
+        "details": [
+            f"settings_enable_monitor_phantom_procs={g}",
+            f"device_config_sync_disabled={sync}",
+            f"max_phantom_processes={maxp}",
+        ],
+    }
+
+
+def run_sandbox_python_script(dev: Device, py_code: str, timeout: float = 180.0) -> subprocess.CompletedProcess:
+    # Run small python harness inside run-as com.chess.overlay using bundled CPython libpython?
+    # Note: we run via adb shell sh calling run-as com.chess.overlay on native launcher directly.
+    return dev.sh("run-as", PKG, "sh", "-c", f"'{py_code}'", timeout=timeout)
+
+
+def test_engine_low_clock_and_restarts(dev: Device, restarts: int) -> Tuple[Dict, Dict]:
+    """Host-driven interactive stdin/stdout pipes into `run-as com.chess.overlay libstockfish.so`.
+
+    Tests:
+    - A6: real Moodfish response time for wtime/btime corresponding to 0:01.5, 0:02.0, 0:02.4, 0:02.5, 0:02.8
+    - A3: `restarts` consecutive start+uci+isready+quit/kill cycles checking zero orphan processes
+    """
+    dev.sh("am", "force-stop", PKG)
+    time.sleep(0.5)
+    zero_pre, leftover_pre = dev.wait_zero_engine_procs(3.0)
+    if not zero_pre:
+        raise RuntimeError(f"Engine processes already running before sandbox test: {leftover_pre}")
+
+    apk_path = dev.sh("pm", "path", PKG).stdout.strip().removeprefix("package:")
+    pkg_dir = os.path.dirname(apk_path)
+    native_dir = f"{pkg_dir}/lib/arm64"
+    exe = f"{native_dir}/libstockfish.so"
+
+    def spawn_engine():
+        import queue
+        import threading
+        home = f"/data/user/0/{PKG}/files/moodfish_home"
+        remote_cmd = f"run-as {PKG} sh -c 'HOME={home} XDG_DATA_HOME={home}/data exec {exe}'"
+        p = subprocess.Popen(
+            dev.base + ["shell", remote_cmd],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            errors="replace",
+            bufsize=1,
+        )
+        q: "queue.Queue[Optional[str]]" = queue.Queue()
+
+        def _reader():
+            assert p.stdout is not None
+            try:
+                for line in p.stdout:
+                    q.put(line)
+            finally:
+                q.put(None)
+
+        threading.Thread(target=_reader, daemon=True).start()
+        p._line_q = q  # type: ignore[attr-defined]
+        return p
+
+    def send(p, cmd: str) -> None:
+        assert p.stdin is not None
+        p.stdin.write(cmd + "\n")
+        p.stdin.flush()
+
+    def read_until(p, token: str, timeout: float) -> Tuple[bool, List[str]]:
+        import queue
+        q = p._line_q  # type: ignore[attr-defined]
+        lines: List[str] = []
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < timeout:
+            rem = max(0.05, min(0.25, timeout - (time.monotonic() - t0)))
+            try:
+                line = q.get(timeout=rem)
+            except queue.Empty:
+                if p.poll() is not None:
+                    return False, lines
+                continue
+            if line is None:
+                return False, lines
+            s = line.strip()
+            lines.append(s)
+            if s.startswith(token):
+                return True, lines
+        return False, lines
+
+    def stop_proc(p) -> None:
+        try:
+            send(p, "quit")
+        except Exception:
+            pass
+        try:
+            p.wait(timeout=3.0)
+        except Exception:
+            p.kill()
+            try:
+                p.wait(timeout=2.0)
+            except Exception:
+                pass
+
+    # --- A6: low clock (< 3 s) test ---
+    a6_details = []
+    a6_ok = True
+    p = spawn_engine()
+    try:
+        send(p, "uci")
+        ok, _ = read_until(p, "uciok", 60.0)
+        if not ok:
+            a6_ok = False
+            a6_details.append("uci handshake failed")
+        else:
+            send(p, "setoption name UCI_LimitStrength value true")
+            send(p, "setoption name UCI_Elo value 1500")
+            send(p, "setoption name Mode value Persistent")
+            send(p, "isready")
+            ok, _ = read_until(p, "readyok", 120.0)
+            if not ok:
+                a6_ok = False
+                a6_details.append("initial readyok failed")
+            else:
+                cases = [
+                    ("w", 1500, "e2e4 e7e5"),
+                    ("w", 2000, "e2e4 e7e5 g1f3 b8c6"),
+                    ("w", 2400, "d2d4 d7d5 c2c4"),
+                    ("w", 2500, "e2e4 c7c5 g1f3 d7d6"),
+                    ("w", 2800, "e2e4 e7e5 f1c4 g8f6"),
+                    ("b", 1500, "e2e4"),
+                    ("b", 2000, "e2e4 e7e5 g1f3"),
+                ]
+                for side, real_ms, moves in cases:
+                    rep = compute_reported_clock_ms(real_ms)
+                    assert rep > 0
+                    send(p, f"position startpos moves {moves}")
+                    t0 = time.monotonic()
+                    if side == "w":
+                        send(p, f"go wtime {rep} btime 30000 winc 0 binc 0")
+                    else:
+                        send(p, f"go wtime 30000 btime {rep} winc 0 binc 0")
+                    ok, lines = read_until(p, "bestmove ", 10.0)
+                    dt_ms = (time.monotonic() - t0) * 1000.0
+                    bm = lines[-1] if lines and lines[-1].startswith("bestmove ") else "NONE"
+                    passed_case = ok and bm != "NONE" and dt_ms < 3000.0
+                    if not passed_case:
+                        a6_ok = False
+                    a6_details.append(f"side={side} real={real_ms}ms reported={rep}ms dt={dt_ms:.0f}ms {bm} ok={passed_case}")
+                    # Verify post-bestmove readyok drain too
+                    send(p, "isready")
+                    rok, _ = read_until(p, "readyok", 10.0)
+                    if not rok:
+                        a6_ok = False
+                        a6_details.append(f"drain readyok failed after side={side} real={real_ms}")
+    finally:
+        stop_proc(p)
+
+    z, rem = dev.wait_zero_engine_procs(5.0)
+    a6_details.append(f"zero_leftover={z} rem={len(rem)}")
+    if not z:
+        a6_ok = False
+    a6_res = {"name": "A6_low_clock_engine", "passed": a6_ok, "details": a6_details}
+
+    # --- A3: 50x restart stress test (clean uci+readyok+quit, checking zero leftovers after every kill and at end) ---
+    r_ok = True
+    r_times: List[float] = []
+    r_details: List[str] = []
+    for i in range(1, restarts + 1):
+        t0 = time.monotonic()
+        rp = spawn_engine()
+        send(rp, "uci")
+        ok1, _ = read_until(rp, "uciok", 60.0)
+        ok2 = False
+        if ok1:
+            send(rp, "isready")
+            ok2, _ = read_until(rp, "readyok", 120.0)
+        stop_proc(rp)
+        dt = time.monotonic() - t0
+        r_times.append(dt)
+        if not (ok1 and ok2):
+            r_ok = False
+            r_details.append(f"iter={i} FAIL uci={ok1} ready={ok2} dt={dt:.2f}s")
+            break
+        if i % 10 == 0 or i == restarts:
+            procs = dev.engine_pids()
+            print(f"  [restart {i}/{restarts}] dt={dt:.2f}s live_engine_procs={len(procs)}", flush=True)
+            if procs:
+                r_ok = False
+                r_details.append(f"iter={i} LEFTOVER={procs}")
+                break
+
+    z, rem = dev.wait_zero_engine_procs(8.0)
+    if not z:
+        r_ok = False
+        r_details.append(f"end LEFTOVER={rem}")
+    if r_times:
+        r_details.append(f"completed={len(r_times)}/{restarts} min={min(r_times):.2f}s med={sorted(r_times)[len(r_times)//2]:.2f}s max={max(r_times):.2f}s")
+    r_res = {"name": f"A3_restart_{restarts}x_no_orphans", "passed": r_ok, "details": r_details}
+    return a6_res, r_res
+
+
+def test_app_flow(dev: Device) -> List[Dict]:
+    results: List[Dict] = []
+
+    # Clean start
+    dev.sh("am", "force-stop", PKG)
+    dev.clear_log()
+    dev.open_url(f"{BASE_URL}?tc=10+0&ts={int(time.time())}", 2.2)
+
+    # Start overlay (Level 6 / 1500)
+    ts_start = dev.now_logcat_ts()
+    dev.start_overlay(level_label=None, wait_ready=True, reopen_firefox=True)
+    time.sleep(1.5)
+
+    # --- A8: ucinewgame + readyok before first go (White) ---
+    ok_ng, log_ng = dev.wait_for_log("SHOW_MOVE", 0, MAX_WAIT_PER_TEST_S)
+    ng_lines = log_ng.splitlines()
+    idx_ucn = next((i for i, l in enumerate(ng_lines) if ">>> ucinewgame" in l), -1)
+    idx_go = next((i for i, l in enumerate(ng_lines) if ">>> go " in l), -1)
+    idx_rok = next((i for i, l in enumerate(ng_lines) if i > idx_ucn and "<<< readyok" in l), -1) if idx_ucn >= 0 else -1
+    a8_ok = ok_ng and idx_ucn >= 0 and idx_rok > idx_ucn and (idx_go == -1 or idx_go > idx_rok)
+    results.append({
+        "name": "A8_ucinewgame_before_first_go",
+        "passed": a8_ok,
+        "details": [f"ok_ng={ok_ng} idx_ucn={idx_ucn} idx_rok={idx_rok} idx_go={idx_go}"],
+    })
+
+    # --- A7: board change mid-search sends stop only while go in flight, discards, drains readyok ---
+    l0 = len(dev.read_log())
+    dev.play("g1f3", 0.9)
+    dev.play("g8f6", 0.4)
+    # Interrupt Moodfish quickly on ply 3 by playing f3g1 while it is thinking (or after move arrives)
+    ok_go, _ = dev.wait_for_log(">>> go ", l0, 15.0)
+    dev.play("f3g1", 0.8)
+    # Wait for opponent move & A4 repetition back to startpos: 1. Nf3 Nf6 2. Ng1 Ng8
+    l_rep = len(dev.read_log())
+    dev.play("f6g8", 2.0)
+    ok_rep, chunk_rep = dev.wait_for_log("SHOW_MOVE", l_rep, MAX_WAIT_PER_TEST_S)
+    full_after_a4 = dev.read_log()
+    ng_count_lines = [l for l in full_after_a4.splitlines() if "NEW_GAME count=" in l]
+    ucn_lines = [l for l in full_after_a4.splitlines() if ">>> ucinewgame" in l]
+    rep_tag = "[repetition to startpos, same game]" in full_after_a4
+    pos4_ok = "position startpos moves g1f3 g8f6 f3g1 f6g8" in full_after_a4
+    a4_ok = ok_rep and len(ng_count_lines) == 1 and len(ucn_lines) == 1 and rep_tag and pos4_ok
+    results.append({
+        "name": "A4_repetition_startpos_same_game",
+        "passed": a4_ok,
+        "details": [
+            f"ok_rep={ok_rep}",
+            f"new_game_count={len(ng_count_lines)}",
+            f"ucinewgame_count={len(ucn_lines)}",
+            f"rep_tag={rep_tag}",
+            f"pos4_ok={pos4_ok}",
+        ],
+    })
+
+    # Verify strict stop/readyok invariants across full log so far
+    in_go = False
+    stray_stops = 0
+    stop_count = 0
+    missing_drain = 0
+    discard_count = 0
+    all_lines = full_after_a4.splitlines()
+    for i, line in enumerate(all_lines):
+        if ">>> go " in line:
+            in_go = True
+        elif ">>> stop" in line:
+            stop_count += 1
+            if not in_go:
+                stray_stops += 1
+        elif "<<< bestmove " in line:
+            in_go = False
+            # Look ahead up to 10 lines for >>> isready and <<< readyok before next >>> position / >>> go
+            window = all_lines[i + 1 : i + 12]
+            saw_isready = False
+            saw_readyok = False
+            saw_next_pos = False
+            for w in window:
+                if ">>> isready" in w:
+                    saw_isready = True
+                elif saw_isready and "<<< readyok" in w:
+                    saw_readyok = True
+                    break
+                elif ">>> position " in w or ">>> go " in w:
+                    saw_next_pos = True
+                    break
+            if saw_next_pos or not (saw_isready and saw_readyok):
+                missing_drain += 1
+        elif "DISCARD_STOPPED_BESTMOVE" in line:
+            discard_count += 1
+    results.append({
+        "name": "A7_stop_in_flight_and_readyok_drain",
+        "passed": stray_stops == 0 and missing_drain == 0,
+        "details": [
+            f"stop_count={stop_count}",
+            f"stray_stops={stray_stops}",
+            f"discard_count={discard_count}",
+            f"missing_drain={missing_drain}",
+        ],
+    })
+
+    # --- A4b: Clock reset after ply 3 SHOULD trigger NEW_GAME ---
+    dev.reset_to_mid_then_url(f"{BASE_URL}?tc=10+0&ts={int(time.time() * 1000)}_a4b", 2.0)
+    l_cr = len(dev.read_log())
+    dev.play("g1f3", 0.9)
+    dev.play("g8f6", 0.5)
+    # Wait on White's turn so my clock (not just opp's) drops > 4 s below 10:00
+    time.sleep(4.6)
+    dev.play("f3g1", 0.8)
+    dev.open_url(f"{BASE_URL}?tc=10+0&ts={int(time.time() * 1000)}_a4b_reset", 2.0)
+    ok_cr, chunk_cr = dev.wait_for_log("NEW_GAME_CLOCK_RESET", l_cr, 15.0)
+    reset_tag = "NEW_GAME_CLOCK_RESET" in chunk_cr
+    results.append({
+        "name": "A4b_clock_reset_triggers_new_game",
+        "passed": ok_cr and reset_tag,
+        "details": [f"ok_cr={ok_cr}", f"reset_tag={reset_tag}"],
+    })
+
+    # --- A6b: On-device OCR with low clocks (0:01.5, 0:02.0, 0:02.8) ---
+    a6b_ok = True
+    a6b_details = []
+    for clk in ("0:01.5", "0:02.0", "0:02.8"):
+        dev.reset_to_mid_then_url(f"{BASE_URL}?tc=10+0&my={clk}&opp=0:30.0&ts={int(time.time() * 1000)}_{clk}", 1.2)
+        l_lk = len(dev.read_log())
+        # Give up to 25 s for NEW_GAME + OCR + go wtime
+        ok_go, chunk_go = dev.wait_for_log(">>> go wtime ", max(0, l_lk - 2000), 25.0)
+        # Re-read strictly from just before the new url if possible; match last go wtime
+        matches = re.findall(r">>> go wtime (\d+) btime (\d+)", chunk_go)
+        if not ok_go or not matches:
+            a6b_ok = False
+            a6b_details.append(f"clk={clk} MISS go wtime (chunk_tail={chunk_go[-160:]!r})")
+            continue
+        wtime = int(matches[-1][0])
+        t_go = time.monotonic()
+        ok_mv, chunk_mv = dev.wait_for_log("SHOW_MOVE", max(0, l_lk - 2000), 15.0)
+        m_mv = re.findall(r"SHOW_MOVE (\S+)", chunk_mv)
+        dt = time.monotonic() - t_go
+        ok_clk = wtime > 0 and ok_mv and dt < 3.0
+        if not ok_clk:
+            a6b_ok = False
+        a6b_details.append(f"clk={clk} wtime={wtime} move={m_mv[-1] if m_mv else 'NONE'} wait_after_go={dt:.2f}s ok={ok_clk}")
+    results.append({"name": "A6b_app_ocr_low_clock", "passed": a6b_ok, "details": a6b_details})
+
+    # --- A3b: kill -9 launcher mid-search in REAL app -> BFS kills orphans + recovers to 1 tree (4 PIDs, 0 T/Z) ---
+    dev.reset_to_mid_then_url(f"{BASE_URL}?tc=none&ts={int(time.time() * 1000)}_k9", 2.0)
+    dev.play("e2e4", 0.9)
+    # Pause launcher right before opp move so `go movetime 3000` is deterministically in flight
+    l_k9 = len(dev.read_log())
+    pids_before = dev.launcher_pids()
+    if pids_before:
+        dev.sh("run-as", PKG, "kill", "-STOP", str(pids_before[0]))
+    dev.play("e7e5", 0.25)
+    ok_go, _ = dev.wait_for_log(">>> go movetime 3000", l_k9, 15.0)
+    if pids_before:
+        dev.sh("run-as", PKG, "kill", "-9", str(pids_before[0]))
+    ok_rec, chunk_rec = dev.wait_for_log("SHOW_MOVE", l_k9, MAX_WAIT_PER_TEST_S)
+    time.sleep(1.0)
+    procs_after = dev.engine_pids()
+    kill_orphan_logged = "KILL_ORPHAN_CHILD" in chunk_rec
+    retry_logged = "RESTART_RETRY" in chunk_rec
+    # Note: external kill -9 immediately reparents children to init before destroyProcessTreeLocked() runs,
+    # so children exit on pipe EOF rather than via KILL_ORPHAN_CHILD. A1b (SIGSTOP) separately asserts KILL_ORPHAN_CHILD.
+    a3b_ok = ok_go and bool(pids_before) and ok_rec and retry_logged and len(procs_after) == 4
+    results.append({
+        "name": "A3b_app_kill9_launcher_midsearch",
+        "passed": a3b_ok,
+        "details": [
+            f"ok_go={ok_go}",
+            f"killed_pid={pids_before}",
+            f"ok_rec={ok_rec}",
+            f"kill_orphan_logged={kill_orphan_logged}",
+            f"retry_logged={retry_logged}",
+            f"engine_procs_after={len(procs_after)}",
+        ],
+    })
+
+    # --- A1b: SIGSTOP launcher mid-search (untimed, 30 s watchdog fires, SIGKILLs root + children, restarts, returns move) ---
+    l_ss = len(dev.read_log())
+    dev.play("d2d4", 0.9)
+    pids_ss = dev.launcher_pids()
+    if pids_ss:
+        dev.sh("run-as", PKG, "kill", "-STOP", str(pids_ss[0]))
+    dev.play("d7d5", 0.25)
+    ok_go_ss, _ = dev.wait_for_log(">>> go movetime 3000", l_ss, 15.0)
+    ok_ss_rec, chunk_ss = dev.wait_for_log("SHOW_MOVE", l_ss, MAX_WAIT_PER_TEST_S)
+    timed_out = "TIMEOUT/EOF" in chunk_ss
+    kill_orphan_ss = "KILL_ORPHAN_CHILD" in chunk_ss
+    kill_root_ss = "KILL_ROOT_SIGKILL" in chunk_ss
+    time.sleep(0.8)
+    procs_ss_after = dev.engine_pids()
+    a1b_ok = ok_go_ss and bool(pids_ss) and timed_out and kill_orphan_ss and ok_ss_rec and len(procs_ss_after) == 4
+    results.append({
+        "name": "A1b_app_sigstop_launcher_watchdog",
+        "passed": a1b_ok,
+        "details": [
+            f"ok_go={ok_go_ss}",
+            f"stopped_pid={pids_ss}",
+            f"timed_out={timed_out}",
+            f"kill_root_sigkill={kill_root_ss}",
+            f"kill_orphan_logged={kill_orphan_ss}",
+            f"ok_rec={ok_ss_rec}",
+            f"engine_procs_after={len(procs_ss_after)}",
+        ],
+    })
+
+    # --- A1a: Stop overlay mid-search (non-blocking, no ANR, zero leftover processes incl. T/Z) ---
+    l_st = len(dev.read_log())
+    dev.play("c2c4", 0.9)
+    pids_st = dev.launcher_pids()
+    if pids_st:
+        dev.sh("run-as", PKG, "kill", "-STOP", str(pids_st[0]))
+    dev.play("c7c5", 0.25)
+    dev.wait_for_log(">>> go movetime 3000", l_st, 15.0)
+    stop_dt = dev.stop_overlay()
+    zero_after_stop, rem_stop = dev.wait_zero_engine_procs(8.0)
+    lc = dev.logcat_since(ts_start)
+    anr_hits = [l for l in lc.splitlines() if "ANR in com.chess.overlay" in l]
+    a1a_ok = stop_dt < 4.0 and zero_after_stop and not anr_hits
+    results.append({
+        "name": "A1a_stop_overlay_midsearch_no_anr",
+        "passed": a1a_ok,
+        "details": [
+            f"stop_call_s={stop_dt:.2f}",
+            f"zero_procs={zero_after_stop}",
+            f"leftover={len(rem_stop)}",
+            f"anr_count={len(anr_hits)}",
+        ],
+    })
+
+    # --- A2: Kill launcher during startup (initial isready -> readyok) -> immediate EOF error, zero leftovers ---
+    dev.clear_log()
+    dev.open_url(f"{BASE_URL}?tc=10+0&ts={int(time.time() * 1000)}_a2", 1.5)
+    dev.start_overlay(wait_ready=False, reopen_firefox=False)
+    t0 = time.monotonic()
+    killed_startup = []
+    while time.monotonic() - t0 < 15.0:
+        pids = dev.launcher_pids()
+        log_now = dev.read_log()
+        if pids and ">>> isready" in log_now and "READY Moodfish" not in log_now:
+            dev.sh("run-as", PKG, "kill", "-9", str(pids[0]))
+            killed_startup = pids
+            break
+        time.sleep(0.08)
+    ok_a2_err, chunk_a2 = dev.wait_for_log("ERROR Moodfish", 0, 20.0)
+    zero_a2, rem_a2 = dev.wait_zero_engine_procs(8.0)
+    dev.stop_overlay()
+    dev.wait_zero_engine_procs(5.0)
+    results.append({
+        "name": "A2_kill_during_startup_no_hang",
+        "passed": bool(killed_startup) and ok_a2_err and zero_a2,
+        "details": [
+            f"killed_startup_pid={killed_startup}",
+            f"error_logged={ok_a2_err}",
+            f"zero_procs={zero_a2}",
+            f"leftover={len(rem_a2)}",
+        ],
+    })
+
+    # --- A2b: SIGSTOP launcher before NEW_GAME -> newGame() 30 s timeout MUST kill tree and restart ---
+    dev.clear_log()
+    dev.open_url(f"{BASE_URL}?mid=1&ts={int(time.time() * 1000)}_a2bm", 1.2)
+    dev.start_overlay(wait_ready=True, reopen_firefox=True)
+    l_a2b = len(dev.read_log())
+    pids_a2b = dev.launcher_pids()
+    if pids_a2b:
+        dev.sh("run-as", PKG, "kill", "-STOP", str(pids_a2b[0]))
+    dev.open_url(f"{BASE_URL}?tc=10+0&my=0:12.0&opp=0:30.0&ts={int(time.time() * 1000)}_a2b", 1.0)
+    ok_a2b, chunk_a2b = dev.wait_for_log("SHOW_MOVE", l_a2b, 75.0)
+    ng_to = "WARN newGame timed out/EOF; restarting" in chunk_a2b
+    ng_kill_root = "KILL_ROOT_SIGKILL" in chunk_a2b
+    ng_launch = "LAUNCH " in chunk_a2b
+    dev.stop_overlay()
+    dev.wait_zero_engine_procs(6.0)
+    results.append({
+        "name": "A2b_newgame_timeout_kills_and_restarts",
+        "passed": ok_a2b and ng_to and ng_kill_root and ng_launch,
+        "details": [f"ok_show={ok_a2b}", f"ng_timeout={ng_to}", f"kill_root={ng_kill_root}", f"relaunched={ng_launch}"],
+    })
+
+    # --- A5: Retry clock adjustment on real app (my=0:12.0, after e2e4 -> SIGSTOP -> e7e5 -> kill -9 -> RETRY_CLOCK_ADJUSTED) ---
+    dev.clear_log()
+    dev.open_url(f"{BASE_URL}?tc=10+0&my=0:12.0&opp=0:30.0&ts={int(time.time() * 1000)}_a5", 1.5)
+    dev.start_overlay(wait_ready=True, reopen_firefox=True)
+    dev.wait_for_log("SHOW_MOVE", 0, 20.0)
+    dev.play("e2e4", 0.9)
+    l_a5 = len(dev.read_log())
+    pids_a5 = dev.launcher_pids()
+    if pids_a5:
+        dev.sh("run-as", PKG, "kill", "-STOP", str(pids_a5[0]))
+    dev.play("e7e5", 0.25)
+    ok_g5, _ = dev.wait_for_log(">>> go wtime ", l_a5, 20.0)
+    if ok_g5 and pids_a5:
+        time.sleep(1.5)
+        dev.sh("run-as", PKG, "kill", "-9", str(pids_a5[0]))
+    ok_adj, chunk_adj = dev.wait_for_log("RETRY_CLOCK_ADJUSTED", l_a5, 30.0)
+    m_adj = re.search(r"RETRY_CLOCK_ADJUSTED elapsed=(\d+)ms newActual=(\d+)ms newReported=(\d+)ms", chunk_adj)
+    dev.stop_overlay()
+    dev.wait_zero_engine_procs(6.0)
+    results.append({
+        "name": "A5_retry_clock_adjusted",
+        "passed": ok_g5 and ok_adj and m_adj is not None,
+        "details": [f"ok_go={ok_g5}", f"ok_adj={ok_adj}", m_adj.group(0) if m_adj else "no RETRY_CLOCK_ADJUSTED"],
+    })
+
+    # --- A5b: Skip retry when < 3 s left (my=0:04.0, after e2e4 -> SIGSTOP -> e7e5 -> sleep 1.5 s -> kill -9 -> RETRY_SKIPPED_LOW_CLOCK) ---
+    dev.clear_log()
+    dev.open_url(f"{BASE_URL}?tc=10+0&my=0:04.0&opp=0:30.0&ts={int(time.time() * 1000)}_a5b", 1.5)
+    dev.start_overlay(wait_ready=True, reopen_firefox=True)
+    dev.wait_for_log("SHOW_MOVE", 0, 20.0)
+    dev.play("e2e4", 0.9)
+    l_a5b = len(dev.read_log())
+    pids_a5b = dev.launcher_pids()
+    if pids_a5b:
+        dev.sh("run-as", PKG, "kill", "-STOP", str(pids_a5b[0]))
+    dev.play("e7e5", 0.25)
+    ok_g5b, _ = dev.wait_for_log(">>> go wtime ", l_a5b, 20.0)
+    if ok_g5b and pids_a5b:
+        time.sleep(1.5)
+        dev.sh("run-as", PKG, "kill", "-9", str(pids_a5b[0]))
+    ok_skip, chunk_skip = dev.wait_for_log("RETRY_SKIPPED_LOW_CLOCK", l_a5b, 20.0)
+    dev.stop_overlay()
+    dev.wait_zero_engine_procs(6.0)
+    results.append({
+        "name": "A5b_retry_skipped_low_clock",
+        "passed": ok_g5b and ok_skip,
+        "details": [f"ok_go={ok_g5b}", f"ok_skip={ok_skip}"],
+    })
+
+    return results
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--serial", default="192.168.0.70:45559")
+    ap.add_argument("--restarts", type=int, default=50)
+    ap.add_argument("--skip-device", action="store_true")
+    ap.add_argument("--out", default=str(ROOT / "verification/check_suite_results.json"))
+    args = ap.parse_args()
+
+    all_results: List[Dict] = []
+    err: Optional[str] = None
+    try:
+        all_results.append(test_static_contracts())
+        all_results.append(test_repo_no_binaries())
+
+        if not args.skip_device:
+            adb = find_adb()
+            dev = Device(adb, args.serial)
+            dev.calibrate_board_geometry()
+            all_results.append(test_phantom_setting(dev))
+            a6_res, r_res = test_engine_low_clock_and_restarts(dev, args.restarts)
+            all_results.append(a6_res)
+            all_results.append(r_res)
+            all_results.extend(test_app_flow(dev))
+    except Exception as exc:
+        err = f"{type(exc).__name__}: {exc}"
+    finally:
+        passed_all = (err is None) and bool(all_results) and all(r["passed"] for r in all_results)
+        payload = {
+            "serial": args.serial if not args.skip_device else None,
+            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            "error": err,
+            "passed_all": passed_all,
+            "results": all_results,
+        }
+        Path(args.out).write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+        print("\n=== CHECK SUITE SUMMARY ===", flush=True)
+        for r in all_results:
+            status = "PASS" if r["passed"] else "FAIL"
+            print(f"[{status}] {r['name']}", flush=True)
+            for d in r["details"]:
+                print(f"       {d}", flush=True)
+        if err:
+            print(f"[ERROR] {err}", flush=True)
+        print(f"OVERALL: {'PASS' if passed_all else 'FAIL'} (saved to {args.out})", flush=True)
+    return 0 if passed_all else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

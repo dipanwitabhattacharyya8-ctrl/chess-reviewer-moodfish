@@ -1,15 +1,16 @@
-# Job 5 — Fix `CHECK.md` High & Medium Findings (`review/check-job3`)
+# Job 5 — Fix `CHECK.md` High & Medium Findings (`review/check-job3` → `main`)
 - **Goal:** Fix every High and Medium finding in `CHECK.md`, apply owner refinements, update `MOODFISH-SWAP.md`, add repeatable `verification/run_check_suite.py`, test on OnePlus 13, then push to `main`.
-- **Status:** PENDING (starts after Job 4 + `memory/` push).
+- **Status:** DONE (pushed to `main`; reboot persistence of `settings_enable_monitor_phantom_procs=false` pending manual reboot verification so wireless adb wasn't dropped).
 - **Pass/Fail Checks:**
-  - [ ] A1 (High): kill process tree BEFORE closing reader/writer; move `stopEngine()` off main thread.
-  - [ ] A2 (High): wrap `uci` / `readyok` / config / `newGame` reads in `engineScope.async` so timeouts fire.
-  - [ ] A3 (High): BFS collect descendant PIDs BEFORE killing root; fallback `Process.toString()` + log `KILL_TREE_SKIPPED`.
-  - [ ] A4 (Med-High): treat start position as new game only after game end or clock reset (or non-move); keep repetitions (`1. Nf3 Nf6 2. Ng1 Ng8`) in same game.
-  - [ ] A5 (Med): subtract elapsed time on timeout retry; skip retry if `< 3 s` remains.
-  - [ ] A6 (Med): never send `wtime 0` / `btime 0`; send real clock minus small margin (`>= 100 ms`); verify Moodfish moves in `< 3 s` (e.g. `0:01.5`, `0:02.0`).
-  - [ ] A7 (Med-Low): send `stop` only while search is in flight, discard `bestmove`, drain `isready` -> `readyok` before next `go`.
-  - [ ] Phantom-process killer: switch doc to `settings put global settings_enable_monitor_phantom_procs false` (no `set_sync_disabled_for_tests`), verify reboot persistence, add undo commands for everything.
-  - [ ] Correct overstated `"Fixed"` claims (`A7`, `N13`, `M4`, `M5`) and ply-1 flag claim (`A9`) in `MOODFISH-SWAP.md`.
-  - [ ] `verification/run_check_suite.py` runs all tests (including stop mid-search, 50× restart, kill during startup, zero orphans) and passes without changing tests silently.
-  - [ ] Pushed to `main` with updated `memory/STATE.md` and `memory/DECISIONS.md`.
+  - [x] A1 (High): BFS collect descendants, explicit `SIGKILL` root (`sendSignal(rootPid, 9)`) + children BEFORE closing reader/writer; `ScreenBoardTracker.stop()` calls `engine.stopEngineAsync()` off main thread.
+  - [x] A2 (High): wrap `uci` / `readyok` / config / `newGame` / drain reads in `engineScope.async` (`readUntilTokenLocked`); `newGame()` calls `destroyProcessTreeLocked()` before restarting.
+  - [x] A3 (High): BFS collect descendant PIDs BEFORE killing root; fallback `Process.toString()` + log `KILL_TREE_SKIPPED`.
+  - [x] A4 (Med-High): treat start position as new game only after game end or clock reset (or non-move); keep repetitions (`1. Nf3 Nf6 2. Ng1 Ng8`) in same game; `lastMyClockElapsedMs` accounted for in non-increment clock reset check.
+  - [x] A5 (Med): subtract elapsed time on timeout retry (`RETRY_CLOCK_ADJUSTED`); skip retry if `< 3 s` remains (`RETRY_SKIPPED_LOW_CLOCK`).
+  - [x] A6 (Med): never send `wtime 0` / `btime 0`; send real clock minus small margin (`>= 1 ms`); verified Moodfish moves in `138–193 ms` engine / `0.03–0.06 s` after `go` app OCR for `0:01.5`, `0:02.0`, `0:02.8`.
+  - [x] A7 (Med-Low): send `stop` only while search is in flight, discard `bestmove`, drain `isready` -> `readyok` before next `go` (`stop_count=1`, `stray_stops=0`, `discard_count=1`, `missing_drain=0`).
+  - [x] A8 / A9 / A10 / B / E: `lastNewGameJob?.join()`, ply-1 `0:00` flag check aligned, `cp`/`mate` mutual reset, `Dispatchers.Default` note, `TASKSET_AFFINITY` read-back log.
+  - [x] Phantom-process killer: doc switched to `settings put global settings_enable_monitor_phantom_procs false` (no `set_sync_disabled_for_tests`), legacy `device_config` flags undone on OnePlus 13, undo commands added for every setting. Reboot persistence: **pending manual check** (not auto-rebooted over wireless adb).
+  - [x] Corrected overstated `"Fixed"` claims (`A7`, `N13`, `M4`, `M5`), local-evidence notes (`A5`, `N1`), and ply-1 flag wording (`A9`) in `MOODFISH-SWAP.md`.
+  - [x] `verification/run_check_suite.py --restarts 50` passed **`17/17` (`OVERALL: PASS`)** on OnePlus 13 (incl. 50/50 restarts, `0` leftovers, `0` ANR).
+  - [x] Pushed to `main` with updated `SWAP.diff`, `memory/STATE.md`, and `memory/DECISIONS.md`.

@@ -31,8 +31,26 @@ data class ClockGoArgs(
     val bincMs: Long,
     val myActualClockMs: Long,
     val myReportedClockMs: Long,
-    val oppClockMs: Long
-)
+    val oppClockMs: Long,
+    val userIsWhite: Boolean = true,
+    val readAtMs: Long = System.currentTimeMillis()
+) {
+    /**
+     * Subtracts wall time elapsed since this clock reading was captured (used on timeout retries).
+     * Returns null if less than 3 s of real clock remains, signalling the caller to skip retrying.
+     */
+    fun remainingAfterElapsed(elapsedMs: Long): ClockGoArgs? {
+        val elapsed = elapsedMs.coerceAtLeast(0L)
+        val remainingActual = myActualClockMs - elapsed
+        if (remainingActual < ClockReader.MIN_RETRY_REMAINING_MS) return null
+        val newReported = ClockReader.computeReportedClockMs(remainingActual)
+        return if (userIsWhite) {
+            copy(wtimeMs = newReported, myActualClockMs = remainingActual, myReportedClockMs = newReported)
+        } else {
+            copy(btimeMs = newReported, myActualClockMs = remainingActual, myReportedClockMs = newReported)
+        }
+    }
+}
 
 data class ClockStrips(
     val topStrip: Bitmap?,
@@ -243,6 +261,23 @@ class ClockReader {
 
     companion object {
         const val MY_CLOCK_BUFFER_MS = 2000L
+        const val LOW_CLOCK_THRESHOLD_MS = 2500L
+        const val MIN_RETRY_REMAINING_MS = 3000L
+
+        /**
+         * Never returns 0 for a live clock (Stockfish treats time[us]==0 as uninitialized/keeps old limits).
+         * Above 2.5 s subtracts the full 2 s move buffer; below 2.5 s subtracts a small margin (20 %, 50..500 ms)
+         * floored at >= 1 ms.
+         */
+        fun computeReportedClockMs(myClockMs: Long): Long {
+            if (myClockMs <= 1L) return 1L
+            return if (myClockMs >= LOW_CLOCK_THRESHOLD_MS) {
+                (myClockMs - MY_CLOCK_BUFFER_MS).coerceAtLeast(500L)
+            } else {
+                val margin = (myClockMs / 5L).coerceIn(50L, 500L)
+                (myClockMs - margin).coerceAtLeast(1L)
+            }
+        }
 
         /**
          * Learns increment in ms from consecutive own-turn readings (accounting for elapsed wall time).
@@ -275,28 +310,33 @@ class ClockReader {
             userIsWhite: Boolean,
             myClockMs: Long,
             oppClockMs: Long,
-            incMs: Long
+            incMs: Long,
+            readAtMs: Long = System.currentTimeMillis()
         ): ClockGoArgs {
-            val myReported = (myClockMs - MY_CLOCK_BUFFER_MS).coerceAtLeast(0L)
+            val myReported = computeReportedClockMs(myClockMs)
             return if (userIsWhite) {
                 ClockGoArgs(
                     wtimeMs = myReported,
-                    btimeMs = oppClockMs.coerceAtLeast(0L),
+                    btimeMs = oppClockMs.coerceAtLeast(1L),
                     wincMs = incMs,
                     bincMs = incMs,
                     myActualClockMs = myClockMs,
                     myReportedClockMs = myReported,
-                    oppClockMs = oppClockMs
+                    oppClockMs = oppClockMs,
+                    userIsWhite = true,
+                    readAtMs = readAtMs
                 )
             } else {
                 ClockGoArgs(
-                    wtimeMs = oppClockMs.coerceAtLeast(0L),
+                    wtimeMs = oppClockMs.coerceAtLeast(1L),
                     btimeMs = myReported,
                     wincMs = incMs,
                     bincMs = incMs,
                     myActualClockMs = myClockMs,
                     myReportedClockMs = myReported,
-                    oppClockMs = oppClockMs
+                    oppClockMs = oppClockMs,
+                    userIsWhite = false,
+                    readAtMs = readAtMs
                 )
             }
         }
