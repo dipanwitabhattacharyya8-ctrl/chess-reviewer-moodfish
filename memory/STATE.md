@@ -26,8 +26,9 @@ Updated: 2026-12-21 (`v1.1.0` shipped & tagged; Job 5c complete on both phones; 
 - *(Reminder: OnePlus 13 USB debugging was enabled with `settings put global adb_enabled 1`; undo: `adb shell settings put global adb_enabled 0`.)*
 
 ## Next
-1. **Job 5d (`1.2.0`):** From branch `docs/engine-v3.4`, wait until Duet pushes engine v3.5 and it passes. **Ask before using Xiaomi 17 again.**
-2. **Job 6 (Efficiency, `HARDWARE-PLAN.md` / `SILICON-MAP.md`):** Energy runs deferred here (`>= 5 min` per cell on a charged, unplugged phone, alternating repeats + idle/overlay-off control).
+1. **Job 5d (`1.2.0`):** Brief on branch `docs/engine-v3.4` (`memory/jobs/job5d-engine-v3.5.md` there): engine v3.5 (`duet/v3.5`), owner's decision 21 Dec 2026. **Ask before using Xiaomi 17 again.**
+2. **Job 5e (`1.3.0`, `jobs/job5e-engine-v3.6.md`, this branch):** engine v3.6 (`duet/v3.6`): thinking-time Maia (`Maia3-23M-ponder`) on the NPU as a second sidecar (`libmaia_ponder.so` + `libmaia3_23m_ponder.so`), 500-position accuracy gate, waits only. After Job 5d.
+3. **Job 6 (Efficiency, `HARDWARE-PLAN.md` / `SILICON-MAP.md`):** Energy runs deferred here (`>= 5 min` per cell on a charged, unplugged phone, alternating repeats + idle/overlay-off control).
 
 ## Open Questions
 - OnePlus 13 reboot persistence of `settings_enable_monitor_phantom_procs=false` still pending manual reboot check.
