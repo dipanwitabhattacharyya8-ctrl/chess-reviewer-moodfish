@@ -34,3 +34,4 @@
 - 2026-12-21 | Split `test_arrows_and_dots.py` `[3]` into `[3a]` (blip `< 1.6 s` keeps game) and `[3b]` (`3.5 s` mid-game triggers `NEEDS_NEW_GAME`/stash + fresh dots `NEW_GAME`) | Explicitly verifies both sides of the `MAX_UNRECOGNIZED_SCANS = 8` grace window.
 - 2026-12-21 | Moodfish is used only on the owner's own site with friends who know it's Moodfish, in local games, and against bots | Owner rule (21 Dec 2026); matches Moodfish's for-fun use (Addenda J and N1 in the moodfish repo).
 - 2026-12-21 | Versions: 1.1 is Maia-3 79M (Job 5c), 1.2 is engine v3.4 (Job 5d), 1.3 and up are efficiency (Job 6) | Owner plan (21 Dec 2026); v3.4 lands after the Maia swap so each release changes one thing.
+- 2026-12-21 | 1.2.0 uses engine v3.5 (`duet/v3.5`), not v3.4 | Owner's decision after v3.5 (moodfish BUILD_BRIEF AE7): test the phones once; v3.5 adds waits that follow the opponent's time. Engine v3.6 (thinking-time Maia) is planned for 1.3.0.
