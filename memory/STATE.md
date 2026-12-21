@@ -24,8 +24,9 @@ Updated: 2026-12-21 (at `v1.0.0` release / Job 5b wrap-up).
 
 ## Next (in owner order)
 1. **Job 5c (`jobs/job5c-maia79m-npu.md`): Maia-3 79M swap + NPU retest** (both `SM8750` OnePlus 13 and `SM8850` Xiaomi 17; run full accuracy gate vs CPU, check `levels_game.py` `0 late`, and re-run heat/RAM if feasible).
-2. **Job 6 (Efficiency, `HARDWARE-PLAN.md` / `SILICON-MAP.md`):** Target 100× less screen-reading energy with zero change to Moodfish play; charge-counter energy with alternating repeats and overlay-off control on both phones.
-3. **Minor harness follow-up:** Bump `run_check_suite.py`'s `reset_to_mid_then_url` wait past `2.5 s` and drop `max(0, l_lk - 2000)` lookback in `A6b` so `v1.0.0` grace-window tests reset cleanly; run updated `test_arrows_and_dots.py` (`[3a]`/`[3b]`) next time Xiaomi 17 is plugged in. *(OnePlus 13 skipped for `1.0` because it remained locked.)*
+2. **Job 5d (`jobs/job5d-engine-v3.4.md`): Moodfish engine v3.4 as app `1.2.0`** (after Job 5c): `Board Delay` measured from real game logs on both phones, nothing shown during the opponent's turn, pace/idle/heat checks. Engine branch `duet/v3.4` in the moodfish repo.
+3. **Job 6 (Efficiency, `HARDWARE-PLAN.md` / `SILICON-MAP.md`):** Target 100× less screen-reading energy with zero change to Moodfish play; charge-counter energy with alternating repeats and overlay-off control on both phones.
+4. **Minor harness follow-up:** Bump `run_check_suite.py`'s `reset_to_mid_then_url` wait past `2.5 s` and drop `max(0, l_lk - 2000)` lookback in `A6b` so `v1.0.0` grace-window tests reset cleanly; run updated `test_arrows_and_dots.py` (`[3a]`/`[3b]`) next time Xiaomi 17 is plugged in. *(OnePlus 13 skipped for `1.0` because it remained locked.)*
 
 ## Open Questions
 - OnePlus 13 reboot persistence of `settings_enable_monitor_phantom_procs=false` (still pending manual reboot check).
