@@ -99,3 +99,92 @@ All 8 human levels (which call Maia) passed with `0 late` and lower medians at 4
 ## 7. Recommendation
 
 **Keep `"AI chip"` OFF by default.** The Hexagon NPU path fails accuracy (`497/500`, FP16) and is slower than CPU (`86–103 ms` vs `36–39 ms`), so do not use it. The Adreno GPU path (`qnn-gpu`, FP32, no-`Einsum`) is genuinely impressive in isolation (**`9.58 ms`**, **`4.1×` faster**, **`500/500`**, **`max_diff=9e-06`**), so keeping it available behind an opt-in switch is fun and clean — however, in real timed games Stockfish and human think waits dominate, battery drain is identical (**`4%` / 30 min**), battery rise is essentially identical (**`+2.4 °C`** vs `+2.6 °C` unpinned / `+2.2 °C` pinned), APK size increases by `+77 MiB`, and `engine mode` logged 1 marginal late move (`2619 ms`). Note also that future energy work should use the battery **charge counter** (not `%`) with alternating runs and an overlay-off control.
+
+---
+
+## 8. Job 5c Update — Maia-3 79M + Hexagon V79 Breakthrough (OnePlus 13, `SM8750`)
+
+Updated: 2026-12-21. **OnePlus 13 (`SM8750`, Hexagon V79) only** — Xiaomi 17 (`SM8850`, Hexagon V81) deferred to next session.
+Engine branch: `/home/amitava/projects/moodfish-v3/repo-v3.3`, local branch **`npu-maia`** (never pushed; `duet/v3.3-phone` untouched).
+
+### Accepted NPU Tie Rule (2026-12-21)
+- NPU may pick a different top move **only** when CPU Maia's top two moves are within **1% probability** (`cpu_p1 - cpu_p2 <= 0.01`); otherwise top moves must match.
+- `max_prob_diff` across every legal move on every position must stay **`<= 0.01`**.
+
+### Graph Breakthrough (Root Cause of 86–181 ms HTP Latency & FP16 Error)
+Detailed Hexagon V79 profiling (`qnn_det_23m.csv`, `189.8M` cycles total) revealed:
+1. **89.1% of all HTP cycles (`169.2M / 189.8M`, ~76 ms)** were 8 unnecessary 5D `Transpose_2` nodes (`perm=[3,1,2,0,4]`) in `mha` QKV splitting, while all `MatMul`s combined took only **1.5% (`~1.2 ms`)**. Replacing each `Reshape_2 + Unsqueeze_2 + Transpose_2 + Squeeze + Gather(0/1/2)` block with a single `Split(axis=2, split=[D, D, D])` (**`maia3-{23,79}m-split.graph`**) dropped total cycles **9.7×** (`189.8M → 19.7M`) and wall-clock latency **14.9–15.1×** (`87.4 → 5.85 ms` on 23M, `181.0 → 12.0 ms` on 79M) with **`strict=true` (zero CPU fallback)**.
+2. **Remaining cycles on `23m-split` (`19.7M`):** `Div` (FFN GELU `Div_6`, `46.0%`), `Pow` (RMSNorm `x²`, `15.3%`), `MatMul`+fusion (`11.0%`). Rewriting `Div(x, sqrt(2))` to `Mul` broke ORT's `GeluFusion` (exposing unsupported `Erf`), so GELU was left intact. Rewriting **only** `Pow(x, 2) -> Mul(x, x)` (**`maia3-{23,79}m-split-nopow.graph`**) eliminated lossy FP16 `exp(2*log|x|)` math inside RMSNorm, both speeding up HTP and cutting 79M `max_prob_diff` from **`0.014643 → 0.008189`** (and 23M `0.005877 → 0.005349`)!
+3. **`qnn-htp-bf16`:** Failed `strict=true` on `SM8750` V79 (without `strict=true` it silently fell back to CPU!).
+4. **`qnn-htp-fp32`:** Still forced to FP16 on `SM8750` (identical `157,238,052 B` context and identical `0.014643` diff to `qnn-htp-fp16` on `79m-split`).
+5. **QNN HTP tuning knobs:** `rpc_control_latency=100;qnn_context_priority=high` kept `burst` at the floor (`5.85 ms` 23M split / `11.99 ms` 79M split); `sustained_high_performance` (`6.16 ms` 23M) and `balanced` (`6.62 ms` 23M / `13.71 ms` 79M) were slightly slower. `vtcm_mb=4/8`, `extended_udma=1`, `enable_htp_shared_memory_allocator=1`, and `enable_htp_spill_fill_buffer=1` produced no measurable gain over `split` defaults. Note: `adb shell` splits unquoted `;` in intent extras; quoted strings fix this.
+
+### Weights & Graph Derivation (No PyTorch Needed)
+- Downloaded `UofTCSSLab/Maia3-79M/maia3-79m.pt` (`315,651,851 B` / `301.03 MiB`, SHA-256 `3fc6181d5db789b45a15305732148757ae74efa3e0028e81ba335b462dac45c2`, local `downloads/`).
+- Derived `maia3-79m.graph` directly from `maia3-23m.graph` via `verification/make_79m_graph.py` using official `CSSLab/maia3` `model_registry.py` dimensions (`dim_vit`/`head_hid_dim` `512→1024`, `num_heads` `16→32`, `sm3`/`ln2` `2048→4096`; `head_dim=32` unchanged). Verified **`154/154` initializers, `0` missing, `0` shape mismatches** against `maia3-79m.pt` (`76,794,368` move-head params).
+
+### 500-Position Results — OnePlus 13 (`SM8750`, Hexagon V79, Adreno 830) [`MEAS`]
+
+**Maia-3 23M (`verification/bench_23m_500_split.json`, `bench_23m_nopow.json`):**
+
+| Backend / Graph | Load (cached) | ms med / p95 | PSS (RSS) | Ctx cache | Exact | Ties / Non-tie | Max diff | Gate |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| CPU `1t` (`orig`) | 246 ms | `39.55 / 49.48` *(49.31 warm)* | 254 MB (361 MB) | — | 500/500 | 0 / 0 | `0.0` | REF |
+| CPU `1t` (`split`) | 248 ms | `36.27 / 36.34` | 178 MB (284 MB) | — | 500/500 | 0 / 0 | `1e-06` | PASS |
+| CPU `2t` (`noeinsum`) | 254 ms | `20.40 / 46.37` | 181 MB (288 MB) | — | 500/500 | 0 / 0 | `1e-06` | PASS |
+| CPU `4t` (`noeinsum`) | 248 ms | `24.71 / 25.79` | 185 MB (292 MB) | — | 500/500 | 0 / 0 | `1e-06` | PASS |
+| `qnn-gpu` (`noeinsum`) | 334 ms | `9.60 / 10.43` | 222 MB (329 MB) | 101.4 MiB | **500/500** | 0 / 0 | **`9e-06`** | **STRICT PASS** |
+| `qnn-htp-fp16` (`split`, `strict`) | 203 ms | `5.85 / 5.88` | 127 MB (234 MB) | 44.5 MiB | 497/500 | 3 / 0 | `0.005877` | **PASS (`tie_rule`)** |
+| **`qnn-htp-fp16` (`split-nopow`, `strict`)** | **202 ms** | **`5.52 / 5.55`** | **128 MB (229 MB)** | **44.5 MiB** | **499/500** | **1 / 0** | **`0.005349`** | **PASS (`tie_rule`)** |
+
+**Maia-3 79M (`verification/bench_79m_500.json`, `bench_79m_nopow.json`):**
+
+| Backend / Graph | Load (compile / cached) | ms med / p95 | Cached PSS (RSS) | Ctx cache | Exact | Ties / Non-tie | Max diff | Gate |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| CPU `1t` (`orig`) | 620 ms | `135.43 / 321.31` *(169.88 warm)* | 457 MB (563 MB) | — | 500/500 | 0 / 0 | `0.0` | REF |
+| CPU `1t` (`split`) | 614 ms | `131.34 / 132.36` | 425 MB (532 MB) | — | 500/500 | 0 / 0 | `0.0` | PASS |
+| CPU `2t` (`noeinsum`) | 608 ms | `160.92 / 163.71` | 439 MB (545 MB) | — | 500/500 | 0 / 0 | `0.0` | PASS |
+| CPU `4t` (`noeinsum`) | 591 ms | `80.68 / 82.67` | 433 MB (540 MB) | — | 500/500 | 0 / 0 | `0.0` | PASS |
+| **`qnn-gpu` (`noeinsum`)** | 5324 / **716 ms** | **`18.77 / 20.11`** | 428 MB (531 MB) | 309.4 MiB | **500/500** | **0 / 0** | **`1.5e-05`** | **STRICT PASS** |
+| `qnn-htp-fp16` (`noeinsum`, `strict`) | 9094 ms | `180.96 / 182.17` | 1050 MB *(compile)* | 150.0 MiB | 496/500 | 4 / 0 | `0.014643` | **FAIL** |
+| `qnn-htp-fp16` (`split`, `strict`) | 10463 / 382 ms | `11.99 / 12.16` | 234 MB (337 MB) | 150.0 MiB | 496/500 | 4 / 0 | `0.014643` | **FAIL** (`id=209`) |
+| `qnn-htp-fp32` (`split`, `strict`) | 10000 ms | `12.12 / 12.26` | 1050 MB *(compile)* | 150.0 MiB | 496/500 | 4 / 0 | `0.014643` | **FAIL** (forced FP16) |
+| **`qnn-htp-fp16` (`split-nopow`, `strict`)** | 8858 / **398 ms** | **`11.67–11.86 / 11.91–12.04`** | **233 MB (334 MB)** | **150.0 MiB** | **498/500** | **2 / 0** | **`0.008189`** | **PASS (`tie_rule`)** |
+
+- Tie flips on `79m` `split-nopow`: `id=395` (Elo 400, gap `0.000021`), `id=476` (Elo 1200, gap `0.000192`). Max diff: `id=209` (Elo 3000, `d8c7`, `0.640921` vs `0.655564`, diff `0.008189` — **18% margin below `0.01`**).
+- Note `qnn-gpu` peak HWM during first-run 79M compile: `2.73 GB` (`1.73 GB` cached); `qnn-htp-fp16` peak HWM during compile: `2.08 GB` (`795 MB` cached).
+
+### `levels_game.py` with Maia-3 79M (OnePlus 13, wireless adb) [`MEAS`]
+
+| Level | `79M CPU 1t` (med / max) | `79M qnn-gpu` (med / max) | `79M qnn-htp-fp16 split-nopow` (med / max) |
+|---|---:|---:|---:|
+| `UCI_Elo 400` | `812 / 2349 ms` (0 late) | `394 / 2341 ms` (0 late) | `587 / 2341 ms` (0 late) |
+| `UCI_Elo 800` | `826 / 2059 ms` (0 late) | `503 / 2342 ms` (0 late) | `549 / 2338 ms` (0 late) |
+| `UCI_Elo 1200` | `990 / 2349 ms` (0 late) | `532 / 1827 ms` (0 late) | `662 / 2343 ms` (0 late) |
+| `UCI_Elo 1600` | `952 / 2250 ms` (0 late) | `591 / 2255 ms` (0 late) | `372 / 2213 ms` (0 late) |
+| `UCI_Elo 2000` | `786 / 2344 ms` (0 late) | `546 / 1918 ms` (0 late) | `515 / 2341 ms` (0 late) |
+| `UCI_Elo 2400` | `735 / 2355 ms` (0 late) | `480 / 1815 ms` (0 late) | `424 / 2343 ms` (0 late) |
+| `UCI_Elo 2800` | `799 / 2345 ms` (0 late) | `514 / 1708 ms` (0 late) | `478 / 2362 ms` (0 late) |
+| `UCI_Elo 3000` | `754 / 2259 ms` (0 late) | `571 / 2350 ms` (0 late) | `357 / 2179 ms` (0 late) |
+| `engine mode` *(no Maia)* | `2573 / 2627 ms` (`2 late`) | `2573 / 2641 ms` (`2 late`) | `2573 / 2617 ms` (`2 late`) |
+
+All 8 human levels (`400..3000`) passed **`0 late`** on all 3 backends; GPU and HTP roughly halved per-move median latency vs 1t CPU (`357–662 ms` vs `735–990 ms`). `engine mode` hit the identical `2573 ms` median (`2 late`, `+7..41 ms` over `2600 ms`) across all 3 runs — matching Job 4 `levels_gpu.json` (`2573 ms`, vs Xiaomi USB `2556 ms`), indicating wireless-adb RTT jitter.
+
+### Unplugged Charge-Counter Energy (`bench_energy_cc.py`, OnePlus 13) [`MEAS` — **INVALID per-cell**]
+- `/sys/class/power_supply/battery/*` is `Permission denied` on non-root OxygenOS; `dumpsys battery` `Charge counter` updates in coarse delayed bursts (~30–60 s).
+- Across the 2-round alternating `35 s`-per-cell run (`618 s` total, `30% → 25%`, `1,448,000 → 1,224,000 uAh`), **total session draw was `224 mAh` (~`3.06 kJ`, `~4.95 W` avg)**, **but individual `35 s` cells aliased badly** (`r1_idle_control = 6.25 W` while `r2_idle_control = 0.00 W` and `r2_79m_gpu = 0.00 W`). **Do not use those aliased per-cell numbers.** Fix for next run (Job 6): read `BatteryManager.BATTERY_PROPERTY_CURRENT_NOW` / `CHARGE_COUNTER` in-app or run `>= 3–5 min` per cell on a charged battery.
+
+### APK Size Cost (Keeping Both 23M Fallback & 79M) [`MEAS` / `CALC`]
+- Current `v1.0.0` APK (`23M` + `qnn-gpu`): **`227.71 MiB`** (`238,775,027 B`; `libmaia3_23m.so` = `87.55 MiB` raw / `81.38 MiB` zip).
+- Adding `maia3-79m` (`301.03 MiB` raw / `279.37 MiB` deflate-6 zip):
+  - **Keep both `23M` + `79M` (GPU only):** **`~507 MiB` APK** (`+301.0 MiB` extracted on disk).
+  - **Drop `23M` later (79M only, GPU only):** **`~426 MiB` APK** (saves `81.38 MiB` APK / `87.55 MiB` extracted).
+- Adding Hexagon HTP (`libQnnHtp.so`, `libQnnHtpPrepare.so`, `V79` + `V81` stubs/skels; note ARM64 libs are `0x4000`, DSP `Skel` blobs are `0x1000` FastRPC): **`+45.03 MiB` zip entries (`+115.36 MiB` raw)** → **`~552 MiB` zip entries** with both models, or **`~471 MiB`** with `79M` only. (Note: AGP incremental `app-debug.apk` on disk was `304.61 MiB` vs `272.62 MiB` actual zip entries due to incremental zip holes.)
+- Plus on-device QNN context cache in `filesDir`: `150.0 MiB` (79M HTP FP16) or `309.4 MiB` (79M GPU FP32).
+
+### Remaining for Job 5c
+- Test **Xiaomi 17 (`SM8850`, Hexagon V81)** on `23M` and `79M` (check whether V81 still forces FP16 and verify `split-nopow` accuracy & speed).
+- Re-check `A4b` and `A6b` in `run_check_suite.py` (OnePlus 13 hit **`15/17 PASS`**: `A4b` and `A6b` `0:01.5`/`0:02.8` returned empty log chunks after `3.2 s` `?mid=1`; `0:02.0` passed).
+- Re-run `engine mode` `levels_game.py` over USB (`0 late` confirmation).
+- Re-measure energy with non-aliased `BatteryManager` sampling or longer `>= 3 min` cells on a charged battery.
+- Bump app version to `1.1.0` and drop `23M` fallback **only after** both phones pass.

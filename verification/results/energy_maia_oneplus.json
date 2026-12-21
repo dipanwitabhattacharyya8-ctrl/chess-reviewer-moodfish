@@ -1,0 +1,518 @@
+{
+  "serial": "192.168.0.70:45559",
+  "idle_power_w": 3.127,
+  "summary": {
+    "idle_control": {
+      "rounds": 2,
+      "tot_n": 0,
+      "tot_wall_s": 70.0,
+      "tot_d_uah": 16000,
+      "tot_energy_j": 218.88,
+      "avg_power_w": 3.127,
+      "net_power_w_vs_idle": 0.0,
+      "mj_per_inf_total": null,
+      "mj_per_inf_net": null,
+      "inf_per_s": null
+    },
+    "23m_cpu_1t": {
+      "rounds": 2,
+      "tot_n": 1760,
+      "tot_wall_s": 104.57,
+      "tot_d_uah": 26000,
+      "tot_energy_j": 355.68,
+      "avg_power_w": 3.401,
+      "net_power_w_vs_idle": 0.275,
+      "mj_per_inf_total": 202.091,
+      "mj_per_inf_net": 16.309,
+      "inf_per_s": 16.83
+    },
+    "23m_gpu": {
+      "rounds": 2,
+      "tot_n": 7200,
+      "tot_wall_s": 73.55,
+      "tot_d_uah": 34000,
+      "tot_energy_j": 465.12,
+      "avg_power_w": 6.324,
+      "net_power_w_vs_idle": 3.197,
+      "mj_per_inf_total": 64.6,
+      "mj_per_inf_net": 32.658,
+      "inf_per_s": 97.89
+    },
+    "23m_htp_nopow": {
+      "rounds": 2,
+      "tot_n": 12200,
+      "tot_wall_s": 69.78,
+      "tot_d_uah": 36000,
+      "tot_energy_j": 492.48,
+      "avg_power_w": 7.058,
+      "net_power_w_vs_idle": 3.931,
+      "mj_per_inf_total": 40.367,
+      "mj_per_inf_net": 22.483,
+      "inf_per_s": 174.84
+    },
+    "79m_cpu_1t": {
+      "rounds": 2,
+      "tot_n": 500,
+      "tot_wall_s": 90.31,
+      "tot_d_uah": 56000,
+      "tot_energy_j": 766.08,
+      "avg_power_w": 8.483,
+      "net_power_w_vs_idle": 5.356,
+      "mj_per_inf_total": 1532.16,
+      "mj_per_inf_net": 967.387,
+      "inf_per_s": 5.54
+    },
+    "79m_gpu": {
+      "rounds": 2,
+      "tot_n": 3700,
+      "tot_wall_s": 74.54,
+      "tot_d_uah": 4000,
+      "tot_energy_j": 54.72,
+      "avg_power_w": 0.734,
+      "net_power_w_vs_idle": -2.393,
+      "mj_per_inf_total": 14.789,
+      "mj_per_inf_net": 0.0,
+      "inf_per_s": 49.64
+    },
+    "79m_htp_nopow": {
+      "rounds": 2,
+      "tot_n": 5900,
+      "tot_wall_s": 71.88,
+      "tot_d_uah": 52000,
+      "tot_energy_j": 711.36,
+      "avg_power_w": 9.896,
+      "net_power_w_vs_idle": 6.77,
+      "mj_per_inf_total": 120.569,
+      "mj_per_inf_net": 82.475,
+      "inf_per_s": 82.08
+    }
+  },
+  "runs": [
+    {
+      "round": 1,
+      "name": "idle_control",
+      "kind": "idle",
+      "n": 0,
+      "wall_s": 35.0,
+      "d_uah": 16000,
+      "avg_v": 3.8,
+      "energy_j": 218.88,
+      "power_w": 6.254,
+      "bat_start": {
+        "ts": 1797824374.6322238,
+        "charge_uah": 1448000,
+        "voltage_mv": 0,
+        "temp_c": 30.3,
+        "level": 30,
+        "unplugged": true
+      },
+      "bat_end": {
+        "ts": 1797824409.748058,
+        "charge_uah": 1432000,
+        "voltage_mv": 0,
+        "temp_c": 30.3,
+        "level": 30,
+        "unplugged": true
+      }
+    },
+    {
+      "round": 1,
+      "name": "23m_cpu_1t",
+      "kind": "infer",
+      "model": "maia3-23m",
+      "dev": "cpu",
+      "n": 880,
+      "wall_s": 39.42,
+      "d_uah": 10000,
+      "avg_v": 3.8,
+      "energy_j": 136.8,
+      "power_w": 3.47,
+      "mj_per_inf_total": 155.455,
+      "bat_start": {
+        "ts": 1797824414.2242064,
+        "charge_uah": 1432000,
+        "voltage_mv": 0,
+        "temp_c": 30.3,
+        "level": 30,
+        "unplugged": true
+      },
+      "bat_end": {
+        "ts": 1797824453.6723785,
+        "charge_uah": 1422000,
+        "voltage_mv": 0,
+        "temp_c": 30.4,
+        "level": 30,
+        "unplugged": true
+      },
+      "result_line": "12-21 09:10:53.055  8513  8539 I NpuBench: RESULT dev=cpu OK model=maia3-23m load_ms=243 warm_ms=29 cache=none n=880 pss_kb=247137 priv_dirty_kb=214616 rss_kb=350852 hwm_kb=434780"
+    },
+    {
+      "round": 1,
+      "name": "23m_gpu",
+      "kind": "infer",
+      "model": "maia3-23m",
+      "dev": "qnn-gpu",
+      "n": 3600,
+      "wall_s": 37.25,
+      "d_uah": 6000,
+      "avg_v": 3.8,
+      "energy_j": 82.08,
+      "power_w": 2.203,
+      "mj_per_inf_total": 22.8,
+      "bat_start": {
+        "ts": 1797824458.1988125,
+        "charge_uah": 1422000,
+        "voltage_mv": 0,
+        "temp_c": 30.4,
+        "level": 30,
+        "unplugged": true
+      },
+      "bat_end": {
+        "ts": 1797824495.4851382,
+        "charge_uah": 1416000,
+        "voltage_mv": 0,
+        "temp_c": 30.4,
+        "level": 29,
+        "unplugged": true
+      },
+      "result_line": "12-21 09:11:33.963  8863  8893 I NpuBench: RESULT dev=qnn-gpu OK model=maia3-23m load_ms=371 warm_ms=14 cache=loaded_cache n=3600 pss_kb=217795 priv_dirty_kb=166784 rss_kb=319188 hwm_kb=783768"
+    },
+    {
+      "round": 1,
+      "name": "23m_htp_nopow",
+      "kind": "infer",
+      "model": "maia3-23m",
+      "dev": "qnn-htp-fp16",
+      "n": 6100,
+      "wall_s": 34.96,
+      "d_uah": 20000,
+      "avg_v": 3.8,
+      "energy_j": 273.6,
+      "power_w": 7.827,
+      "mj_per_inf_total": 44.852,
+      "bat_start": {
+        "ts": 1797824500.0124123,
+        "charge_uah": 1416000,
+        "voltage_mv": 0,
+        "temp_c": 30.4,
+        "level": 29,
+        "unplugged": true
+      },
+      "bat_end": {
+        "ts": 1797824534.996886,
+        "charge_uah": 1396000,
+        "voltage_mv": 0,
+        "temp_c": 30.5,
+        "level": 29,
+        "unplugged": true
+      },
+      "result_line": "12-21 09:12:14.101  9213  9241 I NpuBench: RESULT dev=qnn-htp-fp16 OK model=maia3-23m load_ms=196 warm_ms=6 cache=loaded_cache n=6100 pss_kb=128552 priv_dirty_kb=94496 rss_kb=230064 hwm_kb=329996"
+    },
+    {
+      "round": 1,
+      "name": "79m_cpu_1t",
+      "kind": "infer",
+      "model": "maia3-79m",
+      "dev": "cpu",
+      "n": 250,
+      "wall_s": 42.91,
+      "d_uah": 22000,
+      "avg_v": 3.8,
+      "energy_j": 300.96,
+      "power_w": 7.013,
+      "mj_per_inf_total": 1203.84,
+      "bat_start": {
+        "ts": 1797824539.484535,
+        "charge_uah": 1396000,
+        "voltage_mv": 0,
+        "temp_c": 30.5,
+        "level": 29,
+        "unplugged": true
+      },
+      "bat_end": {
+        "ts": 1797824582.4210737,
+        "charge_uah": 1374000,
+        "voltage_mv": 0,
+        "temp_c": 30.8,
+        "level": 29,
+        "unplugged": true
+      },
+      "result_line": "12-21 09:13:01.948  9541  9568 I NpuBench: RESULT dev=cpu OK model=maia3-79m load_ms=593 warm_ms=86 cache=none n=250 pss_kb=431282 priv_dirty_kb=397816 rss_kb=535080 hwm_kb=1113052"
+    },
+    {
+      "round": 1,
+      "name": "79m_gpu",
+      "kind": "infer",
+      "model": "maia3-79m",
+      "dev": "qnn-gpu",
+      "n": 1850,
+      "wall_s": 37.12,
+      "d_uah": 4000,
+      "avg_v": 3.8,
+      "energy_j": 54.72,
+      "power_w": 1.474,
+      "mj_per_inf_total": 29.578,
+      "bat_start": {
+        "ts": 1797824586.8594544,
+        "charge_uah": 1374000,
+        "voltage_mv": 0,
+        "temp_c": 30.8,
+        "level": 29,
+        "unplugged": true
+      },
+      "bat_end": {
+        "ts": 1797824624.0188549,
+        "charge_uah": 1370000,
+        "voltage_mv": 0,
+        "temp_c": 31.0,
+        "level": 28,
+        "unplugged": true
+      },
+      "result_line": "12-21 09:13:42.812  9893  9938 I NpuBench: RESULT dev=qnn-gpu OK model=maia3-79m load_ms=761 warm_ms=25 cache=loaded_cache n=1850 pss_kb=429522 priv_dirty_kb=379780 rss_kb=530788 hwm_kb=1781008"
+    },
+    {
+      "round": 1,
+      "name": "79m_htp_nopow",
+      "kind": "infer",
+      "model": "maia3-79m",
+      "dev": "qnn-htp-fp16",
+      "n": 2950,
+      "wall_s": 36.02,
+      "d_uah": 24000,
+      "avg_v": 3.8,
+      "energy_j": 328.32,
+      "power_w": 9.115,
+      "mj_per_inf_total": 111.295,
+      "bat_start": {
+        "ts": 1797824628.479076,
+        "charge_uah": 1370000,
+        "voltage_mv": 0,
+        "temp_c": 31.0,
+        "level": 28,
+        "unplugged": true
+      },
+      "bat_end": {
+        "ts": 1797824664.5212624,
+        "charge_uah": 1346000,
+        "voltage_mv": 0,
+        "temp_c": 31.2,
+        "level": 28,
+        "unplugged": true
+      },
+      "result_line": "12-21 09:14:23.759 10387 10414 I NpuBench: RESULT dev=qnn-htp-fp16 OK model=maia3-79m load_ms=391 warm_ms=13 cache=loaded_cache n=2950 pss_kb=239054 priv_dirty_kb=204412 rss_kb=340584 hwm_kb=796172"
+    },
+    {
+      "round": 2,
+      "name": "79m_htp_nopow",
+      "kind": "infer",
+      "model": "maia3-79m",
+      "dev": "qnn-htp-fp16",
+      "n": 2950,
+      "wall_s": 35.86,
+      "d_uah": 28000,
+      "avg_v": 3.8,
+      "energy_j": 383.04,
+      "power_w": 10.68,
+      "mj_per_inf_total": 129.844,
+      "bat_start": {
+        "ts": 1797824669.0585418,
+        "charge_uah": 1346000,
+        "voltage_mv": 0,
+        "temp_c": 31.2,
+        "level": 28,
+        "unplugged": true
+      },
+      "bat_end": {
+        "ts": 1797824704.9423087,
+        "charge_uah": 1318000,
+        "voltage_mv": 0,
+        "temp_c": 31.7,
+        "level": 27,
+        "unplugged": true
+      },
+      "result_line": "12-21 09:15:04.468 10682 10723 I NpuBench: RESULT dev=qnn-htp-fp16 OK model=maia3-79m load_ms=372 warm_ms=13 cache=loaded_cache n=2950 pss_kb=236990 priv_dirty_kb=202212 rss_kb=338580 hwm_kb=796124"
+    },
+    {
+      "round": 2,
+      "name": "79m_gpu",
+      "kind": "infer",
+      "model": "maia3-79m",
+      "dev": "qnn-gpu",
+      "n": 1850,
+      "wall_s": 37.42,
+      "d_uah": 0,
+      "avg_v": 3.8,
+      "energy_j": 0.0,
+      "power_w": 0.0,
+      "mj_per_inf_total": 0.0,
+      "bat_start": {
+        "ts": 1797824709.3197668,
+        "charge_uah": 1318000,
+        "voltage_mv": 0,
+        "temp_c": 31.7,
+        "level": 27,
+        "unplugged": true
+      },
+      "bat_end": {
+        "ts": 1797824746.7931912,
+        "charge_uah": 1318000,
+        "voltage_mv": 0,
+        "temp_c": 31.7,
+        "level": 27,
+        "unplugged": true
+      },
+      "result_line": "12-21 09:15:45.301 11072 11157 I NpuBench: RESULT dev=qnn-gpu OK model=maia3-79m load_ms=801 warm_ms=24 cache=loaded_cache n=1850 pss_kb=429313 priv_dirty_kb=379932 rss_kb=531684 hwm_kb=1732404"
+    },
+    {
+      "round": 2,
+      "name": "79m_cpu_1t",
+      "kind": "infer",
+      "model": "maia3-79m",
+      "dev": "cpu",
+      "n": 250,
+      "wall_s": 47.4,
+      "d_uah": 34000,
+      "avg_v": 3.8,
+      "energy_j": 465.12,
+      "power_w": 9.812,
+      "mj_per_inf_total": 1860.48,
+      "bat_start": {
+        "ts": 1797824751.2273576,
+        "charge_uah": 1318000,
+        "voltage_mv": 0,
+        "temp_c": 31.7,
+        "level": 27,
+        "unplugged": true
+      },
+      "bat_end": {
+        "ts": 1797824798.656643,
+        "charge_uah": 1284000,
+        "voltage_mv": 0,
+        "temp_c": 32.3,
+        "level": 27,
+        "unplugged": true
+      },
+      "result_line": "12-21 09:16:37.727 11598 11628 I NpuBench: RESULT dev=cpu OK model=maia3-79m load_ms=660 warm_ms=88 cache=none n=250 pss_kb=431878 priv_dirty_kb=399128 rss_kb=537068 hwm_kb=1115612"
+    },
+    {
+      "round": 2,
+      "name": "23m_htp_nopow",
+      "kind": "infer",
+      "model": "maia3-23m",
+      "dev": "qnn-htp-fp16",
+      "n": 6100,
+      "wall_s": 34.82,
+      "d_uah": 16000,
+      "avg_v": 3.8,
+      "energy_j": 218.88,
+      "power_w": 6.286,
+      "mj_per_inf_total": 35.882,
+      "bat_start": {
+        "ts": 1797824803.2339973,
+        "charge_uah": 1284000,
+        "voltage_mv": 0,
+        "temp_c": 32.3,
+        "level": 27,
+        "unplugged": true
+      },
+      "bat_end": {
+        "ts": 1797824838.0804672,
+        "charge_uah": 1268000,
+        "voltage_mv": 0,
+        "temp_c": 32.7,
+        "level": 26,
+        "unplugged": true
+      },
+      "result_line": "12-21 09:17:17.496 11959 12058 I NpuBench: RESULT dev=qnn-htp-fp16 OK model=maia3-23m load_ms=192 warm_ms=6 cache=loaded_cache n=6100 pss_kb=130757 priv_dirty_kb=96188 rss_kb=233928 hwm_kb=333288"
+    },
+    {
+      "round": 2,
+      "name": "23m_gpu",
+      "kind": "infer",
+      "model": "maia3-23m",
+      "dev": "qnn-gpu",
+      "n": 3600,
+      "wall_s": 36.3,
+      "d_uah": 28000,
+      "avg_v": 3.8,
+      "energy_j": 383.04,
+      "power_w": 10.552,
+      "mj_per_inf_total": 106.4,
+      "bat_start": {
+        "ts": 1797824842.6179235,
+        "charge_uah": 1268000,
+        "voltage_mv": 0,
+        "temp_c": 32.7,
+        "level": 26,
+        "unplugged": true
+      },
+      "bat_end": {
+        "ts": 1797824878.9405148,
+        "charge_uah": 1240000,
+        "voltage_mv": 0,
+        "temp_c": 33.0,
+        "level": 26,
+        "unplugged": true
+      },
+      "result_line": "12-21 09:17:58.475 12640 12668 I NpuBench: RESULT dev=qnn-gpu OK model=maia3-23m load_ms=338 warm_ms=14 cache=loaded_cache n=3600 pss_kb=218616 priv_dirty_kb=166376 rss_kb=321620 hwm_kb=785916"
+    },
+    {
+      "round": 2,
+      "name": "23m_cpu_1t",
+      "kind": "infer",
+      "model": "maia3-23m",
+      "dev": "cpu",
+      "n": 880,
+      "wall_s": 65.15,
+      "d_uah": 16000,
+      "avg_v": 3.8,
+      "energy_j": 218.88,
+      "power_w": 3.36,
+      "mj_per_inf_total": 248.727,
+      "bat_start": {
+        "ts": 1797824883.3925457,
+        "charge_uah": 1240000,
+        "voltage_mv": 0,
+        "temp_c": 33.0,
+        "level": 26,
+        "unplugged": true
+      },
+      "bat_end": {
+        "ts": 1797824948.5718093,
+        "charge_uah": 1224000,
+        "voltage_mv": 0,
+        "temp_c": 33.3,
+        "level": 25,
+        "unplugged": true
+      },
+      "result_line": "12-21 09:19:07.844 13108 13147 I NpuBench: RESULT dev=cpu OK model=maia3-23m load_ms=246 warm_ms=30 cache=none n=880 pss_kb=229244 priv_dirty_kb=195728 rss_kb=334380 hwm_kb=432300"
+    },
+    {
+      "round": 2,
+      "name": "idle_control",
+      "kind": "idle",
+      "n": 0,
+      "wall_s": 35.0,
+      "d_uah": 0,
+      "avg_v": 3.8,
+      "energy_j": 0.0,
+      "power_w": 0.0,
+      "bat_start": {
+        "ts": 1797824952.8959293,
+        "charge_uah": 1224000,
+        "voltage_mv": 0,
+        "temp_c": 33.3,
+        "level": 25,
+        "unplugged": true
+      },
+      "bat_end": {
+        "ts": 1797824987.9861338,
+        "charge_uah": 1224000,
+        "voltage_mv": 0,
+        "temp_c": 33.3,
+        "level": 25,
+        "unplugged": true
+      }
+    }
+  ]
+}

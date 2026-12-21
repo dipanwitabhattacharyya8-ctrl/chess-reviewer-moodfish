@@ -1,0 +1,281 @@
+{
+  "limit": 500,
+  "baseline_jni_cpu": {
+    "ok": true,
+    "ready": {
+      "event": "ready",
+      "device": "cpu",
+      "cache": "none",
+      "ort": "1.29.0",
+      "load_ms": 249
+    },
+    "result_line": "12-20 19:12:55.360 19933 20005 I NpuBench: RESULT dev=cpu OK load_ms=249 cache=none n=500",
+    "n": 500,
+    "ms_median": 39.5,
+    "ms_mean": 37.81,
+    "ms_p95": 39.64,
+    "ms_max": 41.26,
+    "ms_min": 25.71,
+    "logcat_tail": [
+      "--------- beginning of main",
+      "12-20 19:12:36.192 19933 20005 I NpuBench: START dev=cpu strict=false cache=",
+      "12-20 19:12:55.360 19933 20005 I NpuBench: RESULT dev=cpu OK load_ms=249 cache=none n=500"
+    ]
+  },
+  "backends": {
+    "qnn-htp-fp32": {
+      "ok": true,
+      "ready": {
+        "event": "ready",
+        "device": "qnn-htp-fp32",
+        "cache": "loaded_cache",
+        "ort": "1.29.0",
+        "load_ms": 312
+      },
+      "result_line": "12-20 19:13:48.027 20129 20157 I NpuBench: RESULT dev=qnn-htp-fp32 OK load_ms=312 cache=loaded_cache n=500",
+      "n": 500,
+      "ms_median": 102.96,
+      "ms_mean": 101.87,
+      "ms_p95": 104.16,
+      "ms_max": 106.36,
+      "ms_min": 96.12,
+      "logcat_tail": [
+        "--------- beginning of main",
+        "12-20 19:12:56.692 20129 20157 I NpuBench: START dev=qnn-htp-fp32 strict=false cache=/data/user/0/com.moodfish.npubench/files/maia_ctx_qnn-htp-fp32.onnx",
+        "12-20 19:13:48.027 20129 20157 I NpuBench: RESULT dev=qnn-htp-fp32 OK load_ms=312 cache=loaded_cache n=500"
+      ],
+      "comparison": {
+        "gate_pass": false,
+        "top_match_count": 498,
+        "total": 500,
+        "max_prob_diff": 0.008257,
+        "max_prob_diff_info": {
+          "id": 69,
+          "elo": 3000,
+          "move": "d4e6",
+          "cpu": 0.31920677423477173,
+          "cand": 0.31094983220100403
+        },
+        "positions_over_001": 0,
+        "top_mismatches_sample": [
+          {
+            "id": 69,
+            "elo": 3000,
+            "cpu_top": "d4e6",
+            "cpu_p": 0.31920677423477173,
+            "cpu_c_p": 0.3145955801010132,
+            "cand_top": "e1g1",
+            "cand_p": 0.3208204507827759,
+            "cand_b_p": 0.31094983220100403,
+            "pos_max_diff": 0.008257
+          },
+          {
+            "id": 343,
+            "elo": 2200,
+            "cpu_top": "b7b6",
+            "cpu_p": 0.3197907507419586,
+            "cpu_c_p": 0.31777694821357727,
+            "cand_top": "d8c7",
+            "cand_p": 0.3219880759716034,
+            "cand_b_p": 0.31699609756469727,
+            "pos_max_diff": 0.004211
+          }
+        ],
+        "by_elo": {
+          "400": {
+            "n": 100,
+            "top_match": 100,
+            "max_diff": 0.004481,
+            "over_001": 0
+          },
+          "1200": {
+            "n": 100,
+            "top_match": 100,
+            "max_diff": 0.003697,
+            "over_001": 0
+          },
+          "1700": {
+            "n": 100,
+            "top_match": 100,
+            "max_diff": 0.005162,
+            "over_001": 0
+          },
+          "2200": {
+            "n": 100,
+            "top_match": 99,
+            "max_diff": 0.005912,
+            "over_001": 0
+          },
+          "3000": {
+            "n": 100,
+            "top_match": 99,
+            "max_diff": 0.008257,
+            "over_001": 0
+          }
+        }
+      }
+    },
+    "qnn-htp-fp16": {
+      "ok": true,
+      "ready": {
+        "event": "ready",
+        "device": "qnn-htp-fp16",
+        "cache": "loaded_cache",
+        "ort": "1.29.0",
+        "load_ms": 296
+      },
+      "result_line": "12-20 19:14:40.131 20400 20430 I NpuBench: RESULT dev=qnn-htp-fp16 OK load_ms=296 cache=loaded_cache n=500",
+      "n": 500,
+      "ms_median": 102.7,
+      "ms_mean": 101.25,
+      "ms_p95": 103.82,
+      "ms_max": 106.61,
+      "ms_min": 95.57,
+      "logcat_tail": [
+        "--------- beginning of main",
+        "12-20 19:13:48.027 20129 20157 I NpuBench: RESULT dev=qnn-htp-fp32 OK load_ms=312 cache=loaded_cache n=500",
+        "12-20 19:13:49.123 20400 20430 I NpuBench: START dev=qnn-htp-fp16 strict=false cache=/data/user/0/com.moodfish.npubench/files/maia_ctx_qnn-htp-fp16.onnx",
+        "12-20 19:14:40.131 20400 20430 I NpuBench: RESULT dev=qnn-htp-fp16 OK load_ms=296 cache=loaded_cache n=500"
+      ],
+      "comparison": {
+        "gate_pass": false,
+        "top_match_count": 498,
+        "total": 500,
+        "max_prob_diff": 0.008257,
+        "max_prob_diff_info": {
+          "id": 69,
+          "elo": 3000,
+          "move": "d4e6",
+          "cpu": 0.31920677423477173,
+          "cand": 0.31094983220100403
+        },
+        "positions_over_001": 0,
+        "top_mismatches_sample": [
+          {
+            "id": 69,
+            "elo": 3000,
+            "cpu_top": "d4e6",
+            "cpu_p": 0.31920677423477173,
+            "cpu_c_p": 0.3145955801010132,
+            "cand_top": "e1g1",
+            "cand_p": 0.3208204507827759,
+            "cand_b_p": 0.31094983220100403,
+            "pos_max_diff": 0.008257
+          },
+          {
+            "id": 343,
+            "elo": 2200,
+            "cpu_top": "b7b6",
+            "cpu_p": 0.3197907507419586,
+            "cpu_c_p": 0.31777694821357727,
+            "cand_top": "d8c7",
+            "cand_p": 0.3219880759716034,
+            "cand_b_p": 0.31699609756469727,
+            "pos_max_diff": 0.004211
+          }
+        ],
+        "by_elo": {
+          "400": {
+            "n": 100,
+            "top_match": 100,
+            "max_diff": 0.004481,
+            "over_001": 0
+          },
+          "1200": {
+            "n": 100,
+            "top_match": 100,
+            "max_diff": 0.003697,
+            "over_001": 0
+          },
+          "1700": {
+            "n": 100,
+            "top_match": 100,
+            "max_diff": 0.005162,
+            "over_001": 0
+          },
+          "2200": {
+            "n": 100,
+            "top_match": 99,
+            "max_diff": 0.005912,
+            "over_001": 0
+          },
+          "3000": {
+            "n": 100,
+            "top_match": 99,
+            "max_diff": 0.008257,
+            "over_001": 0
+          }
+        }
+      }
+    },
+    "qnn-gpu": {
+      "ok": true,
+      "ready": {
+        "event": "ready",
+        "device": "qnn-gpu",
+        "cache": "loaded_cache",
+        "ort": "1.29.0",
+        "load_ms": 292
+      },
+      "result_line": "12-20 19:15:02.267 20692 20717 I NpuBench: RESULT dev=qnn-gpu OK load_ms=292 cache=loaded_cache n=500",
+      "n": 500,
+      "ms_median": 44.8,
+      "ms_mean": 39.99,
+      "ms_p95": 46.08,
+      "ms_max": 49.89,
+      "ms_min": 22.74,
+      "logcat_tail": [
+        "--------- beginning of main",
+        "12-20 19:14:41.867 20692 20717 I NpuBench: START dev=qnn-gpu strict=false cache=/data/user/0/com.moodfish.npubench/files/maia_ctx_qnn-gpu.onnx",
+        "12-20 19:15:02.267 20692 20717 I NpuBench: RESULT dev=qnn-gpu OK load_ms=292 cache=loaded_cache n=500"
+      ],
+      "comparison": {
+        "gate_pass": true,
+        "top_match_count": 500,
+        "total": 500,
+        "max_prob_diff": 8e-06,
+        "max_prob_diff_info": {
+          "id": 33,
+          "elo": 2200,
+          "move": "d5e4",
+          "cpu": 0.6121016144752502,
+          "cand": 0.6121096014976501
+        },
+        "positions_over_001": 0,
+        "top_mismatches_sample": [],
+        "by_elo": {
+          "400": {
+            "n": 100,
+            "top_match": 100,
+            "max_diff": 6e-06,
+            "over_001": 0
+          },
+          "1200": {
+            "n": 100,
+            "top_match": 100,
+            "max_diff": 6e-06,
+            "over_001": 0
+          },
+          "1700": {
+            "n": 100,
+            "top_match": 100,
+            "max_diff": 7e-06,
+            "over_001": 0
+          },
+          "2200": {
+            "n": 100,
+            "top_match": 100,
+            "max_diff": 8e-06,
+            "over_001": 0
+          },
+          "3000": {
+            "n": 100,
+            "top_match": 100,
+            "max_diff": 6e-06,
+            "over_001": 0
+          }
+        }
+      }
+    }
+  }
+}

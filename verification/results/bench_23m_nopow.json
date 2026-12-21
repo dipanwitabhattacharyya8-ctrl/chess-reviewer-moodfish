@@ -1,0 +1,304 @@
+{
+  "serial": "192.168.0.70:45559",
+  "model": "maia3-23m",
+  "limit": 500,
+  "graph": "builtin",
+  "runs": [
+    {
+      "label": "cpu_1t_orig",
+      "ok": true,
+      "model": "maia3-23m",
+      "dev": "cpu",
+      "threads": 1,
+      "opt_level": -1,
+      "qnn_opts": "",
+      "strict": false,
+      "cache_name": "",
+      "cache_bytes": null,
+      "ready": {
+        "event": "ready",
+        "model": "maia3-23m",
+        "device": "cpu",
+        "threads": 1,
+        "cache": "none",
+        "ort": "1.29.0",
+        "load_ms": 271,
+        "warm_ms": 29.54
+      },
+      "wall_s": 24.41,
+      "n": 500,
+      "ms_min": 25.54,
+      "ms_median": 49.31,
+      "ms_mean": 46.37,
+      "ms_p95": 49.57,
+      "ms_max": 51.76,
+      "pss_kb": 230665,
+      "priv_dirty_kb": 203100,
+      "rss_kb": 331716,
+      "hwm_kb": 435160,
+      "bat_start": {
+        "charge_uah": 1480000,
+        "level": 31,
+        "voltage_mv": 0,
+        "temp_c": 30.1,
+        "unplugged": true
+      },
+      "bat_end": {
+        "charge_uah": 1480000,
+        "level": 31,
+        "voltage_mv": 0,
+        "temp_c": 30.1,
+        "unplugged": true
+      },
+      "charge_delta_uah": 0,
+      "result_line": "12-21 09:07:16.566  6659  6701 I NpuBench: RESULT dev=cpu OK model=maia3-23m load_ms=271 warm_ms=30 cache=none n=500 pss_kb=230665 priv_dirty_kb=203100 rss_kb=331716 hwm_kb=435160",
+      "is_baseline": true
+    },
+    {
+      "label": "htp_fp16_split_nopow",
+      "ok": true,
+      "model": "maia3-23m",
+      "dev": "qnn-htp-fp16",
+      "threads": 1,
+      "opt_level": -1,
+      "qnn_opts": "",
+      "strict": true,
+      "cache_name": "maia23_snp_htp_fp16.onnx",
+      "cache_bytes": 46687012,
+      "ready": {
+        "event": "ready",
+        "model": "maia3-23m",
+        "device": "qnn-htp-fp16",
+        "threads": 1,
+        "cache": "compiled_cache",
+        "ort": "1.29.0",
+        "load_ms": 1859,
+        "warm_ms": 6.46
+      },
+      "wall_s": 5.36,
+      "n": 500,
+      "ms_min": 5.51,
+      "ms_median": 5.56,
+      "ms_mean": 5.59,
+      "ms_p95": 5.61,
+      "ms_max": 15.89,
+      "pss_kb": 384958,
+      "priv_dirty_kb": 354296,
+      "rss_kb": 485064,
+      "hwm_kb": 822096,
+      "bat_start": {
+        "charge_uah": 1480000,
+        "level": 31,
+        "voltage_mv": 0,
+        "temp_c": 30.1,
+        "unplugged": true
+      },
+      "bat_end": {
+        "charge_uah": 1480000,
+        "level": 31,
+        "voltage_mv": 0,
+        "temp_c": 30.1,
+        "unplugged": true
+      },
+      "charge_delta_uah": 0,
+      "result_line": "12-21 09:07:23.565  7039  7065 I NpuBench: RESULT dev=qnn-htp-fp16 OK model=maia3-23m load_ms=1859 warm_ms=6 cache=compiled_cache n=500 pss_kb=384958 priv_dirty_kb=354296 rss_kb=485064 hwm_kb=822096",
+      "comparison": {
+        "strict_pass": false,
+        "tie_rule_pass": true,
+        "exact_top_match": 499,
+        "tie_flips_count": 1,
+        "non_tie_mismatches_count": 0,
+        "total": 500,
+        "max_prob_diff": 0.005349,
+        "max_prob_diff_info": {
+          "id": 394,
+          "elo": 3000,
+          "move": "f1h3",
+          "cpu": 0.33655455708503723,
+          "cand": 0.3419034481048584
+        },
+        "positions_over_001": 0,
+        "tie_flips": [
+          {
+            "id": 343,
+            "elo": 2200,
+            "cpu_top": "b7b6",
+            "cpu_p1": 0.319791,
+            "cpu_p2": 0.317777,
+            "cpu_top2_gap": 0.002014,
+            "cand_top": "d8c7",
+            "cand_top_p": 0.320372,
+            "cpu_cand_p": 0.317777,
+            "pos_max_diff": 0.002595
+          }
+        ],
+        "non_tie_mismatches": [],
+        "by_elo": {
+          "400": {
+            "n": 100,
+            "exact": 100,
+            "tie_flips": 0,
+            "non_tie_fail": 0,
+            "max_diff": 0.004828,
+            "over_001": 0
+          },
+          "1200": {
+            "n": 100,
+            "exact": 100,
+            "tie_flips": 0,
+            "non_tie_fail": 0,
+            "max_diff": 0.005173,
+            "over_001": 0
+          },
+          "1700": {
+            "n": 100,
+            "exact": 100,
+            "tie_flips": 0,
+            "non_tie_fail": 0,
+            "max_diff": 0.00438,
+            "over_001": 0
+          },
+          "2200": {
+            "n": 100,
+            "exact": 99,
+            "tie_flips": 1,
+            "non_tie_fail": 0,
+            "max_diff": 0.004425,
+            "over_001": 0
+          },
+          "3000": {
+            "n": 100,
+            "exact": 100,
+            "tie_flips": 0,
+            "non_tie_fail": 0,
+            "max_diff": 0.005349,
+            "over_001": 0
+          }
+        }
+      }
+    },
+    {
+      "label": "htp_fp16_split_nopow_cached",
+      "ok": true,
+      "model": "maia3-23m",
+      "dev": "qnn-htp-fp16",
+      "threads": 1,
+      "opt_level": -1,
+      "qnn_opts": "",
+      "strict": true,
+      "cache_name": "maia23_snp_htp_fp16.onnx",
+      "cache_bytes": 46687012,
+      "ready": {
+        "event": "ready",
+        "model": "maia3-23m",
+        "device": "qnn-htp-fp16",
+        "threads": 1,
+        "cache": "loaded_cache",
+        "ort": "1.29.0",
+        "load_ms": 202,
+        "warm_ms": 6.29
+      },
+      "wall_s": 4.08,
+      "n": 500,
+      "ms_min": 5.49,
+      "ms_median": 5.52,
+      "ms_mean": 5.53,
+      "ms_p95": 5.55,
+      "ms_max": 8.64,
+      "pss_kb": 128029,
+      "priv_dirty_kb": 96540,
+      "rss_kb": 228792,
+      "hwm_kb": 329040,
+      "bat_start": {
+        "charge_uah": 1480000,
+        "level": 31,
+        "voltage_mv": 0,
+        "temp_c": 30.1,
+        "unplugged": true
+      },
+      "bat_end": {
+        "charge_uah": 1480000,
+        "level": 31,
+        "voltage_mv": 0,
+        "temp_c": 30.1,
+        "unplugged": true
+      },
+      "charge_delta_uah": 0,
+      "result_line": "12-21 09:07:28.241  7212  7247 I NpuBench: RESULT dev=qnn-htp-fp16 OK model=maia3-23m load_ms=202 warm_ms=6 cache=loaded_cache n=500 pss_kb=128029 priv_dirty_kb=96540 rss_kb=228792 hwm_kb=329040",
+      "comparison": {
+        "strict_pass": false,
+        "tie_rule_pass": true,
+        "exact_top_match": 499,
+        "tie_flips_count": 1,
+        "non_tie_mismatches_count": 0,
+        "total": 500,
+        "max_prob_diff": 0.005349,
+        "max_prob_diff_info": {
+          "id": 394,
+          "elo": 3000,
+          "move": "f1h3",
+          "cpu": 0.33655455708503723,
+          "cand": 0.3419034481048584
+        },
+        "positions_over_001": 0,
+        "tie_flips": [
+          {
+            "id": 343,
+            "elo": 2200,
+            "cpu_top": "b7b6",
+            "cpu_p1": 0.319791,
+            "cpu_p2": 0.317777,
+            "cpu_top2_gap": 0.002014,
+            "cand_top": "d8c7",
+            "cand_top_p": 0.320372,
+            "cpu_cand_p": 0.317777,
+            "pos_max_diff": 0.002595
+          }
+        ],
+        "non_tie_mismatches": [],
+        "by_elo": {
+          "400": {
+            "n": 100,
+            "exact": 100,
+            "tie_flips": 0,
+            "non_tie_fail": 0,
+            "max_diff": 0.004828,
+            "over_001": 0
+          },
+          "1200": {
+            "n": 100,
+            "exact": 100,
+            "tie_flips": 0,
+            "non_tie_fail": 0,
+            "max_diff": 0.005173,
+            "over_001": 0
+          },
+          "1700": {
+            "n": 100,
+            "exact": 100,
+            "tie_flips": 0,
+            "non_tie_fail": 0,
+            "max_diff": 0.00438,
+            "over_001": 0
+          },
+          "2200": {
+            "n": 100,
+            "exact": 99,
+            "tie_flips": 1,
+            "non_tie_fail": 0,
+            "max_diff": 0.004425,
+            "over_001": 0
+          },
+          "3000": {
+            "n": 100,
+            "exact": 100,
+            "tie_flips": 0,
+            "non_tie_fail": 0,
+            "max_diff": 0.005349,
+            "over_001": 0
+          }
+        }
+      }
+    }
+  ]
+}

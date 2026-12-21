@@ -1,0 +1,362 @@
+{
+  "serial": "192.168.0.70:45559",
+  "model": "maia3-23m",
+  "limit": 20,
+  "graph": "builtin",
+  "runs": [
+    {
+      "label": "cpu_1t_ne",
+      "ok": true,
+      "model": "maia3-23m",
+      "dev": "cpu",
+      "threads": 1,
+      "opt_level": -1,
+      "qnn_opts": "",
+      "strict": false,
+      "cache_name": "",
+      "cache_bytes": null,
+      "ready": {
+        "event": "ready",
+        "model": "maia3-23m",
+        "device": "cpu",
+        "threads": 1,
+        "cache": "none",
+        "ort": "1.29.0",
+        "load_ms": 248,
+        "warm_ms": 26.02
+      },
+      "wall_s": 1.33,
+      "n": 20,
+      "ms_min": 23.71,
+      "ms_median": 24.03,
+      "ms_mean": 24.13,
+      "ms_p95": 24.57,
+      "ms_max": 25.13,
+      "pss_kb": 235584,
+      "priv_dirty_kb": 207260,
+      "rss_kb": 339728,
+      "hwm_kb": 443256,
+      "bat_start": {
+        "charge_uah": 1680000,
+        "level": 35,
+        "voltage_mv": 0,
+        "temp_c": 25.3,
+        "unplugged": true
+      },
+      "bat_end": {
+        "charge_uah": 1680000,
+        "level": 35,
+        "voltage_mv": 0,
+        "temp_c": 25.3,
+        "unplugged": true
+      },
+      "charge_delta_uah": 0,
+      "result_line": "12-21 08:54:35.361 28670 28710 I NpuBench: RESULT dev=cpu OK model=maia3-23m load_ms=248 warm_ms=26 cache=none n=20 pss_kb=235584 priv_dirty_kb=207260 rss_kb=339728 hwm_kb=443256",
+      "is_baseline": true
+    },
+    {
+      "label": "gpu_fast",
+      "ok": true,
+      "model": "maia3-23m",
+      "dev": "qnn-gpu",
+      "threads": 1,
+      "opt_level": -1,
+      "qnn_opts": "",
+      "strict": false,
+      "cache_name": "maia23_fast_gpu.onnx",
+      "cache_bytes": 106546922,
+      "ready": {
+        "event": "ready",
+        "model": "maia3-23m",
+        "device": "qnn-gpu",
+        "threads": 1,
+        "cache": "compiled_cache",
+        "ort": "1.29.0",
+        "load_ms": 1591,
+        "warm_ms": 30.5
+      },
+      "wall_s": 2.68,
+      "n": 20,
+      "ms_min": 24.99,
+      "ms_median": 28.73,
+      "ms_mean": 35.01,
+      "ms_p95": 48.08,
+      "ms_max": 49.15,
+      "pss_kb": 366841,
+      "priv_dirty_kb": 309672,
+      "rss_kb": 473528,
+      "hwm_kb": 1105216,
+      "bat_start": {
+        "charge_uah": 1680000,
+        "level": 35,
+        "voltage_mv": 0,
+        "temp_c": 25.3,
+        "unplugged": true
+      },
+      "bat_end": {
+        "charge_uah": 1680000,
+        "level": 35,
+        "voltage_mv": 0,
+        "temp_c": 25.3,
+        "unplugged": true
+      },
+      "charge_delta_uah": 0,
+      "result_line": "12-21 08:54:39.419 28861 28912 I NpuBench: RESULT dev=qnn-gpu OK model=maia3-23m load_ms=1591 warm_ms=31 cache=compiled_cache n=20 pss_kb=366841 priv_dirty_kb=309672 rss_kb=473528 hwm_kb=1105216",
+      "comparison": {
+        "strict_pass": true,
+        "tie_rule_pass": true,
+        "exact_top_match": 20,
+        "tie_flips_count": 0,
+        "non_tie_mismatches_count": 0,
+        "total": 20,
+        "max_prob_diff": 9e-06,
+        "max_prob_diff_info": {
+          "id": 12,
+          "elo": 1700,
+          "move": "c8d7",
+          "cpu": 0.4828471541404724,
+          "cand": 0.48283830285072327
+        },
+        "positions_over_001": 0,
+        "tie_flips": [],
+        "non_tie_mismatches": [],
+        "by_elo": {
+          "400": {
+            "n": 4,
+            "exact": 4,
+            "tie_flips": 0,
+            "non_tie_fail": 0,
+            "max_diff": 2e-06,
+            "over_001": 0
+          },
+          "1200": {
+            "n": 4,
+            "exact": 4,
+            "tie_flips": 0,
+            "non_tie_fail": 0,
+            "max_diff": 3e-06,
+            "over_001": 0
+          },
+          "1700": {
+            "n": 4,
+            "exact": 4,
+            "tie_flips": 0,
+            "non_tie_fail": 0,
+            "max_diff": 9e-06,
+            "over_001": 0
+          },
+          "2200": {
+            "n": 4,
+            "exact": 4,
+            "tie_flips": 0,
+            "non_tie_fail": 0,
+            "max_diff": 5e-06,
+            "over_001": 0
+          },
+          "3000": {
+            "n": 4,
+            "exact": 4,
+            "tie_flips": 0,
+            "non_tie_fail": 0,
+            "max_diff": 2e-06,
+            "over_001": 0
+          }
+        }
+      }
+    },
+    {
+      "label": "htp_fp16_split",
+      "ok": true,
+      "model": "maia3-23m",
+      "dev": "qnn-htp-fp16",
+      "threads": 1,
+      "opt_level": -1,
+      "qnn_opts": "",
+      "strict": true,
+      "cache_name": "maia23_split_htp_fp16.onnx",
+      "cache_bytes": 46682916,
+      "ready": {
+        "event": "ready",
+        "model": "maia3-23m",
+        "device": "qnn-htp-fp16",
+        "threads": 1,
+        "cache": "compiled_cache",
+        "ort": "1.29.0",
+        "load_ms": 1838,
+        "warm_ms": 6.75
+      },
+      "wall_s": 2.79,
+      "n": 20,
+      "ms_min": 5.83,
+      "ms_median": 5.85,
+      "ms_mean": 5.86,
+      "ms_p95": 5.9,
+      "ms_max": 5.91,
+      "pss_kb": 517620,
+      "priv_dirty_kb": 486592,
+      "rss_kb": 609980,
+      "hwm_kb": 797932,
+      "bat_start": {
+        "charge_uah": 1680000,
+        "level": 35,
+        "voltage_mv": 0,
+        "temp_c": 25.3,
+        "unplugged": true
+      },
+      "bat_end": {
+        "charge_uah": 1680000,
+        "level": 35,
+        "voltage_mv": 0,
+        "temp_c": 25.3,
+        "unplugged": true
+      },
+      "charge_delta_uah": 0,
+      "result_line": "12-21 08:54:42.865 29015 29042 I NpuBench: RESULT dev=qnn-htp-fp16 OK model=maia3-23m load_ms=1838 warm_ms=7 cache=compiled_cache n=20 pss_kb=517620 priv_dirty_kb=486592 rss_kb=609980 hwm_kb=797932",
+      "comparison": {
+        "strict_pass": true,
+        "tie_rule_pass": true,
+        "exact_top_match": 20,
+        "tie_flips_count": 0,
+        "non_tie_mismatches_count": 0,
+        "total": 20,
+        "max_prob_diff": 0.003072,
+        "max_prob_diff_info": {
+          "id": 16,
+          "elo": 1200,
+          "move": "b2b4",
+          "cpu": 0.5103376507759094,
+          "cand": 0.5072660446166992
+        },
+        "positions_over_001": 0,
+        "tie_flips": [],
+        "non_tie_mismatches": [],
+        "by_elo": {
+          "400": {
+            "n": 4,
+            "exact": 4,
+            "tie_flips": 0,
+            "non_tie_fail": 0,
+            "max_diff": 0.001698,
+            "over_001": 0
+          },
+          "1200": {
+            "n": 4,
+            "exact": 4,
+            "tie_flips": 0,
+            "non_tie_fail": 0,
+            "max_diff": 0.003072,
+            "over_001": 0
+          },
+          "1700": {
+            "n": 4,
+            "exact": 4,
+            "tie_flips": 0,
+            "non_tie_fail": 0,
+            "max_diff": 0.002081,
+            "over_001": 0
+          },
+          "2200": {
+            "n": 4,
+            "exact": 4,
+            "tie_flips": 0,
+            "non_tie_fail": 0,
+            "max_diff": 0.001347,
+            "over_001": 0
+          },
+          "3000": {
+            "n": 4,
+            "exact": 4,
+            "tie_flips": 0,
+            "non_tie_fail": 0,
+            "max_diff": 0.002683,
+            "over_001": 0
+          }
+        }
+      }
+    },
+    {
+      "label": "htp_fp16_fast",
+      "ok": false,
+      "ready": {
+        "event": "error",
+        "error": "This session contains graph nodes that are assigned to the default CPU EP, but fallback to CPU EP has been explicitly disabled by the user."
+      },
+      "result_line": "12-21 08:54:46.817 29137 29163 I NpuBench: RESULT dev=qnn-htp-fp16 ERR This session contains graph nodes that are assigned to the default CPU EP, but fallback to CPU EP has been explicitly disabled by the user. pss_kb=669454 priv_dirty_kb=640392 rss_kb=775920 hwm_kb=902688",
+      "wall_s": 2.56,
+      "logcat_tail": [
+        "--------- beginning of main",
+        "12-21 08:54:44.549 29137 29163 I NpuBench: START model=maia3-23m dev=qnn-htp-fp16 threads=1 opt=-1 opts= strict=true ckpt=/data/app/~~lp_Fuqp9wuMiLpvFg5u-7A==/com.moodfish.npubench-UrQpVaildHsxhLyex9U9nA==/lib/arm64/libmaia3_23m.so cache=/data/user/0/com.moodfish.npubench/files/maia23_fast_htp_fp16.onnx graph=/data/user/0/com.moodfish.npubench/files/maia3-23m-fast.graph",
+        "12-21 08:54:44.874 29137 29163 E onnxruntime:  [E:onnxruntime:, qnn_execution_provider.cc:1157 GetCapability] Unsupported nodes in QNN EP: { name: /transformer/layers.0/self_attn/sm_act/Erf, type: Erf }{ name: /transformer/layers.0/self_attn/sm_act_1/Erf, type: Erf }{ name: /transformer/layers.0/Erf, type: Erf }{ name: /transformer/layers.1/self_attn/sm_act/Erf, type: Erf }{ name: /transformer/layers.1/self_attn/sm_act_1/Erf, type: Erf }{ name: /transformer/layers.1/Erf, type: Erf }{ name: /transformer/layers.2/self_attn/sm_act/Erf, type: Erf }{ name: /transformer/layers.2/self_attn/sm_act_1/Erf, type: Erf }{ name: /transformer/layers.2/Erf, type: Erf }{ name: /transformer/layers.3/self_attn/sm_act/Erf, type: Erf }{ name: /transformer/layers.3/self_attn/sm_act_1/Erf, type: Erf }{ name: /transformer/layers.3/Erf, type: Erf }{ name: /transformer/layers.4/self_attn/sm_act/Erf, type: Erf }{ name: /transformer/layers.4/self_attn/sm_act_1/Erf, type: Erf }{ name: /transformer/layers.4/Erf, type: Erf }{ name: /transformer/layers.5/self_attn/sm_act/Erf, type: Er",
+        "12-21 08:54:44.920 29137 29163 E onnxruntime:  [E:onnxruntime:, qnn_execution_provider.cc:1157 GetCapability] Unsupported nodes in QNN EP: { name: /transformer/layers.0/self_attn/sm_act/Erf, type: Erf }{ name: /transformer/layers.0/self_attn/sm_act_1/Erf, type: Erf }{ name: /transformer/layers.0/Erf, type: Erf }{ name: /transformer/layers.1/self_attn/sm_act/Erf, type: Erf }{ name: /transformer/layers.1/self_attn/sm_act_1/Erf, type: Erf }{ name: /transformer/layers.1/Erf, type: Erf }{ name: /transformer/layers.2/self_attn/sm_act/Erf, type: Erf }{ name: /transformer/layers.2/self_attn/sm_act_1/Erf, type: Erf }{ name: /transformer/layers.2/Erf, type: Erf }{ name: /transformer/layers.3/self_attn/sm_act/Erf, type: Erf }{ name: /transformer/layers.3/self_attn/sm_act_1/Erf, type: Erf }{ name: /transformer/layers.3/Erf, type: Erf }{ name: /transformer/layers.4/self_attn/sm_act/Erf, type: Erf }{ name: /transformer/layers.4/self_attn/sm_act_1/Erf, type: Erf }{ name: /transformer/layers.4/Erf, type: Erf }{ name: /transformer/layers.5/self_attn/sm_act/Erf, type: Er",
+        "12-21 08:54:46.594 29137 29163 E onnxruntime:  [E:onnxruntime:, inference_session.cc:2758 Initialize] This session contains graph nodes that are assigned to the default CPU EP, but fallback to CPU EP has been explicitly disabled by the user.",
+        "12-21 08:54:46.817 29137 29163 I NpuBench: RESULT dev=qnn-htp-fp16 ERR This session contains graph nodes that are assigned to the default CPU EP, but fallback to CPU EP has been explicitly disabled by the user. pss_kb=669454 priv_dirty_kb=640392 rss_kb=775920 hwm_kb=902688"
+      ]
+    },
+    {
+      "label": "htp_fp16_fast_tuned",
+      "ok": false,
+      "ready": {
+        "event": "error",
+        "error": "This session contains graph nodes that are assigned to the default CPU EP, but fallback to CPU EP has been explicitly disabled by the user."
+      },
+      "result_line": "12-21 08:54:50.349 29251 29278 I NpuBench: RESULT dev=qnn-htp-fp16 ERR This session contains graph nodes that are assigned to the default CPU EP, but fallback to CPU EP has been explicitly disabled by the user. pss_kb=691230 priv_dirty_kb=660112 rss_kb=797628 hwm_kb=922716",
+      "wall_s": 2.71,
+      "logcat_tail": [
+        "--------- beginning of main",
+        "12-21 08:54:48.035 29251 29278 I NpuBench: START model=maia3-23m dev=qnn-htp-fp16 threads=1 opt=-1 opts=enable_htp_shared_memory_allocator=1;rpc_control_latency=100;vtcm_mb=8;extended_udma=1;qnn_context_priority=high;htp_arch=79;htp_performance_mode=burst strict=true ckpt=/data/app/~~lp_Fuqp9wuMiLpvFg5u-7A==/com.moodfish.npubench-UrQpVaildHsxhLyex9U9nA==/lib/arm64/libmaia3_23m.so cache=/data/user/0/com.moodfish.npubench/files/maia23_fast_htp_tuned.onnx graph=/data/user/0/com.moodfish.npubench/files/maia3-23m-fast.graph",
+        "12-21 08:54:48.356 29251 29278 E onnxruntime:  [E:onnxruntime:, qnn_execution_provider.cc:1157 GetCapability] Unsupported nodes in QNN EP: { name: /transformer/layers.0/self_attn/sm_act/Erf, type: Erf }{ name: /transformer/layers.0/self_attn/sm_act_1/Erf, type: Erf }{ name: /transformer/layers.0/Erf, type: Erf }{ name: /transformer/layers.1/self_attn/sm_act/Erf, type: Erf }{ name: /transformer/layers.1/self_attn/sm_act_1/Erf, type: Erf }{ name: /transformer/layers.1/Erf, type: Erf }{ name: /transformer/layers.2/self_attn/sm_act/Erf, type: Erf }{ name: /transformer/layers.2/self_attn/sm_act_1/Erf, type: Erf }{ name: /transformer/layers.2/Erf, type: Erf }{ name: /transformer/layers.3/self_attn/sm_act/Erf, type: Erf }{ name: /transformer/layers.3/self_attn/sm_act_1/Erf, type: Erf }{ name: /transformer/layers.3/Erf, type: Erf }{ name: /transformer/layers.4/self_attn/sm_act/Erf, type: Erf }{ name: /transformer/layers.4/self_attn/sm_act_1/Erf, type: Erf }{ name: /transformer/layers.4/Erf, type: Erf }{ name: /transformer/layers.5/self_attn/sm_act/Erf, type: Er",
+        "12-21 08:54:48.404 29251 29278 E onnxruntime:  [E:onnxruntime:, qnn_execution_provider.cc:1157 GetCapability] Unsupported nodes in QNN EP: { name: /transformer/layers.0/self_attn/sm_act/Erf, type: Erf }{ name: /transformer/layers.0/self_attn/sm_act_1/Erf, type: Erf }{ name: /transformer/layers.0/Erf, type: Erf }{ name: /transformer/layers.1/self_attn/sm_act/Erf, type: Erf }{ name: /transformer/layers.1/self_attn/sm_act_1/Erf, type: Erf }{ name: /transformer/layers.1/Erf, type: Erf }{ name: /transformer/layers.2/self_attn/sm_act/Erf, type: Erf }{ name: /transformer/layers.2/self_attn/sm_act_1/Erf, type: Erf }{ name: /transformer/layers.2/Erf, type: Erf }{ name: /transformer/layers.3/self_attn/sm_act/Erf, type: Erf }{ name: /transformer/layers.3/self_attn/sm_act_1/Erf, type: Erf }{ name: /transformer/layers.3/Erf, type: Erf }{ name: /transformer/layers.4/self_attn/sm_act/Erf, type: Erf }{ name: /transformer/layers.4/self_attn/sm_act_1/Erf, type: Erf }{ name: /transformer/layers.4/Erf, type: Erf }{ name: /transformer/layers.5/self_attn/sm_act/Erf, type: Er",
+        "12-21 08:54:50.098 29251 29278 E onnxruntime:  [E:onnxruntime:, inference_session.cc:2758 Initialize] This session contains graph nodes that are assigned to the default CPU EP, but fallback to CPU EP has been explicitly disabled by the user.",
+        "12-21 08:54:50.349 29251 29278 I NpuBench: RESULT dev=qnn-htp-fp16 ERR This session contains graph nodes that are assigned to the default CPU EP, but fallback to CPU EP has been explicitly disabled by the user. pss_kb=691230 priv_dirty_kb=660112 rss_kb=797628 hwm_kb=922716"
+      ]
+    },
+    {
+      "label": "htp_fp16_fast_cached",
+      "ok": false,
+      "ready": {
+        "event": "error",
+        "error": "This session contains graph nodes that are assigned to the default CPU EP, but fallback to CPU EP has been explicitly disabled by the user."
+      },
+      "result_line": "12-21 08:54:52.185 29379 29405 I NpuBench: RESULT dev=qnn-htp-fp16 ERR This session contains graph nodes that are assigned to the default CPU EP, but fallback to CPU EP has been explicitly disabled by the user. pss_kb=301232 priv_dirty_kb=269492 rss_kb=406872 hwm_kb=409172",
+      "wall_s": 1.36,
+      "logcat_tail": [
+        "--------- beginning of main",
+        "12-21 08:54:51.736 29379 29405 I NpuBench: START model=maia3-23m dev=qnn-htp-fp16 threads=1 opt=-1 opts=rpc_control_latency=100;qnn_context_priority=high;htp_performance_mode=burst strict=true ckpt=/data/app/~~lp_Fuqp9wuMiLpvFg5u-7A==/com.moodfish.npubench-UrQpVaildHsxhLyex9U9nA==/lib/arm64/libmaia3_23m.so cache=/data/user/0/com.moodfish.npubench/files/maia23_fast_htp_tuned.onnx graph=/data/user/0/com.moodfish.npubench/files/maia3-23m-fast.graph",
+        "12-21 08:54:52.022 29379 29405 E onnxruntime:  [E:onnxruntime:, inference_session.cc:2758 Initialize] This session contains graph nodes that are assigned to the default CPU EP, but fallback to CPU EP has been explicitly disabled by the user.",
+        "12-21 08:54:52.185 29379 29405 I NpuBench: RESULT dev=qnn-htp-fp16 ERR This session contains graph nodes that are assigned to the default CPU EP, but fallback to CPU EP has been explicitly disabled by the user. pss_kb=301232 priv_dirty_kb=269492 rss_kb=406872 hwm_kb=409172"
+      ]
+    },
+    {
+      "label": "htp_fp16_fast_prof",
+      "ok": false,
+      "ready": {
+        "event": "error",
+        "error": "This session contains graph nodes that are assigned to the default CPU EP, but fallback to CPU EP has been explicitly disabled by the user."
+      },
+      "result_line": "12-21 08:54:54.538 29476 29501 I NpuBench: RESULT dev=qnn-htp-fp16 ERR This session contains graph nodes that are assigned to the default CPU EP, but fallback to CPU EP has been explicitly disabled by the user. pss_kb=300983 priv_dirty_kb=269352 rss_kb=406596 hwm_kb=408724",
+      "wall_s": 1.35,
+      "logcat_tail": [
+        "--------- beginning of main",
+        "12-21 08:54:54.091 29476 29501 I NpuBench: START model=maia3-23m dev=qnn-htp-fp16 threads=1 opt=-1 opts=profiling_level=basic;profiling_file_path=/data/user/0/com.moodfish.npubench/files/qnn_prof_23m_fast.csv strict=true ckpt=/data/app/~~lp_Fuqp9wuMiLpvFg5u-7A==/com.moodfish.npubench-UrQpVaildHsxhLyex9U9nA==/lib/arm64/libmaia3_23m.so cache=/data/user/0/com.moodfish.npubench/files/maia23_fast_htp_fp16.onnx graph=/data/user/0/com.moodfish.npubench/files/maia3-23m-fast.graph",
+        "12-21 08:54:54.377 29476 29501 E onnxruntime:  [E:onnxruntime:, inference_session.cc:2758 Initialize] This session contains graph nodes that are assigned to the default CPU EP, but fallback to CPU EP has been explicitly disabled by the user.",
+        "12-21 08:54:54.538 29476 29501 I NpuBench: RESULT dev=qnn-htp-fp16 ERR This session contains graph nodes that are assigned to the default CPU EP, but fallback to CPU EP has been explicitly disabled by the user. pss_kb=300983 priv_dirty_kb=269352 rss_kb=406596 hwm_kb=408724"
+      ]
+    },
+    {
+      "label": "htp_fp16_fast_det",
+      "ok": false,
+      "ready": {
+        "event": "error",
+        "error": "This session contains graph nodes that are assigned to the default CPU EP, but fallback to CPU EP has been explicitly disabled by the user."
+      },
+      "result_line": "12-21 08:54:56.900 29579 29644 I NpuBench: RESULT dev=qnn-htp-fp16 ERR This session contains graph nodes that are assigned to the default CPU EP, but fallback to CPU EP has been explicitly disabled by the user. pss_kb=301036 priv_dirty_kb=269568 rss_kb=406516 hwm_kb=408960",
+      "wall_s": 1.36,
+      "logcat_tail": [
+        "--------- beginning of main",
+        "12-21 08:54:56.448 29579 29644 I NpuBench: START model=maia3-23m dev=qnn-htp-fp16 threads=1 opt=-1 opts=profiling_level=detailed;profiling_file_path=/data/user/0/com.moodfish.npubench/files/qnn_det_23m_fast.csv strict=true ckpt=/data/app/~~lp_Fuqp9wuMiLpvFg5u-7A==/com.moodfish.npubench-UrQpVaildHsxhLyex9U9nA==/lib/arm64/libmaia3_23m.so cache=/data/user/0/com.moodfish.npubench/files/maia23_fast_htp_fp16.onnx graph=/data/user/0/com.moodfish.npubench/files/maia3-23m-fast.graph",
+        "12-21 08:54:56.737 29579 29644 E onnxruntime:  [E:onnxruntime:, inference_session.cc:2758 Initialize] This session contains graph nodes that are assigned to the default CPU EP, but fallback to CPU EP has been explicitly disabled by the user.",
+        "12-21 08:54:56.900 29579 29644 I NpuBench: RESULT dev=qnn-htp-fp16 ERR This session contains graph nodes that are assigned to the default CPU EP, but fallback to CPU EP has been explicitly disabled by the user. pss_kb=301036 priv_dirty_kb=269568 rss_kb=406516 hwm_kb=408960"
+      ]
+    }
+  ]
+}

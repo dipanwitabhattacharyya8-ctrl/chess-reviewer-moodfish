@@ -1,0 +1,328 @@
+{
+  "serial": "192.168.0.70:45559",
+  "model": "maia3-79m",
+  "limit": 500,
+  "graph": "builtin",
+  "runs": [
+    {
+      "label": "cpu_1t_orig",
+      "ok": true,
+      "model": "maia3-79m",
+      "dev": "cpu",
+      "threads": 1,
+      "opt_level": -1,
+      "qnn_opts": "",
+      "strict": false,
+      "cache_name": "",
+      "cache_bytes": null,
+      "ready": {
+        "event": "ready",
+        "model": "maia3-79m",
+        "device": "cpu",
+        "threads": 1,
+        "cache": "none",
+        "ort": "1.29.0",
+        "load_ms": 600,
+        "warm_ms": 92.18
+      },
+      "wall_s": 84.63,
+      "n": 500,
+      "ms_min": 88.25,
+      "ms_median": 169.88,
+      "ms_mean": 167.59,
+      "ms_p95": 170.82,
+      "ms_max": 174.92,
+      "pss_kb": 475459,
+      "priv_dirty_kb": 445288,
+      "rss_kb": 567116,
+      "hwm_kb": 1109636,
+      "bat_start": {
+        "charge_uah": 1466000,
+        "level": 30,
+        "voltage_mv": 0,
+        "temp_c": 30.1,
+        "unplugged": true
+      },
+      "bat_end": {
+        "charge_uah": 1448000,
+        "level": 30,
+        "voltage_mv": 0,
+        "temp_c": 30.3,
+        "unplugged": true
+      },
+      "charge_delta_uah": 18000,
+      "result_line": "12-21 09:08:55.195  7396  7424 I NpuBench: RESULT dev=cpu OK model=maia3-79m load_ms=600 warm_ms=92 cache=none n=500 pss_kb=475459 priv_dirty_kb=445288 rss_kb=567116 hwm_kb=1109636",
+      "is_baseline": true
+    },
+    {
+      "label": "htp_fp16_split_nopow",
+      "ok": true,
+      "model": "maia3-79m",
+      "dev": "qnn-htp-fp16",
+      "threads": 1,
+      "opt_level": -1,
+      "qnn_opts": "",
+      "strict": true,
+      "cache_name": "maia79_snp_htp_fp16.onnx",
+      "cache_bytes": 157225764,
+      "ready": {
+        "event": "ready",
+        "model": "maia3-79m",
+        "device": "qnn-htp-fp16",
+        "threads": 1,
+        "cache": "compiled_cache",
+        "ort": "1.29.0",
+        "load_ms": 8858,
+        "warm_ms": 12.62
+      },
+      "wall_s": 15.85,
+      "n": 500,
+      "ms_min": 11.53,
+      "ms_median": 11.67,
+      "ms_mean": 11.84,
+      "ms_p95": 11.91,
+      "ms_max": 33.53,
+      "pss_kb": 1046889,
+      "priv_dirty_kb": 1018492,
+      "rss_kb": 1147836,
+      "hwm_kb": 2080028,
+      "bat_start": {
+        "charge_uah": 1448000,
+        "level": 30,
+        "voltage_mv": 0,
+        "temp_c": 30.3,
+        "unplugged": true
+      },
+      "bat_end": {
+        "charge_uah": 1448000,
+        "level": 30,
+        "voltage_mv": 0,
+        "temp_c": 30.3,
+        "unplugged": true
+      },
+      "charge_delta_uah": 0,
+      "result_line": "12-21 09:09:11.382  7896  7922 I NpuBench: RESULT dev=qnn-htp-fp16 OK model=maia3-79m load_ms=8858 warm_ms=13 cache=compiled_cache n=500 pss_kb=1046889 priv_dirty_kb=1018492 rss_kb=1147836 hwm_kb=2080028",
+      "comparison": {
+        "strict_pass": false,
+        "tie_rule_pass": true,
+        "exact_top_match": 498,
+        "tie_flips_count": 2,
+        "non_tie_mismatches_count": 0,
+        "total": 500,
+        "max_prob_diff": 0.008189,
+        "max_prob_diff_info": {
+          "id": 209,
+          "elo": 3000,
+          "move": "d8c7",
+          "cpu": 0.6409207582473755,
+          "cand": 0.6491098403930664
+        },
+        "positions_over_001": 0,
+        "tie_flips": [
+          {
+            "id": 395,
+            "elo": 400,
+            "cpu_top": "b1c3",
+            "cpu_p1": 0.155424,
+            "cpu_p2": 0.155403,
+            "cpu_top2_gap": 2.1e-05,
+            "cand_top": "h4f5",
+            "cand_top_p": 0.155916,
+            "cpu_cand_p": 0.155403,
+            "pos_max_diff": 0.00066
+          },
+          {
+            "id": 476,
+            "elo": 1200,
+            "cpu_top": "g5h4",
+            "cpu_p1": 0.188411,
+            "cpu_p2": 0.188218,
+            "cpu_top2_gap": 0.000192,
+            "cand_top": "b6d4",
+            "cand_top_p": 0.187924,
+            "cpu_cand_p": 0.188218,
+            "pos_max_diff": 0.000897
+          }
+        ],
+        "non_tie_mismatches": [],
+        "by_elo": {
+          "400": {
+            "n": 100,
+            "exact": 99,
+            "tie_flips": 1,
+            "non_tie_fail": 0,
+            "max_diff": 0.006526,
+            "over_001": 0
+          },
+          "1200": {
+            "n": 100,
+            "exact": 99,
+            "tie_flips": 1,
+            "non_tie_fail": 0,
+            "max_diff": 0.00522,
+            "over_001": 0
+          },
+          "1700": {
+            "n": 100,
+            "exact": 100,
+            "tie_flips": 0,
+            "non_tie_fail": 0,
+            "max_diff": 0.007171,
+            "over_001": 0
+          },
+          "2200": {
+            "n": 100,
+            "exact": 100,
+            "tie_flips": 0,
+            "non_tie_fail": 0,
+            "max_diff": 0.005432,
+            "over_001": 0
+          },
+          "3000": {
+            "n": 100,
+            "exact": 100,
+            "tie_flips": 0,
+            "non_tie_fail": 0,
+            "max_diff": 0.008189,
+            "over_001": 0
+          }
+        }
+      }
+    },
+    {
+      "label": "htp_fp16_split_nopow_cached",
+      "ok": true,
+      "model": "maia3-79m",
+      "dev": "qnn-htp-fp16",
+      "threads": 1,
+      "opt_level": -1,
+      "qnn_opts": "",
+      "strict": true,
+      "cache_name": "maia79_snp_htp_fp16.onnx",
+      "cache_bytes": 157225764,
+      "ready": {
+        "event": "ready",
+        "model": "maia3-79m",
+        "device": "qnn-htp-fp16",
+        "threads": 1,
+        "cache": "loaded_cache",
+        "ort": "1.29.0",
+        "load_ms": 398,
+        "warm_ms": 12.46
+      },
+      "wall_s": 6.69,
+      "n": 500,
+      "ms_min": 11.62,
+      "ms_median": 11.86,
+      "ms_mean": 12.05,
+      "ms_p95": 12.04,
+      "ms_max": 32.67,
+      "pss_kb": 232916,
+      "priv_dirty_kb": 202168,
+      "rss_kb": 333988,
+      "hwm_kb": 795016,
+      "bat_start": {
+        "charge_uah": 1448000,
+        "level": 30,
+        "voltage_mv": 0,
+        "temp_c": 30.3,
+        "unplugged": true
+      },
+      "bat_end": {
+        "charge_uah": 1448000,
+        "level": 30,
+        "voltage_mv": 0,
+        "temp_c": 30.3,
+        "unplugged": true
+      },
+      "charge_delta_uah": 0,
+      "result_line": "12-21 09:09:19.948  8105  8166 I NpuBench: RESULT dev=qnn-htp-fp16 OK model=maia3-79m load_ms=398 warm_ms=12 cache=loaded_cache n=500 pss_kb=232916 priv_dirty_kb=202168 rss_kb=333988 hwm_kb=795016",
+      "comparison": {
+        "strict_pass": false,
+        "tie_rule_pass": true,
+        "exact_top_match": 498,
+        "tie_flips_count": 2,
+        "non_tie_mismatches_count": 0,
+        "total": 500,
+        "max_prob_diff": 0.008189,
+        "max_prob_diff_info": {
+          "id": 209,
+          "elo": 3000,
+          "move": "d8c7",
+          "cpu": 0.6409207582473755,
+          "cand": 0.6491098403930664
+        },
+        "positions_over_001": 0,
+        "tie_flips": [
+          {
+            "id": 395,
+            "elo": 400,
+            "cpu_top": "b1c3",
+            "cpu_p1": 0.155424,
+            "cpu_p2": 0.155403,
+            "cpu_top2_gap": 2.1e-05,
+            "cand_top": "h4f5",
+            "cand_top_p": 0.155916,
+            "cpu_cand_p": 0.155403,
+            "pos_max_diff": 0.00066
+          },
+          {
+            "id": 476,
+            "elo": 1200,
+            "cpu_top": "g5h4",
+            "cpu_p1": 0.188411,
+            "cpu_p2": 0.188218,
+            "cpu_top2_gap": 0.000192,
+            "cand_top": "b6d4",
+            "cand_top_p": 0.187924,
+            "cpu_cand_p": 0.188218,
+            "pos_max_diff": 0.000897
+          }
+        ],
+        "non_tie_mismatches": [],
+        "by_elo": {
+          "400": {
+            "n": 100,
+            "exact": 99,
+            "tie_flips": 1,
+            "non_tie_fail": 0,
+            "max_diff": 0.006526,
+            "over_001": 0
+          },
+          "1200": {
+            "n": 100,
+            "exact": 99,
+            "tie_flips": 1,
+            "non_tie_fail": 0,
+            "max_diff": 0.00522,
+            "over_001": 0
+          },
+          "1700": {
+            "n": 100,
+            "exact": 100,
+            "tie_flips": 0,
+            "non_tie_fail": 0,
+            "max_diff": 0.007171,
+            "over_001": 0
+          },
+          "2200": {
+            "n": 100,
+            "exact": 100,
+            "tie_flips": 0,
+            "non_tie_fail": 0,
+            "max_diff": 0.005432,
+            "over_001": 0
+          },
+          "3000": {
+            "n": 100,
+            "exact": 100,
+            "tie_flips": 0,
+            "non_tie_fail": 0,
+            "max_diff": 0.008189,
+            "over_001": 0
+          }
+        }
+      }
+    }
+  ]
+}
