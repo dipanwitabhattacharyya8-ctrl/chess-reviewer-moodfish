@@ -6,10 +6,50 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.util.Log
 import android.view.View
+import kotlin.math.hypot
+import kotlin.math.min
+
+/**
+ * Pure-float screen-space geometry for the active indication arrow so BoardVisionEngine
+ * can mask arrow pixels out of square sampling with zero per-pixel allocations (fixes S1).
+ */
+data class OverlayArrowMask(
+    val x0: Float,
+    val y0: Float,
+    val x1: Float,
+    val y1: Float,
+    val shaftHalfW: Float,
+    val headLength: Float,
+    val headHalfW: Float,
+    val pad: Float = 4f
+) {
+    private val dx = x1 - x0
+    private val dy = y1 - y0
+    private val len = hypot(dx, dy)
+    private val ux = if (len > 1f) dx / len else 0f
+    private val uy = if (len > 1f) dy / len else 0f
+
+    fun contains(px: Float, py: Float): Boolean {
+        if (len <= 1f) return false
+        val relX = px - x0
+        val relY = py - y0
+        val along = relX * ux + relY * uy
+        if (along < -pad || along > len + pad) return false
+        val perp = kotlin.math.abs(-relX * uy + relY * ux)
+        val headStart = (len - headLength).coerceAtLeast(0f)
+        return if (along >= headStart - pad) {
+            val t = ((len - along) / headLength.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            perp <= t * headHalfW + pad
+        } else {
+            perp <= shaftHalfW + pad
+        }
+    }
+}
 
 class BoardHighlightView(context: Context) : View(context) {
 
@@ -18,11 +58,24 @@ class BoardHighlightView(context: Context) : View(context) {
         style = Paint.Style.STROKE
         strokeWidth = 3f * density
     }
+    private val arrowFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val arrowBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.25f * density
+        strokeJoin = Paint.Join.ROUND
+        color = 0x88000000.toInt()
+    }
 
     private val fromRectF = RectF()
     private val toRectF = RectF()
+    private val arrowPath = Path()
     private var hasHighlight = false
     private var alphaRatio = 1f
+
+    @Volatile
+    private var screenArrowMask: OverlayArrowMask? = null
 
     val isShowing: Boolean
         get() = hasHighlight && visibility == VISIBLE
@@ -35,6 +88,68 @@ class BoardHighlightView(context: Context) : View(context) {
         setBackgroundColor(0) // Transparent
     }
 
+    fun getScreenArrowMask(): OverlayArrowMask? {
+        return if (hasHighlight || visibility == VISIBLE) screenArrowMask else null
+    }
+
+    private fun buildArrowGeometry(
+        xStartCenter: Float,
+        yStartCenter: Float,
+        xEndCenter: Float,
+        yEndCenter: Float,
+        sq: Float
+    ): OverlayArrowMask? {
+        val dx = xEndCenter - xStartCenter
+        val dy = yEndCenter - yStartCenter
+        val dist = hypot(dx, dy)
+        if (dist < sq * 0.35f) return null
+        val ux = dx / dist
+        val uy = dy / dist
+        val startInset = sq * 0.16f
+        val x0 = xStartCenter + ux * startInset
+        val y0 = yStartCenter + uy * startInset
+        val shaftHalfW = (sq * 0.055f).coerceAtLeast(4f * density)
+        val headLength = (sq * 0.24f).coerceAtMost((dist - startInset) * 0.65f)
+        val headHalfW = (sq * 0.145f).coerceAtLeast(10f * density)
+        return OverlayArrowMask(
+            x0 = x0,
+            y0 = y0,
+            x1 = xEndCenter,
+            y1 = yEndCenter,
+            shaftHalfW = shaftHalfW,
+            headLength = headLength,
+            headHalfW = headHalfW
+        )
+    }
+
+    private fun rebuildArrowPath(mask: OverlayArrowMask, vx: Int, vy: Int) {
+        arrowPath.reset()
+        val x0 = mask.x0 - vx
+        val y0 = mask.y0 - vy
+        val x1 = mask.x1 - vx
+        val y1 = mask.y1 - vy
+        val dx = x1 - x0
+        val dy = y1 - y0
+        val len = hypot(dx, dy)
+        if (len <= 1f) return
+        val ux = dx / len
+        val uy = dy / len
+        val px = -uy
+        val py = ux
+        val baseLen = (len - mask.headLength).coerceAtLeast(0f)
+        val bx = x0 + ux * baseLen
+        val by = y0 + uy * baseLen
+
+        arrowPath.moveTo(x0 + px * mask.shaftHalfW, y0 + py * mask.shaftHalfW)
+        arrowPath.lineTo(bx + px * mask.shaftHalfW, by + py * mask.shaftHalfW)
+        arrowPath.lineTo(bx + px * mask.headHalfW, by + py * mask.headHalfW)
+        arrowPath.lineTo(x1, y1)
+        arrowPath.lineTo(bx - px * mask.headHalfW, by - py * mask.headHalfW)
+        arrowPath.lineTo(bx - px * mask.shaftHalfW, by - py * mask.shaftHalfW)
+        arrowPath.lineTo(x0 - px * mask.shaftHalfW, y0 - py * mask.shaftHalfW)
+        arrowPath.close()
+    }
+
     fun showHighlight(
         fromBounds: Rect,
         toBounds: Rect,
@@ -44,18 +159,16 @@ class BoardHighlightView(context: Context) : View(context) {
         dismissAnimator = null
         alphaRatio = 1f
 
-        strokePaint.color = if (resigned) {
-            0xFFEF5350.toInt() // Red outline if resigning with a move
-        } else {
-            0xFF00E676.toInt() // Vibrant green outline for Moodfish's move
-        }
+        val baseRgb = if (resigned) 0xEF5350 else 0x00E676
+        strokePaint.color = (0xFF shl 24) or baseRgb
+        arrowFillPaint.color = (0xD9 shl 24) or baseRgb
 
         val loc = IntArray(2)
         getLocationOnScreen(loc)
         val vx = loc[0]
         val vy = loc[1]
 
-        Log.i("BoardHighlightView", "showOutline: viewLoc=($vx, $vy), from=$fromBounds, to=$toBounds, resigned=$resigned")
+        Log.i("BoardHighlightView", "showArrow: viewLoc=($vx, $vy), from=$fromBounds, to=$toBounds, resigned=$resigned")
 
         fromRectF.set(
             (fromBounds.left - vx).toFloat(),
@@ -70,6 +183,21 @@ class BoardHighlightView(context: Context) : View(context) {
             (toBounds.bottom - vy).toFloat()
         )
 
+        val sq = min(fromBounds.width(), fromBounds.height()).toFloat().coerceAtLeast(32f)
+        val mask = buildArrowGeometry(
+            fromBounds.exactCenterX(),
+            fromBounds.exactCenterY(),
+            toBounds.exactCenterX(),
+            toBounds.exactCenterY(),
+            sq
+        )
+        screenArrowMask = mask
+        if (mask != null) {
+            rebuildArrowPath(mask, vx, vy)
+        } else {
+            arrowPath.reset()
+        }
+
         hasHighlight = true
         visibility = VISIBLE
         invalidate()
@@ -77,12 +205,14 @@ class BoardHighlightView(context: Context) : View(context) {
 
     fun dismissImmediate() {
         hasHighlight = false
+        screenArrowMask = null
         dismissAnimator?.cancel()
         dismissAnimator = null
         visibility = GONE
         alphaRatio = 1f
         fromRectF.setEmpty()
         toRectF.setEmpty()
+        arrowPath.reset()
     }
 
     fun dismiss() {
@@ -106,9 +236,11 @@ class BoardHighlightView(context: Context) : View(context) {
                 override fun onAnimationEnd(animation: Animator) {
                     if (cancelled) return
                     visibility = GONE
+                    screenArrowMask = null
                     alphaRatio = 1f
                     fromRectF.setEmpty()
                     toRectF.setEmpty()
+                    arrowPath.reset()
                     onDismissListener?.invoke()
                 }
             })
@@ -118,10 +250,12 @@ class BoardHighlightView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (!hasHighlight || alphaRatio <= 0f) return
+        if (!hasHighlight && alphaRatio <= 0f) return
+        if (alphaRatio <= 0f) return
 
-        val originalStrokeAlpha = (strokePaint.color ushr 24)
-        strokePaint.alpha = (originalStrokeAlpha * alphaRatio).toInt()
+        strokePaint.alpha = (0xFF * alphaRatio).toInt()
+        arrowFillPaint.alpha = (0xD9 * alphaRatio).toInt()
+        arrowBorderPaint.alpha = (0x88 * alphaRatio).toInt()
 
         val cornerRadius = 4.5f * density
 
@@ -131,6 +265,11 @@ class BoardHighlightView(context: Context) : View(context) {
 
         if (!toRectF.isEmpty) {
             canvas.drawRoundRect(toRectF, cornerRadius, cornerRadius, strokePaint)
+        }
+
+        if (!arrowPath.isEmpty) {
+            canvas.drawPath(arrowPath, arrowFillPaint)
+            canvas.drawPath(arrowPath, arrowBorderPaint)
         }
     }
 }

@@ -544,6 +544,15 @@ class ChessEngine(
                 }
 
                 if (attempt == 1 && !isShuttingDown && !shouldAbort()) {
+                    // Check remaining clock BEFORE paying the 2.7–4.6 s engine restart cost (CHECK.md A5)
+                    if (activeClockArgs != null) {
+                        val elapsedBeforeRestart = (System.currentTimeMillis() - activeClockArgs.readAtMs).coerceAtLeast(0L)
+                        if (activeClockArgs.remainingAfterElapsed(elapsedBeforeRestart) == null) {
+                            UciLogger.log("RETRY_SKIPPED_LOW_CLOCK elapsed=${elapsedBeforeRestart}ms origActual=${activeClockArgs.myActualClockMs}ms stage=before_restart")
+                            setState(EngineState.NOT_RUNNING)
+                            return@withLock null
+                        }
+                    }
                     // Never send ucinewgame on restart/resume so Moodfish does not count an extra game
                     UciLogger.log("RESTART_RETRY resending config=${config.displayLabel()} mode=${config.mode.uciValue} + full moves (${movesUci.size} plies) [no ucinewgame]")
                     if (!startEngineLocked(config)) {

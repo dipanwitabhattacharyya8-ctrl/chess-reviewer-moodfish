@@ -174,7 +174,7 @@ class BoardVisionEngine {
      * Locates the 8x8 chessboard grid on screen and extracts occupancy, color, and normalized patches.
      * Returns null if no chessboard is currently visible.
      */
-    fun detectBoard(bitmap: Bitmap, bubbleRect: Rect?): DetectedBoard? {
+    fun detectBoard(bitmap: Bitmap, bubbleRect: Rect?, arrowMask: OverlayArrowMask? = null): DetectedBoard? {
         val w = bitmap.width
         val h = bitmap.height
         if (w < 240 || h < 240) return null
@@ -210,7 +210,7 @@ class BoardVisionEngine {
                 val x0 = left + c * sqSize
                 val y0 = top + r * sqSize
 
-                val bg = sampleSquareBackground(pixels, w, h, x0, y0, sqSize, bubbleRect)
+                val bg = sampleSquareBackground(pixels, w, h, x0, y0, sqSize, bubbleRect, arrowMask)
                 if (bg == null) {
                     occluded[r][c] = true
                     continue
@@ -218,7 +218,7 @@ class BoardVisionEngine {
                 squareBgs[r][c] = bg
                 if ((r + c) % 2 == 0) evenBgs.add(bg) else oddBgs.add(bg)
 
-                val extracted = extractSquarePatch(pixels, w, h, x0, y0, sqSize, bg, bubbleRect)
+                val extracted = extractSquarePatch(pixels, w, h, x0, y0, sqSize, bg, bubbleRect, arrowMask)
                 if (extracted == null) {
                     occluded[r][c] = true
                     continue
@@ -1051,7 +1051,8 @@ class BoardVisionEngine {
         x0: Float,
         y0: Float,
         s: Float,
-        bubbleRect: Rect?
+        bubbleRect: Rect?,
+        arrowMask: OverlayArrowMask? = null
     ): Int? {
         val samples = bgSamplesBuf
         var count = 0
@@ -1064,6 +1065,7 @@ class BoardVisionEngine {
                 val ox = if (oxIdx == 0) 0.08f else 0.92f
                 val px = (x0 + ox * s).toInt().coerceIn(0, w - 1)
                 if (bubbleRect != null && bubbleRect.contains(px, py)) continue
+                if (arrowMask != null && arrowMask.contains(px.toFloat(), py.toFloat())) continue
                 samples[count++] = pixels[rowOff + px]
             }
         }
@@ -1079,13 +1081,17 @@ class BoardVisionEngine {
         y0: Float,
         s: Float,
         bg: Int,
-        bubbleRect: Rect?
+        bubbleRect: Rect?,
+        arrowMask: OverlayArrowMask? = null
     ): SquarePatch? {
         val diffVec = FloatArray(PATCH_LEN)
         val lumaVec = FloatArray(PATCH_LEN)
         var validPixels = 0
         var fgCount = 0
         var fgLumaSum = 0f
+        var fgLumaMin = Float.POSITIVE_INFINITY
+        var fgLumaMax = Float.NEGATIVE_INFINITY
+        var maxFgDist = 0
 
         for (gy in 0 until PATCH_N) {
             val fy = (y0 + (0.20f + 0.60f * (gy + 0.5f) / PATCH_N) * s).toInt().coerceIn(0, h - 1)
@@ -1093,7 +1099,9 @@ class BoardVisionEngine {
             for (gx in 0 until PATCH_N) {
                 val fx = (x0 + (0.20f + 0.60f * (gx + 0.5f) / PATCH_N) * s).toInt().coerceIn(0, w - 1)
                 val idx = gy * PATCH_N + gx
-                if (bubbleRect != null && bubbleRect.contains(fx, fy)) {
+                if ((bubbleRect != null && bubbleRect.contains(fx, fy)) ||
+                    (arrowMask != null && arrowMask.contains(fx.toFloat(), fy.toFloat()))
+                ) {
                     lumaVec[idx] = -1f
                     continue
                 }
@@ -1106,6 +1114,9 @@ class BoardVisionEngine {
                 if (d > PIXEL_FG_DIFF_THRESHOLD) {
                     fgCount++
                     fgLumaSum += l
+                    if (l < fgLumaMin) fgLumaMin = l
+                    if (l > fgLumaMax) fgLumaMax = l
+                    if (d > maxFgDist) maxFgDist = d
                 }
             }
         }
@@ -1129,7 +1140,14 @@ class BoardVisionEngine {
             }
         }
 
-        val fgFrac = fgCount.toFloat() / validPixels.toFloat()
+        var fgFrac = fgCount.toFloat() / validPixels.toFloat()
+        // Reject Chess.com-style flat translucent legal-move dots on empty squares (CALC on Neo/Classic assets:
+        // real pieces have fgFrac >= 0.453 and lumaRange >= 78.9; 14-22% dots have fgFrac ~0.215, lumaRange ~0, maxDist <= 153).
+        if (fgCount > 0 && fgFrac >= OCC_FG_THRESHOLD && fgFrac < 0.32f &&
+            (fgLumaMax - fgLumaMin) < 30f && maxFgDist < 180
+        ) {
+            fgFrac = 0f
+        }
         val meanFgLuma = if (fgCount > 0) fgLumaSum / fgCount else luma(bg)
         return SquarePatch(diffVec, gradVec, fgFrac, meanFgLuma)
     }

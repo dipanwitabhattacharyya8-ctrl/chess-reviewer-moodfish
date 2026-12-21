@@ -436,6 +436,10 @@ class OverlayService : Service() {
         }
     }
 
+    fun getArrowMask(): OverlayArrowMask? {
+        return highlightView?.getScreenArrowMask()
+    }
+
     fun getBubbleScreenRect(): Rect? {
         val b = bubbleView ?: return null
         if (b.visibility != View.VISIBLE || b.width <= 0 || b.height <= 0) return null

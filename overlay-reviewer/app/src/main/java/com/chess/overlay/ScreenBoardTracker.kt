@@ -51,6 +51,7 @@ class ScreenBoardTracker(
         private const val POLL_INTERVAL_MS = 200L
         private const val CLOCK_TIMEOUT_GRACE_MS = 10_000L
         private const val RESULT_SCAN_INTERVAL_MS = 3_000L
+        private const val MAX_UNRECOGNIZED_SCANS = 8 // ~1.6 s extra grace after 2-frame debounce
     }
 
     private val trackerJob = SupervisorJob()
@@ -78,6 +79,10 @@ class ScreenBoardTracker(
 
     private var pendingSavedGame: SavedGameState? = null
     private var pendingSavedSnapshot: BoardSnapshot? = null
+    // In-memory verified snapshot stashed if a long popup/drag triggers Needs a new game mid-game
+    // (resumed ONLY on exact match or 1 legal move — never guesses history, no ucinewgame).
+    private var lastLostGame: SavedGameState? = null
+    private var lastLostSnapshot: BoardSnapshot? = null
 
     @Volatile
     private var userIsWhite = true
@@ -117,6 +122,7 @@ class ScreenBoardTracker(
 
     private var consecutiveNoBoardScans = 0
     private var savedResumeMismatchCount = 0
+    private var unrecognizedTransitionCount = 0
     private var pendingBoardSignature: String? = null
     private var pollJob: Job? = null
     private var lastResultScanAtMs = 0L
@@ -373,6 +379,8 @@ class ScreenBoardTracker(
 
         gameOver = true
         needsNewGame = false
+        lastLostGame = null
+        lastLostSnapshot = null
         evaluationGeneration.incrementAndGet()
         engine.requestStop()
 
@@ -409,7 +417,8 @@ class ScreenBoardTracker(
             } ?: return
 
             val bubbleRect = OverlayService.instance?.getBubbleScreenRect()
-            val detected = vision.detectBoard(bitmap, bubbleRect)
+            val arrowMask = OverlayService.instance?.getArrowMask()
+            val detected = vision.detectBoard(bitmap, bubbleRect, arrowMask)
             if (detected == null) {
                 onNoBoardDetected()
                 return
@@ -471,6 +480,7 @@ class ScreenBoardTracker(
                                 }
                                 evaluationGeneration.incrementAndGet()
                                 engine.requestStop()
+                                unrecognizedTransitionCount = 0
                                 val tag = if (moverIsWhite == userIsWhite) "MOVE_USER" else "MOVE_OPP"
                                 UciLogger.log("$tag ${repMove.uci} (ply=${moveList.size + 1}) [repetition to startpos, same game]")
                                 val nextSnap = advanceSnapshot(prev, repMove, nextSideIsWhite = !moverIsWhite, actualBoard = singleNext)
@@ -514,6 +524,8 @@ class ScreenBoardTracker(
                     vision.calibrateFromStartingPosition(detected, userIsWhite)
                     pendingSavedGame = null
                     pendingSavedSnapshot = null
+                    lastLostGame = null
+                    lastLostSnapshot = null
 
                     // Level and Mode apply only between games (locked for this game)
                     activeConfig = PreferencesManager.getPendingConfig(context)
@@ -525,6 +537,7 @@ class ScreenBoardTracker(
                     gameResigned = false
 
                     resetClockState()
+                    unrecognizedTransitionCount = 0
                     val newGameJob = resetGameState(startBoard, sideToMoveIsWhite = true, newEngineGame = true)
                     lastNewGameJob = newGameJob
                     sessionNewGameCount++
@@ -575,6 +588,22 @@ class ScreenBoardTracker(
                     PreferencesManager.clearActiveGame(context)
                 }
 
+                // If a long popup/drag temporarily showed Needs a new game, auto-resume ONLY on exact match or 1 legal move
+                val lost = lastLostGame
+                val lostSnap = lastLostSnapshot
+                if (lost != null && lostSnap != null && tryResumeSavedGame(lost, lostSnap, detected)) {
+                    UciLogger.log("RESUMED_FROM_STASH plies=${moveList.size} [no ucinewgame]")
+                    lastLostGame = null
+                    lastLostSnapshot = null
+                    OverlayService.instance?.clearReview()
+                    val snapNow = currentSnapshot
+                    if (snapNow != null && !checkAndHandleTerminal(snapNow) && snapNow.sideToMoveIsWhite == userIsWhite && !gameOver) {
+                        val strips = clockReader.captureStrips(bitmap, boardBounds, bubbleRect)
+                        evaluateCurrentTurnAsync(snapNow, moveList.toList(), activeConfig, strips)
+                    }
+                    return
+                }
+
                 if (!needsNewGame) {
                     markNeedsNewGame("Mid-game detected without saved move list")
                 }
@@ -584,6 +613,7 @@ class ScreenBoardTracker(
             // 2. If board matches current tracked snapshot, scan result text every 3 s
             if (vision.matchesObservedColors(prev.board, detected, userIsWhite)) {
                 pendingBoardSignature = null
+                unrecognizedTransitionCount = 0
                 if (!resultLoggedForCurrentGame && moveList.isNotEmpty() &&
                     System.currentTimeMillis() - lastResultScanAtMs >= RESULT_SCAN_INTERVAL_MS
                 ) {
@@ -612,6 +642,7 @@ class ScreenBoardTracker(
             if (singleNext != null) {
                 val move = ChessBoardState.detectMove(prev.board, singleNext, moverIsWhite = moverIsWhite)
                 if (move != null) {
+                    unrecognizedTransitionCount = 0
                     if (moverIsWhite == userIsWhite) {
                         if (myTurnStartedAtMs > 0L) {
                             lastMyClockElapsedMs = (System.currentTimeMillis() - myTurnStartedAtMs).coerceAtLeast(0L)
@@ -651,6 +682,7 @@ class ScreenBoardTracker(
             // 4. Undo / Back against history snapshots (checked only if not a legal single move for side to move; fixes M5)
             val undoIdx = findHistoryMatchIndex(detected)
             if (undoIdx != -1) {
+                unrecognizedTransitionCount = 0
                 val popped = history.size - 1 - undoIdx
                 UciLogger.log("UNDO detected: popping $popped ply (remaining=$undoIdx)")
                 evaluationGeneration.incrementAndGet()
@@ -680,6 +712,7 @@ class ScreenBoardTracker(
             // 5. Simultaneous two-move interval
             val twoMoves = vision.inferNextBoardForTwoMoves(prev.board, detected, userIsWhite, prev.sideToMoveIsWhite)
             if (twoMoves != null) {
+                unrecognizedTransitionCount = 0
                 val (firstMove, secondMove, finalBoard) = twoMoves
                 val actualFirstWhite = firstMove.piece.isUpperCase()
                 if (actualFirstWhite == userIsWhite && myTurnStartedAtMs > 0L) {
@@ -709,12 +742,40 @@ class ScreenBoardTracker(
                 return
             }
 
-            // 6. Unrecognized transition or reset: never guess move order
-            val diffs = vision.countColorDiffs(prev.board, detected, userIsWhite)
+            // 6. Unrecognized transition or reset: tolerate brief popups/animations/drags before wiping game
+            unrecognizedTransitionCount++
+            if (unrecognizedTransitionCount < MAX_UNRECOGNIZED_SCANS) {
+                if (unrecognizedTransitionCount == 1) {
+                    val sampleDiffs = vision.countColorDiffs(prev.board, detected, userIsWhite)
+                    UciLogger.log("TRANSIENT_DIFF count=$unrecognizedTransitionCount/$MAX_UNRECOGNIZED_SCANS diffs=$sampleDiffs (holding)")
+                }
+                return
+            }
+            unrecognizedTransitionCount = 0
+            val diffSq = mutableListOf<String>()
+            for (file in 'a'..'h') {
+                for (rank in '1'..'8') {
+                    val sq = "$file$rank"
+                    val fIdx = file - 'a'
+                    val rIdx = rank - '1'
+                    val col = if (userIsWhite) fIdx else 7 - fIdx
+                    val row = if (userIsWhite) 7 - rIdx else rIdx
+                    val obs = detected.squareColors[row][col]
+                    val exp = when {
+                        prev.board[sq] == null -> SquareColor.EMPTY
+                        prev.board[sq]!!.isUpperCase() -> SquareColor.WHITE
+                        else -> SquareColor.BLACK
+                    }
+                    if (obs != SquareColor.OCCLUDED && obs != exp) {
+                        diffSq.add("$sq:$exp->$obs")
+                    }
+                }
+            }
+            val diffs = diffSq.size
             if (diffs > 4) {
-                markNeedsNewGame("Board changed by $diffs squares (lost move order)")
+                markNeedsNewGame("Board changed by $diffs squares (lost move order) ${diffSq.take(12)}")
             } else {
-                markNeedsNewGame("Ambiguous board transition (lost move order)")
+                markNeedsNewGame("Ambiguous board transition (lost move order) ${diffSq.take(12)}")
             }
         } finally {
             scanMutex.unlock()
@@ -808,6 +869,13 @@ class ScreenBoardTracker(
 
     private fun markNeedsNewGame(reason: String) {
         UciLogger.log("NEEDS_NEW_GAME reason=[$reason]")
+        // Keep the last verified in-memory game snapshot if we tracked from move 1 and it isn't finished,
+        // so closing a popup or finishing a slow drag recovers cleanly without guessing history or sending ucinewgame.
+        if (currentSnapshot != null && moveList.isNotEmpty() && !gameOver && !gameResigned) {
+            lastLostGame = buildSavedState()
+            lastLostSnapshot = currentSnapshot
+            UciLogger.log("STASHED_FOR_RECOVERY plies=${moveList.size}")
+        }
         evaluationGeneration.incrementAndGet()
         engine.requestStop()
         currentSnapshot = null
@@ -815,6 +883,7 @@ class ScreenBoardTracker(
         moveList.clear()
         pendingSavedGame = null
         pendingSavedSnapshot = null
+        unrecognizedTransitionCount = 0
         resetClockState()
         PreferencesManager.clearActiveGame(context)
         needsNewGame = true

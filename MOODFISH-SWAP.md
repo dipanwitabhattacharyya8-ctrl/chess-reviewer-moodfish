@@ -2,7 +2,7 @@
 
 Target repo: `/home/amitava/projects/moodfish-v3/chess-guide` (local branch `moodfish`, based on tag `v1.0` commit `82ce863`; **never pushed upstream**).
 Engine repo (unchanged for Job 3): `/home/amitava/projects/moodfish-v3/repo-v3.3` branch `duet/v3.3-phone` (`5f9615d`).
-Full text diff vs `v1.0` (no binaries): `/home/amitava/projects/moodfish-v3/SWAP.diff` (`13,731` lines, `684,207` bytes, includes Job 3, Job 4 `MaiaQnnServer.kt`, and Job 5 `CHECK.md` fixes).
+Full text diff vs `v1.0` (no binaries): `/home/amitava/projects/moodfish-v3/SWAP.diff` (`14,109` lines, `700,262` bytes, includes Jobs 3–5b, `MaiaQnnServer.kt`, and `v1.0.0` fixes).
 Test device: OnePlus 13 (`CPH2649`, Android 17 / SDK 37, `1440x3168`, `640 dpi`, wireless adb `192.168.0.70:45559`).
 
 > [!IMPORTANT]
@@ -15,11 +15,11 @@ Test device: OnePlus 13 (`CPH2649`, Android 17 / SDK 37, `1440x3168`, `640 dpi`,
 23 text files in `SWAP.diff` (plus `jniLibs/arm64-v8a/*.so`, excluded from `SWAP.diff` and GitHub):
 
 - **Modified (12):**
-  - `overlay-reviewer/app/build.gradle` — `versionCode 2`, `versionName '1.0-moodfish'`, `useLegacyPackaging = true`, `abiFilters 'arm64-v8a'`, added bundled `com.google.mlkit:text-recognition:16.0.1`.
+  - `overlay-reviewer/app/build.gradle` — `versionCode 3`, `versionName '1.0.0'`, `useLegacyPackaging = true`, `abiFilters 'arm64-v8a'`, added bundled `com.google.mlkit:text-recognition:16.0.1`.
   - `overlay-reviewer/app/src/main/AndroidManifest.xml` — `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, explicit `tools:node="remove"` for `INTERNET` and `ACCESS_NETWORK_STATE`, `extractNativeLibs="true"`, registered `NoticesActivity`.
   - `overlay-reviewer/app/src/main/res/values/strings.xml` — app name `"Moodfish Overlay"`.
   - `overlay-reviewer/app/src/main/res/layout/activity_main.xml` — 11-level grid (`Level 1`–`Level 11`), Custom Elo slider (`400–3000`, step `50`), `Full power` toggle, `Calm`/`Persistent` switch, battery-exemption button, `Game Log` card, inline Licences card.
-  - `.../BoardHighlightView.kt` — rounded rectangle outlines (`drawRoundRect`, `3f * density` stroke), green for Moodfish's move, red on resign.
+  - `.../BoardHighlightView.kt` — **default indication: arrows** (semi-transparent shaft + triangular arrowhead with dark contrast border, green for Moodfish's move, red on resign) paired with `3dp` rounded-rectangle outlines, plus pure-float `OverlayArrowMask` shared with `BoardVisionEngine.kt` (`S1`).
   - `.../BoardVisionEngine.kt` — reusable `IntArray` pixel buffer (`L69, L183-186`), `mirrorHorizontal` replacing `reversedArray` (`L130`), 2-move promotion classification via `classifyPiece` (`L729`).
   - `.../ChessBoardState.kt` — `enPassantTargetAfter` (`L269, L642, L652`), move/snapshot tracking helpers.
   - `.../ChessEngine.kt` — Moodfish v3.3 native process launcher (`libstockfish.so` launcher + `libmaia_sidecar.so` + 2 `libsf19_dotprod.so`), single-process-tree teardown (`stop\nquit\n` + `destroy` + `destroyForcibly` + `killDescendantsByPpid`, `L582-635`), advertised-option filtering (never touches `Skill Level`), `INITIAL_READY_TIMEOUT_MS = 120_000`, `NO_CLOCK_MOVETIME_MS = 3000`, `MIN_MOVETIME_MS = 2600`, `MIN_STUCK_TIMEOUT_MS = 30_000`, `requestStop()` (`L94`), `HOME`/`XDG_DATA_HOME` set to `filesDir/moodfish_home` & `.../data`, opt-in slower-core `taskset` pinning via `files/pin_slower_cores` (**OFF by default**; `0x` prefix removed at `L264` for Android toybox `taskset`).
@@ -214,4 +214,27 @@ Branch: `review/check-job3` → merged into `main`. All High & Medium findings i
   - `A2b_newgame_timeout_kills_and_restarts`: **PASS** (`ok_show=True`, `ng_timeout=True`, `kill_root=True`, `relaunched=True`)
   - `A5_retry_clock_adjusted`: **PASS** (`RETRY_CLOCK_ADJUSTED elapsed=4264ms newActual=6736ms newReported=4736ms`)
   - `A5b_retry_skipped_low_clock`: **PASS** (`ok_go=True`, `ok_skip=True`)
+
+---
+
+## 7. Job 5b & `v1.0.0` Release (Xiaomi 17 `SM8850`, HyperOS `OS3.0`, Arrows & Chess.com-Style Stability)
+
+App version bumped to **`1.0.0`** (`versionCode 3`) and tagged **`v1.0.0`** on private `main`.
+
+### 7.1 `v1.0.0` Fixes & Features
+- **Default indication arrows (`BoardHighlightView.kt`, `BoardVisionEngine.kt`, `OverlayService.kt`):** Arrows (green shaft + arrowhead with dark contrast border; red on resign) plus `3dp` rounded-rect outlines are now the default indication. `OverlayArrowMask` masks arrow pixels directly out of `sampleSquareBackground` and `extractSquarePatch` with zero per-pixel allocations (`S1` verified: `4 s` White / `3.5 s` Black idle with arrow on screen → `0` `TRANSIENT_DIFF`, `0` `NEEDS_NEW_GAME`).
+- **Chess.com-style legal-move dot filter (`BoardVisionEngine.kt`):** `CALC` on bundled Neo (`fgFrac 0.453–0.818`, `lumaRange 78.9–186.1`) and Classic (`0.455–0.825`) assets vs simulated `14%`–`22%` translucent black dots (`fgFrac ~0.215`, `lumaRange 0.0`, `maxDist 50–153`). Squares matching `fgFrac < 0.32f && lumaRange < 30f && maxFgDist < 180` are treated as `EMPTY`. Verified on `clock_test.html` with 6 dots on `c3–e4`: stayed locked on `startpos` showing `e2→e4` (`0` `NEEDS_NEW_GAME`).
+- **Transient-mismatch grace window + drag-and-hold handling (`ScreenBoardTracker.kt`):** `MAX_UNRECOGNIZED_SCANS = 8` (`~1.6 s` extra after the `2`-frame `400 ms` debounce ≈ `2.0 s` total) absorbs brief popups, animations, and drag-and-hold states before calling `markNeedsNewGame(...)`, and logs exact differing squares (`diffs.take(12)`) when it does fire.
+- **Verified stash recovery (`ScreenBoardTracker.kt`):** If a longer popup or drag-and-hold (> `2 s`) triggers `markNeedsNewGame` during an active tracked game, the last verified in-memory snapshot is saved (`STASHED_FOR_RECOVERY`) and automatically resumed (`RESUMED_FROM_STASH [no ucinewgame]`) *only* on exact match or 1 legal move — never guessing history. Cleared on `NEW_GAME` and `checkAndHandleTerminal`. Verified on `clock_test.html` after `3.5 s` `?mid=1` popup: `STASHED_FOR_RECOVERY plies=1` → `RESUMED_FROM_STASH plies=1 [no ucinewgame]` → re-evaluated `e7e5`.
+- **Xiaomi low-clock pre-restart guard (`ChessEngine.kt`):** Caught on Xiaomi's faster USB `kill -9`: when `attempt == 1` died with `< 3 s` remaining, it wasted `4.4 s` restarting Moodfish before checking `remainingAfterElapsed`, letting the clock hit `0:00`. Now checks remaining clock *before* restarting (`RETRY_SKIPPED_LOW_CLOCK elapsed=1703ms origActual=3800ms stage=before_restart`).
+- **HyperOS 3 note:** `adb install -r` resets `SYSTEM_ALERT_WINDOW` back to `ignore` on Xiaomi HyperOS `OS3.0`; re-grant via UI or `adb shell appops set com.chess.overlay SYSTEM_ALERT_WINDOW allow` after updates. Screen-capture dialog button reads `"Share screen"` (scope `"Share entire screen"`).
+
+### 7.2 Xiaomi 17 (`31434eac`, `25113PN0EI`, `SM8850`, Android 17 / HyperOS `OS3.0`, `1220x2656` @ `520 dpi`) Verification
+- **CPU clusters:** `cpu0–cpu5` max `3,628,800 kHz` (`3f`), `cpu6–cpu7` max `4,608,000 kHz`. Kernel page size `4096`; APK `pageSizeCompat=0`; zero `INTERNET` / `ACCESS_NETWORK_STATE`.
+- **Phantom-process reboot persistence:** `settings put global settings_enable_monitor_phantom_procs false` verified **`false`** after `adb reboot` (`/proc/uptime=153.68 s`), with `device_config sync_disabled_for_tests=none` and `max_phantom_processes=null`. `POST_NOTIFICATIONS` (`true`) and `SYSTEM_ALERT_WINDOW` (`allow`) also persisted across reboot.
+- **`levels_game.py` (`levels_xiaomi.json`, `movetime=2600`, `plies=40`):** **`9/9 ALL OK, 0 late`** (human levels `400..3000`: med `399–541 ms`, max `1265–2327 ms`; `engine mode`: med `2556 ms`, max `2560 ms`, `late 0`).
+- **`run_check_suite.py` (pre-arrow, with `A5b` pre-restart guard, `check_suite_xiaomi_appflow.json`):** **`17/17 PASS` (`OVERALL: PASS`)**; `A3` passed `50/50` in 3 separate runs (`4.56–4.79 s`, `4.59–4.88 s`, `3.02–6.24 s`, `0` leftovers) and `5/5` in the app-flow pass (`A1b` confirmed `kill_root_sigkill=True` on HyperOS 3 too).
+- **`run_check_suite.py` on `v1.0.0` (`check_suite_xiaomi_v100.json` + `check_suite_xiaomi_v100_appflow.json`):** `A3` **`50/50 PASS`** (`1.84–3.25 s`, `med=2.89 s`, `0` leftovers); app-flow pass **`16/17 PASS`** (`A1a`, `A1b`, `A2`, `A2b`, `A4`, `A4b`, `A5`, `A5b`, `A6`, `A7`, `A8` all PASS). Honest harness follow-up: `A6b` read an older `wtime 598000` from its `l_lk - 2000` lookback window and `A3b` saw `ok_go=False` (`ok_rec=True`, `engine_procs_after=4`) because the new `~1.6 s` grace window absorbed `reset_to_mid_then_url`'s `1.2 s` `?mid=1` blip; harness waits need updating past `2.5 s` in the next pass.
+- **OnePlus 13 (`192.168.0.70:45559`):** Reachable over wireless adb, locked (`isKeyguardShowing=true`) during `v1.0.0` wrap-up — skipped `v1.0.0` on-device re-run (Job 5 `17/17 PASS` stands in local `check_suite_results.json`).
+- **Portability helpers added to `verification/run_check_suite.py` (zero assertion changes):** `--board-top`, `--sq`, screen-relative swipes, `Cast|Share screen|Start now` matching, and `bring_main_to_front()`.
 

@@ -1,11 +1,16 @@
-# Job 5b — Xiaomi 17 Setup & Real Test (Planned)
-- **Goal:** Set up and verify Moodfish Overlay on the Xiaomi 17 (`SM8850`, HyperOS 3) after `CHECK.md` fixes and `run_check_suite.py` pass on OnePlus 13.
-- **Status:** PENDING.
-- **Manual steps required on Xiaomi 17 (HyperOS 3):**
-  - Developer options -> **Install via USB** (ON)
-  - Developer options -> **USB debugging (Security settings)** (ON; Mi account sign-in required for `settings put`)
-  - App info -> Battery saver -> **No restrictions** (and Autostart ON / app lock in Recents)
+# Job 5b — Xiaomi 17 Setup, `v1.0.0` Fixes & Automated Verification
+- **Goal:** Set up and verify Moodfish Overlay on the Xiaomi 17 (`31434eac`, `25113PN0EI`, `SM8850`, Android 17 / HyperOS `OS3.0`), ship `v1.0.0` fixes (arrows default, legal-move dots, grace window, drag-and-hold/stash recovery, Xiaomi low-clock guard), push and tag `v1.0.0`.
+- **Status:** DONE (automated tests complete; live human games prohibited by `AGENTS.md`; DroidFish book-arrows-off game test still open).
+- **Manual HyperOS 3 toggles confirmed:**
+  - Developer options → **Install via USB** (ON; `adb install` succeeded in `11–18 s`).
+  - Developer options → **USB debugging (Security settings)** (ON; `settings put`, `pm grant`, `appops set` succeeded).
+  - App info → **Battery optimisation: Exempt** (observed ON in UI on `2026-12-20 23:11`).
+  - Note: `adb install -r` resets `SYSTEM_ALERT_WINDOW` to `ignore` on HyperOS 3; re-grant after updates.
 - **Pass/Fail Checks:**
-  - [ ] Phantom-process killer disabled via `settings put global settings_enable_monitor_phantom_procs false` and verified across reboot; undo steps recorded.
-  - [ ] `levels_game.py` (`0 late`) and `verification/run_check_suite.py` pass on Xiaomi 17.
-  - [ ] Real game check (clocks, moves, result banners, crash recovery).
+  - [x] Phantom-process killer disabled via `settings put global settings_enable_monitor_phantom_procs false` and **verified across `adb reboot`** (`/proc/uptime=153.68 s`; `device_config sync_disabled_for_tests=none`, `max_phantom_processes=null`). Undo: `adb -s 31434eac shell settings delete global settings_enable_monitor_phantom_procs`.
+  - [x] `levels_game.py` (`levels_xiaomi.json`): **`9/9 ALL OK, 0 late`** (human med `399–541 ms`, `engine mode` med `2556 ms`, max `2560 ms`).
+  - [x] Pre-arrow `run_check_suite.py` (`check_suite_xiaomi_appflow.json`): **`17/17 PASS`**, plus `50/50` restarts in 3 runs (`4.56–4.79 s`, `4.59–4.88 s`, `3.02–6.24 s`, `0` leftovers).
+  - [x] `v1.0.0` arrows + `OverlayArrowMask` + legal-move dots + grace window + drag-and-hold/stash recovery + `A5b` pre-restart guard verified on `clock_test.html` (White `e2→e4`, 4 s `S1` idle, 6 dots `c3–e4`, Black `e7→e5` + 3.5 s idle, `STASHED_FOR_RECOVERY` → `RESUMED_FROM_STASH [no ucinewgame]`).
+  - [~] `v1.0.0` `run_check_suite.py`: `A3` passed **`50/50`** (`1.84–3.25 s`, `med=2.89 s`, `0` leftovers); app-flow **`16/17 PASS`** (`A6b` hit `l_lk - 2000` lookback `598000` and `A3b` hit `ok_go=False` / `ok_rec=True` because the new `~1.6 s` grace window absorbed `reset_to_mid_then_url`'s `1.2 s` `?mid=1` blip — harness wait update pending). OnePlus 13 reachable over wireless adb but locked (`isKeyguardShowing=true`).
+  - [x] Restored `screen_off_timeout` (`60000` ms), kept `POST_NOTIFICATIONS`, `SYSTEM_ALERT_WINDOW`, and `settings_enable_monitor_phantom_procs=false` ON, stopped port-8765 server, removed `adb reverse` and `/sdcard/ui.xml`, `0` leftover engine procs.
+  - [x] Pushed `main` and tagged **`v1.0.0`**.

@@ -59,8 +59,10 @@ class Device:
         self.adb = adb
         self.serial = serial
         self.base = [adb, "-s", serial]
+        self.screen_w = 1440
+        self.screen_h = 3168
         self.board_top = 1173
-        self.sq = 180
+        self.sq = 180.0
 
     def sh(self, *args: str, check: bool = False, timeout: float = 30.0) -> subprocess.CompletedProcess:
         return subprocess.run(
@@ -141,13 +143,16 @@ class Device:
         m = re.search(pat, xml)
         if m:
             return (int(m.group(1)) + int(m.group(3))) // 2, (int(m.group(2)) + int(m.group(4))) // 2
-        # Swipe down toward bottom first, then back up toward top
+        # Swipe down toward bottom first, then back up toward top (relative to display size)
+        sx = self.screen_w // 2
+        y_hi = int(self.screen_h * 0.78)
+        y_lo = int(self.screen_h * 0.22)
         for direction in ("down", "up"):
             for _ in range(max_swipes):
                 if direction == "down":
-                    self.sh("input", "swipe", "720", "2500", "720", "650", "260")
+                    self.sh("input", "swipe", str(sx), str(y_hi), str(sx), str(y_lo), "260")
                 else:
-                    self.sh("input", "swipe", "720", "650", "720", "2500", "260")
+                    self.sh("input", "swipe", str(sx), str(y_lo), str(sx), str(y_hi), "260")
                 time.sleep(0.35)
                 xml = self.dump_xml()
                 m = re.search(pat, xml)
@@ -155,11 +160,19 @@ class Device:
                     return (int(m.group(1)) + int(m.group(3))) // 2, (int(m.group(2)) + int(m.group(4))) // 2
         return None
 
+    def bring_main_to_front(self) -> None:
+        for _ in range(4):
+            self.sh("am", "start", "-n", f"{PKG}/.MainActivity")
+            time.sleep(0.8)
+            xml = self.dump_xml()
+            if f'package="{PKG}"' in xml:
+                return
+            time.sleep(0.5)
+
     def stop_overlay(self) -> float:
         # OverlayService is android:exported="false", so stop it via MainActivity's real button
         # (which exercises OverlayService.onDestroy() -> stopEngineAsync() on the main thread).
-        self.sh("am", "start", "-n", f"{PKG}/.MainActivity")
-        time.sleep(0.6)
+        self.bring_main_to_front()
         btn = self.find_button_center("Stop Overlay Service")
         if btn is None:
             raise RuntimeError("Stop Overlay Service button not found in MainActivity")
@@ -191,8 +204,7 @@ class Device:
         return self.sh("cat", "/sdcard/ui.xml").stdout
 
     def start_overlay(self, level_label: Optional[str] = None, wait_ready: bool = True, reopen_firefox: bool = True) -> None:
-        self.sh("am", "start", "-n", f"{PKG}/.MainActivity")
-        time.sleep(0.9)
+        self.bring_main_to_front()
         if level_label:
             lvl = self.find_button_center(level_label)
             if lvl:
@@ -202,9 +214,9 @@ class Device:
             raise RuntimeError("Start Overlay Service button not found")
         self.tap(btn[0], btn[1], 0.9)
         xml = self.dump_xml()
-        m = re.search(r'text="Cast"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+        m = re.search(r'text="(?:Cast|Share screen|Start now)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
         if not m:
-            raise RuntimeError("Cast button not found")
+            raise RuntimeError("Cast / Share screen button not found")
         self.tap((int(m.group(1)) + int(m.group(3))) // 2, (int(m.group(2)) + int(m.group(4))) // 2, 0.4)
         if reopen_firefox:
             self.sh("am", "start", "-n", "org.mozilla.firefox/.App")
@@ -214,19 +226,24 @@ class Device:
             if not ok:
                 raise RuntimeError("Moodfish did not reach READY within 120 s")
 
-    def calibrate_board_geometry(self) -> None:
-        # Derive board top/sq from physical screen size and clock_test.html layout (120+44 px CSS above board)
+    def calibrate_board_geometry(self, board_top_override: Optional[int] = None, sq_override: Optional[float] = None) -> None:
+        # Derive display size and board top/sq from physical screen size (or explicit overrides)
         out = self.sh("wm", "size").stdout
         m = re.search(r"(\d+)x(\d+)", out)
         if m:
-            w = int(m.group(1))
+            w, h = int(m.group(1)), int(m.group(2))
+            self.screen_w, self.screen_h = w, h
             if w != 1440:
                 dens_m = re.search(r"(\d+)", self.sh("wm", "density").stdout)
                 dpi = int(dens_m.group(1)) if dens_m else 480
                 scale = dpi / 160.0
                 self.sq = w / 8.0
-                # Firefox toolbar height varies slightly across devices; log reminder
+                # Firefox toolbar height varies slightly across devices; prefer --board-top override
                 self.board_top = int(round((164 + 60) * scale))
+        if board_top_override is not None:
+            self.board_top = board_top_override
+        if sq_override is not None:
+            self.sq = sq_override
 
     def wait_zero_engine_procs(self, timeout: float = 8.0) -> Tuple[bool, List[Tuple[int, str]]]:
         t0 = time.monotonic()
@@ -867,6 +884,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--serial", default="192.168.0.70:45559")
     ap.add_argument("--restarts", type=int, default=50)
+    ap.add_argument("--board-top", type=int, default=None)
+    ap.add_argument("--sq", type=float, default=None)
     ap.add_argument("--skip-device", action="store_true")
     ap.add_argument("--out", default=str(ROOT / "verification/check_suite_results.json"))
     args = ap.parse_args()
@@ -880,7 +899,7 @@ def main() -> int:
         if not args.skip_device:
             adb = find_adb()
             dev = Device(adb, args.serial)
-            dev.calibrate_board_geometry()
+            dev.calibrate_board_geometry(board_top_override=args.board_top, sq_override=args.sq)
             all_results.append(test_phantom_setting(dev))
             a6_res, r_res = test_engine_low_clock_and_restarts(dev, args.restarts)
             all_results.append(a6_res)

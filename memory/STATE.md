@@ -1,37 +1,32 @@
 # STATE.md — Moodfish / Chess Reviewer (One-Page Status)
 
-Updated: 2026-12-20 (after Job 5 completion). Test phone: OnePlus 13 (`CPH2649`, `SM8750`, Android 17 / SDK 37, wireless adb `192.168.0.70:45559`).
+Updated: 2026-12-21 (at `v1.0.0` release / Job 5b wrap-up).
 
 ## Done
-- **Job 1 (`REPORT.md`):** Verified review claims A1–A7, suspects S1–S4, new bugs N1–N15 on `Harshvdev/chess-guide` `v1.0` (`82ce863`). Second-checked by `REVIEW.md`.
-- **Job 2 (`FEASIBILITY.md`):** Verdict *works with changes*, route (a) bundled native ARM64 (`android-engine-v3.3`).
-- **Job 3 (`MOODFISH-SWAP.md`, `SWAP.diff`, pushed `3f2cc6d`):** Swapped `overlay-reviewer/` to Moodfish v3.3 (Hint mode only, 11 levels + Custom + Full power + Calm/Persistent, ML Kit clock/result OCR + Game Log, offline only, 16 KB aligned, A5 allocs = `0 GC / 0 LOS`). Two 30-min unplugged heat runs: CPU unpinned `+2.6 °C / -4%`, CPU pinned `3f` `+2.2 °C / -4%` (pinning kept OFF: `levels_pinned.json` had 1 late move `2612 ms`).
-- **Job 4 (`NPU.md`, `repo-v3.3` branch `npu-maia`, pushed `abdfda6`):**
-  - Hexagon NPU (`qnn-htp-fp32` / `fp16`) **FAILED** 500-pos gate (`498/500` orig, `497/500` no-`Einsum`) due to forced FP16 math (`45–46 MB` context) and ran `86–103 ms` vs `36–39 ms` CPU.
-  - Adreno GPU (`qnn-gpu`, FP32, `maia3-23m-noeinsum.graph`) **PASSED** (`500/500`, `max_diff=9e-06` vs stock ORT 1.32.0 CPU, `9.58 ms` median, `4.1×` faster than CPU). Wired behind `"AI chip"` switch (**OFF by default**, `AF_UNIX` JNI server + 7.3 KB shim, zero `INTERNET`).
-  - `levels_gpu.json`: 8/8 human levels `0 late`, `engine mode` `1 late` (`2619 ms`).
-  - 30-min GPU heat run: `25.9 -> 28.3 °C` (`+2.4 °C`), `62% -> 58%` (`-4%`), skin `27.288 -> 31.184 °C`. Recommendation: keep `"AI chip"` OFF by default.
-- **Job 5 (`CHECK.md` High & Medium fixes + `verification/run_check_suite.py`):**
-  - Fixed A1–A10, B comment, E affinity logging in `ChessEngine.kt`, `ClockReader.kt`, `ScreenBoardTracker.kt`.
-  - Fixed two extra real bugs found by the new suite: (1) Android `Process.destroyForcibly()` delivered only `SIGTERM` (`0x4000`) to a `SIGSTOP`ped launcher, so `ChessEngine.kt` now calls `AndroidProcess.sendSignal(rootPid, 9)` directly (`KILL_ROOT_SIGKILL`); (2) `newGame()` now calls `destroyProcessTreeLocked()` before restarting on timeout/error.
-  - Updated `MOODFISH-SWAP.md` (corrected overstated `Fixed` claims for `A7`, `N13`, `M4`, `M5`, aligned ply-1 flag `A9`, dropped `set_sync_disabled_for_tests`, added HyperOS 3 / ColorOS notes and full undo commands, documented `gradle-wrapper.jar` gitignore).
-  - Undid legacy `device_config` flags on OnePlus 13 (`set_sync_disabled_for_tests none`, deleted `max_phantom_processes`); kept `settings_enable_monitor_phantom_procs=false`.
-  - `verification/run_check_suite.py --restarts 50`: **`17/17 PASS` (`OVERALL: PASS`)**, incl. `50/50` restarts (`2.66–2.85 s`, `0` leftovers), `A1b` `SIGSTOP` watchdog (`kill_root_sigkill=True`, `kill_orphan_logged=True`, `engine_procs_after=4`), `A1a` stop mid-search (`0` leftovers, `0` ANR), `A2`/`A2b`, `A4`/`A4b`, `A5`/`A5b`, `A6`/`A6b` (`0:01.5→wtime 1200`), `A7` (`stop_count=1`, `discard_count=1`, `missing_drain=0`), `A8`, `static_contracts`, `repo_no_binaries`.
-  - `SWAP.diff` regenerated (`13,731` lines, `684,207` bytes, zero binary patches, includes `MaiaQnnServer.kt`).
-- **Startup rules & memory:** `AGENTS.md` (auto-loaded at workspace root) and `memory/` (`RULES.md`, `DECISIONS.md`, `jobs/`, `reports/{HARDWARE-PLAN,SILICON-MAP,CHECK}.md`).
+- **Jobs 1–2 (`REPORT.md`, `REVIEW.md`, `FEASIBILITY.md`):** Verified `Harshvdev/chess-guide` `v1.0` (`82ce863`) claims/bugs; picked bundled native ARM64 (`android-engine-v3.3`).
+- **Job 3 (`MOODFISH-SWAP.md`, pushed `3f2cc6d`):** Swapped `overlay-reviewer/` to Moodfish v3.3 (Hint mode only, 11 levels + Custom + Full power + Calm/Persistent, ML Kit clock/result OCR + Game Log, offline only, 16 KB aligned, A5 = `0 GC / 0 LOS`). Heat runs: CPU unpinned `+2.6 °C / -4%`, CPU pinned `3f` `+2.2 °C / -4%` (pinning kept OFF: `1 late` move `2612 ms`).
+- **Job 4 (`NPU.md`, `repo-v3.3` branch `npu-maia`, pushed `abdfda6`):** Hexagon NPU (`qnn-htp-fp32/fp16`) **FAILED** Maia-3 23M 500-pos gate (`497–498/500`, forced FP16, `86–103 ms`). Adreno GPU (`qnn-gpu`, FP32, `maia3-23m-noeinsum.graph`) **PASSED** (`500/500`, `max_diff=9e-06`, `9.58 ms` median, heat `+2.4 °C / -4%`); wired behind `"AI chip"` switch (**OFF by default**).
+- **Job 5 (`CHECK.md` High & Medium fixes, pushed `2df06f6`):** Fixed A1–A10, B comment, E affinity logging, direct `SIGKILL` (`KILL_ROOT_SIGKILL`), and `newGame()` teardown before restart; added `verification/run_check_suite.py` (`17/17 PASS` on OnePlus 13).
+- **Job 5b & `v1.0.0` release (Xiaomi 17 `31434eac`, `25113PN0EI`, `SM8850`, Android 17 / HyperOS `OS3.0`, `1220x2656` @ `520 dpi`):**
+  - App version set to **`1.0.0`** (`versionCode 3`), tagged **`v1.0.0`** on private `main`.
+  - **Arrows are now the default indication** (`BoardHighlightView.kt` shaft + arrowhead + dark contrast border + `3dp` outlines), masked pixel-by-pixel via `OverlayArrowMask` (`BoardVisionEngine.kt`, `OverlayService.kt`; `4 s` White / `3.5 s` Black idle: `0` `TRANSIENT_DIFF`, `0` `NEEDS_NEW_GAME`).
+  - Added Chess.com-style legal-move dot filter (`fgFrac < 0.32f && lumaRange < 30f && maxFgDist < 180`), `MAX_UNRECOGNIZED_SCANS = 8` (`~1.6 s` extra grace window covering brief popups, animations, and drag-and-hold), verified in-memory stash recovery (`STASHED_FOR_RECOVERY` / `RESUMED_FROM_STASH`, exact match or 1 legal move, no `ucinewgame`), and Xiaomi pre-restart low-clock guard (`RETRY_SKIPPED_LOW_CLOCK stage=before_restart`).
+  - Phantom-process killer disabled via `settings put global settings_enable_monitor_phantom_procs false` and **confirmed across `adb reboot`** (`/proc/uptime=153.68 s`; `device_config sync_disabled_for_tests=none`, `max_phantom_processes=null`). `POST_NOTIFICATIONS` (`true`) and `SYSTEM_ALERT_WINDOW` (`allow`) also persisted across reboot (`adb install -r` resets `SYSTEM_ALERT_WINDOW` to `ignore` on HyperOS 3).
+  - `levels_game.py` (`levels_xiaomi.json`): **`9/9 ALL OK, 0 late`** (human med `399–541 ms`, `engine mode` med `2556 ms`, max `2560 ms`).
+  - `run_check_suite.py`: **`17/17 PASS`** pre-arrow on Xiaomi (`check_suite_xiaomi_appflow.json`); on **`v1.0.0`**: `A3` passed **`50/50`** (`1.84–3.25 s`, `med=2.89 s`, `0` leftovers) and app-flow passed **`16/17`** (`A6b` read an older `598000` via `l_lk - 2000` and `A3b` hit `ok_go=False` / `ok_rec=True` because the new `~1.6 s` grace window absorbed `reset_to_mid_then_url`'s `1.2 s` `?mid=1` blip).
+  - `SWAP.diff` regenerated (`14,109` lines, `700,262` bytes, zero binaries, includes `MaiaQnnServer.kt`).
+  - Xiaomi `screen_off_timeout` restored to `60000` ms, `adb reverse` and `/sdcard/ui.xml` removed, port-8765 HTTP server stopped, `0` leftover engine procs. OnePlus 13 (`192.168.0.70:45559`) was reachable over wireless adb but locked (`isKeyguardShowing=true`).
 
 ## Running
-- Nothing pending; session cleanup restores `screen_off_timeout` (`1800000` ms), removes `/sdcard/ui.xml` and `adb reverse tcp:8765`, and stops the port-8765 HTTP server.
-- Phone battery was `57%` unplugged; user was reminded all 3 heat runs finished and they can plug the OnePlus 13 back in.
+- Nothing running; both phones clean (`screen_off_timeout`: Xiaomi `60000` ms, OnePlus `1800000` ms). App permissions and `settings_enable_monitor_phantom_procs=false` intentionally kept ON on Xiaomi 17 for daily use.
 
 ## Next (in owner order)
-1. **Manual reboot check (OnePlus 13):** Reboot phone when convenient and run `adb shell settings get global settings_enable_monitor_phantom_procs` to confirm it persists as `false` without `device_config`.
-2. **Job 5b (Xiaomi 17, `SM8850`, HyperOS 3):** Manual toggles (Install via USB, USB debugging Security settings, Battery "No restrictions", Autostart), phantom-process killer check across reboot, `levels_game.py` + `run_check_suite.py` + real game test.
-3. **Job 6 (Efficiency, `HARDWARE-PLAN.md` / `SILICON-MAP.md`):** Target 100× less screen-reading energy with zero change to Moodfish play; charge-counter energy with alternating repeats and overlay-off control on both phones.
+1. **Job 5c (`jobs/job5c-maia79m-npu.md`): Maia-3 79M swap + NPU retest** (both `SM8750` OnePlus 13 and `SM8850` Xiaomi 17; run full accuracy gate vs CPU, check `levels_game.py` `0 late`, and re-run heat/RAM if feasible).
+2. **Job 6 (Efficiency, `HARDWARE-PLAN.md` / `SILICON-MAP.md`):** Target 100× less screen-reading energy with zero change to Moodfish play; charge-counter energy with alternating repeats and overlay-off control on both phones.
+3. **Minor harness follow-up:** Bump `run_check_suite.py`'s `reset_to_mid_then_url` wait past `2.5 s` and drop `max(0, l_lk - 2000)` lookback in `A6b` so `v1.0.0` grace-window tests reset cleanly; re-run `v1.0.0` on OnePlus 13 once unlocked.
 
 ## Open Questions
-- Reboot persistence of `settings_enable_monitor_phantom_procs=false` on OnePlus 13 (not rebooted automatically so wireless adb wouldn't drop before unlock/cleanup).
-- Confirm `levels_gpu.json` `engine mode` `1 late` (`2619 ms`) was wireless-adb jitter vs `MainActivity` staying open hosting `MaiaQnnServer`.
+- OnePlus 13 reboot persistence of `settings_enable_monitor_phantom_procs=false` (still pending manual reboot check).
+- Confirm `levels_gpu.json` `engine mode` `1 late` (`2619 ms`) was wireless-adb jitter vs `MainActivity` hosting `MaiaQnnServer`.
 - Note v3.3 uses `MemorySession` (`moodfish_engine.py:645-658`); session count cannot survive engine/app kill without modifying Moodfish engine code.
-- DroidFish 1.90 default book arrows block startpos detection (`fgFrac >= 0.10`); test with book arrows disabled on Xiaomi 17 / OnePlus 13.
-- Owner go-ahead + manual toggles needed when Xiaomi 17 is ready.
+- Real game test on DroidFish with book arrows disabled still pending (live games against humans prohibited by `AGENTS.md`).
