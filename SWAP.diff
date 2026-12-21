@@ -1,5 +1,5 @@
 diff --git a/overlay-reviewer/app/build.gradle b/overlay-reviewer/app/build.gradle
-index 7e6e994..122ae3f 100644
+index 7e6e994..667510f 100644
 --- a/overlay-reviewer/app/build.gradle
 +++ b/overlay-reviewer/app/build.gradle
 @@ -24,8 +24,8 @@ android {
@@ -8,8 +8,8 @@ index 7e6e994..122ae3f 100644
          targetSdk 35
 -        versionCode 1
 -        versionName '1.0'
-+        versionCode 4
-+        versionName '1.1.0'
++        versionCode 5
++        versionName '1.2.0'
  
          ndk {
              abiFilters 'arm64-v8a'
@@ -8985,10 +8985,10 @@ index 41d43ab..803d0bc 100644
       * In a single legal chess move, at most 4 squares change (e.g., castling changes 4 squares).
       * If more than 4 squares differ between two positions (and it wasn't a 2-move pair),
 diff --git a/overlay-reviewer/app/src/main/java/com/chess/overlay/ChessEngine.kt b/overlay-reviewer/app/src/main/java/com/chess/overlay/ChessEngine.kt
-index bfdd952..59a7bb6 100644
+index bfdd952..a32f92b 100644
 --- a/overlay-reviewer/app/src/main/java/com/chess/overlay/ChessEngine.kt
 +++ b/overlay-reviewer/app/src/main/java/com/chess/overlay/ChessEngine.kt
-@@ -1,28 +1,57 @@
+@@ -1,28 +1,58 @@
  package com.chess.overlay
  
  import android.content.Context
@@ -9039,6 +9039,7 @@ index bfdd952..59a7bb6 100644
 +        const val NO_CLOCK_MOVETIME_MS = 3000L
 +        const val MIN_MOVETIME_MS = 2600L // Never send less than 2600 ms
 +        const val MIN_STUCK_TIMEOUT_MS = 30_000L // Wait at least 30 s (helper restart can take up to 19 s)
++        const val BOARD_DELAY_MS = 2300 // Median SHOW_MOVE->MOVE_USER from owner's real Xiaomi games (n=119, raw 2305 ms, rounded to 50 ms)
 +    }
  
 -    private val tag = "ChessEngine"
@@ -9049,7 +9050,7 @@ index bfdd952..59a7bb6 100644
  
      @Volatile
      private var process: Process? = null
-@@ -32,180 +61,757 @@ class ChessEngine(private val context: Context) {
+@@ -32,180 +62,795 @@ class ChessEngine(private val context: Context) {
      private var reader: BufferedReader? = null
      @Volatile
      private var isEngineReady = false
@@ -9057,6 +9058,8 @@ index bfdd952..59a7bb6 100644
 +    private var isGoInFlight = false
 +    @Volatile
 +    private var stopSentForCurrentGo = false
++    @Volatile
++    private var pendingReadyDrain = false
 +    @Volatile
 +    private var isShuttingDown = false
 +    @Volatile
@@ -9070,8 +9073,7 @@ index bfdd952..59a7bb6 100644
 +    init {
 +        UciLogger.init(context)
 +    }
- 
--    suspend fun startEngine(): Boolean = withContext(Dispatchers.IO) {
++
 +    private fun setState(state: EngineState) {
 +        if (currentState != state) {
 +            currentState = state
@@ -9099,7 +9101,8 @@ index bfdd952..59a7bb6 100644
 +            }
 +        }
 +    }
-+
+ 
+-    suspend fun startEngine(): Boolean = withContext(Dispatchers.IO) {
 +    suspend fun startEngine(config: EngineConfig): Boolean = withContext(Dispatchers.IO) {
 +        isShuttingDown = false
          ioMutex.withLock {
@@ -9299,12 +9302,14 @@ index bfdd952..59a7bb6 100644
 +     * - Limited: UCI_LimitStrength true, then UCI_Elo <number>
 +     * - Full power: UCI_LimitStrength false
 +     * - Mode: Calm (default) or Persistent
++     * - Board Delay: real hand + detection time (ms), subtracted from wait only
 +     * - NEVER touch Skill Level
 +     */
 +    private fun applyConfigOptionsLocked(out: OutputStreamWriter, config: EngineConfig) {
 +        val limitOpt = canonicalOptionName("UCI_LimitStrength")
 +        val eloOpt = canonicalOptionName("UCI_Elo")
 +        val modeOpt = canonicalOptionName("Mode")
++        val boardDelayOpt = canonicalOptionName("Board Delay")
 +
 +        if (config.fullPower) {
 +            limitOpt?.let { writeLineLocked(out, "setoption name $it value false") }
@@ -9313,6 +9318,7 @@ index bfdd952..59a7bb6 100644
 +            eloOpt?.let { writeLineLocked(out, "setoption name $it value ${config.elo}") }
 +        }
 +        modeOpt?.let { writeLineLocked(out, "setoption name $it value ${config.mode.uciValue}") }
++        boardDelayOpt?.let { writeLineLocked(out, "setoption name $it value ${BOARD_DELAY_MS.coerceIn(0, 5000)}") }
 +        lastAppliedConfig = config
 +    }
 +
@@ -9341,8 +9347,7 @@ index bfdd952..59a7bb6 100644
 +            } catch (_: Exception) {
 +                false
 +            }
-         }
--        return File(context.filesDir, "stockfish")
++        }
 +        val ok = withTimeoutOrNull(timeoutMs) {
 +            deferred.await()
 +        }
@@ -9356,22 +9361,25 @@ index bfdd952..59a7bb6 100644
 +    private suspend fun drainReadyOkLocked(w: OutputStreamWriter, r: BufferedReader, timeoutMs: Long): Boolean {
 +        return try {
 +            writeLineLocked(w, "isready")
-+            readUntilTokenLocked(r, timeoutMs, "readyok")
++            val ok = readUntilTokenLocked(r, timeoutMs, "readyok")
++            if (ok) pendingReadyDrain = false
++            ok
 +        } catch (e: Exception) {
 +            UciLogger.log("WARN drainReadyOk failed: ${e.message}")
 +            false
-+        }
-+    }
-+
+         }
+-        return File(context.filesDir, "stockfish")
+     }
+ 
+-    suspend fun newGame() = withContext(Dispatchers.IO) {
 +    private suspend fun applyConfigLocked(config: EngineConfig, timeoutMs: Long): Boolean {
 +        if (lastAppliedConfig == config) return true
 +        val w = writer ?: return false
 +        val r = reader ?: return false
 +        applyConfigOptionsLocked(w, config)
 +        return drainReadyOkLocked(w, r, timeoutMs)
-     }
- 
--    suspend fun newGame() = withContext(Dispatchers.IO) {
++    }
++
 +    suspend fun newGame(config: EngineConfig): Boolean = withContext(Dispatchers.IO) {
 +        isShuttingDown = false
          ioMutex.withLock {
@@ -9516,6 +9524,35 @@ index bfdd952..59a7bb6 100644
 +                    continue
 +                }
 +
++                // Drain deferred isready -> readyok before the next position/go (stops v3.5 preparing while keeping prepared results).
++                // Bound the wait on clock games (2-5 s, well above PREP_JOIN_S=1 s) so a hung engine fails fast and adjusts/skips retry.
++                if (pendingReadyDrain) {
++                    val preDrainTimeout = if (activeClockArgs != null) {
++                        minOf(5_000L, maxOf(2_000L, activeClockArgs.myActualClockMs / 2L))
++                    } else {
++                        READY_TIMEOUT_MS
++                    }
++                    val drainedPre = drainReadyOkLocked(w, r, preDrainTimeout)
++                    if (!drainedPre) {
++                        if (isShuttingDown) {
++                            setState(EngineState.NOT_RUNNING)
++                            return@withLock null
+                         }
++                        UciLogger.log("WARN pre-go readyok drain failed/timed out after ${preDrainTimeout}ms; restarting")
++                        setState(EngineState.RESTARTING)
++                        destroyProcessTreeLocked()
++                        continue
++                    }
++                }
+ 
+-                        if (currentLine.startsWith("bestmove ")) {
+-                            val tokens = currentLine.split(" ")
+-                            if (tokens.size >= 2) {
+-                                bestMove = tokens[1]
+-                            }
+-                            break
++                if (shouldAbort() || isShuttingDown) return@withLock null
++
 +                val attemptTimeout = if (activeClockArgs != null) {
 +                    maxOf(MIN_STUCK_TIMEOUT_MS, activeClockArgs.myActualClockMs + 10_000L)
 +                } else {
@@ -9540,7 +9577,7 @@ index bfdd952..59a7bb6 100644
 +                            isGoInFlight = true
 +                            goSent = true
                          }
-+                    }
+                     }
 +                    if (!goSent) {
 +                        setState(if (isShuttingDown) EngineState.NOT_RUNNING else EngineState.READY)
 +                        return@withLock null
@@ -9551,15 +9588,18 @@ index bfdd952..59a7bb6 100644
 +                    val result = withTimeoutOrNull(attemptTimeout) {
 +                        deferred.await()
 +                    }
-+                    synchronized(writeLock) {
++                    val wasStopped = synchronized(writeLock) {
++                        val s = stopSentForCurrentGo
 +                        isGoInFlight = false
 +                        stopSentForCurrentGo = false
++                        s
 +                    }
  
--                        if (currentLine.startsWith("bestmove ")) {
--                            val tokens = currentLine.split(" ")
--                            if (tokens.size >= 2) {
--                                bestMove = tokens[1]
+-                    if (bestMove != null && bestMove.length >= 4 && bestMove != "(none)") {
+-                        val from = bestMove.substring(0, 2)
+-                        val to = bestMove.substring(2, 4)
+-                        Log.i(tag, "Engine result: bestmove=$bestMove (from $from to $to), cp=$scoreCp, mate=$mateIn")
+-                        return@withLock EngineResult(bestMove, from, to, scoreCp, mateIn)
 +                    if (result == null) {
 +                        if (isShuttingDown) {
 +                            deferred.cancel()
@@ -9571,8 +9611,8 @@ index bfdd952..59a7bb6 100644
 +                        setState(EngineState.RESTARTING)
 +                        destroyProcessTreeLocked()
 +                        null
-+                    } else {
-+                        // Drain isready -> readyok after every bestmove to clear stray stop/info (fixes CHECK.md A7)
++                    } else if (wasStopped || shouldAbort() || activeClockArgs == null) {
++                        // Drain isready -> readyok immediately after stop/abort or non-clock search (CHECK.md A7).
 +                        val drained = drainReadyOkLocked(w, r, READY_TIMEOUT_MS)
 +                        if (!drained) {
 +                            UciLogger.log("WARN post-bestmove readyok drain failed/timed out; restarting")
@@ -9580,14 +9620,20 @@ index bfdd952..59a7bb6 100644
 +                            if (shouldAbort()) {
 +                                UciLogger.log("DISCARD_STOPPED_BESTMOVE ${result.bestMoveUci}")
 +                                return@withLock null
-                             }
--                            break
++                            }
 +                            result
 +                        } else {
 +                            result
-                         }
++                        }
++                    } else {
++                        // Normal clock-game bestmove: defer isready -> readyok until right before the next position/go
++                        // so Moodfish v3.5 can prepare quietly on the opponent's turn instead of being cancelled immediately.
++                        pendingReadyDrain = true
++                        result
                      }
-+                } catch (e: Exception) {
+                 } catch (e: Exception) {
+-                    Log.e(tag, "Error during Stockfish search", e)
+-                    destroyProcess()
 +                    synchronized(writeLock) {
 +                        isGoInFlight = false
 +                        stopSentForCurrentGo = false
@@ -9601,12 +9647,7 @@ index bfdd952..59a7bb6 100644
 +                    destroyProcessTreeLocked()
 +                    null
 +                }
- 
--                    if (bestMove != null && bestMove.length >= 4 && bestMove != "(none)") {
--                        val from = bestMove.substring(0, 2)
--                        val to = bestMove.substring(2, 4)
--                        Log.i(tag, "Engine result: bestmove=$bestMove (from $from to $to), cp=$scoreCp, mate=$mateIn")
--                        return@withLock EngineResult(bestMove, from, to, scoreCp, mateIn)
++
 +                if (res != null) {
 +                    setState(EngineState.READY)
 +                    // If board changed while waiting (stop was sent), discard result immediately so next queued go runs
@@ -9615,8 +9656,9 @@ index bfdd952..59a7bb6 100644
 +                        return@withLock null
 +                    }
 +                    return@withLock res
-+                }
-+
+                 }
+ 
+-                return@withLock null
 +                if (attempt == 1 && !isShuttingDown && !shouldAbort()) {
 +                    // Check remaining clock BEFORE paying the 2.7–4.6 s engine restart cost (CHECK.md A5)
 +                    if (activeClockArgs != null) {
@@ -9632,12 +9674,9 @@ index bfdd952..59a7bb6 100644
 +                    if (!startEngineLocked(config)) {
 +                        setState(EngineState.NOT_RUNNING)
 +                        return@withLock null
-                     }
--                } catch (e: Exception) {
--                    Log.e(tag, "Error during Stockfish search", e)
--                    destroyProcess()
-                 }
-+            }
++                    }
++                }
+             }
 +            setState(EngineState.NOT_RUNNING)
 +            null
 +        }
@@ -9654,8 +9693,7 @@ index bfdd952..59a7bb6 100644
 +            val trimmed = line.trim()
 +            if (trimmed.isEmpty()) continue
 +            UciLogger.log("<<< $trimmed")
- 
--                return@withLock null
++
 +            if (trimmed == "info string resign" || trimmed.startsWith("info string resign ")) {
 +                resigned = true
 +            } else if (trimmed.startsWith("info ")) {
@@ -9676,9 +9714,9 @@ index bfdd952..59a7bb6 100644
 +                    bestMove = tokens[1]
 +                }
 +                break
-             }
-         }
- 
++            }
++        }
++
 +        if (bestMove == "(none)" || bestMove == "0000" || bestMove == null) {
 +            return EngineResult(
 +                bestMoveUci = bestMove ?: "(none)",
@@ -9720,9 +9758,9 @@ index bfdd952..59a7bb6 100644
 +            out.write(cmd)
 +            out.write("\n")
 +            out.flush()
-+        }
+         }
 +    }
-+
+ 
      /**
 -     * Non-blocking shutdown safe to invoke from lifecycle callbacks (e.g. onDestroy).
 +     * Off-main-thread shutdown for OverlayService.onDestroy() / ScreenBoardTracker.stop() (fixes CHECK.md A1).
@@ -9770,6 +9808,7 @@ index bfdd952..59a7bb6 100644
 +            isEngineReady = false
 +            isGoInFlight = false
 +            stopSentForCurrentGo = false
++            pendingReadyDrain = false
 +            lastAppliedConfig = null
 +            advertisedOptions = emptySet()
  
@@ -9910,10 +9949,10 @@ index bfdd952..59a7bb6 100644
  }
 diff --git a/overlay-reviewer/app/src/main/java/com/chess/overlay/ClockReader.kt b/overlay-reviewer/app/src/main/java/com/chess/overlay/ClockReader.kt
 new file mode 100644
-index 0000000..b4e0472
+index 0000000..44951d4
 --- /dev/null
 +++ b/overlay-reviewer/app/src/main/java/com/chess/overlay/ClockReader.kt
-@@ -0,0 +1,344 @@
+@@ -0,0 +1,346 @@
 +package com.chess.overlay
 +
 +import android.graphics.Bitmap
@@ -10207,10 +10246,12 @@ index 0000000..b4e0472
 +        ): Long {
 +            if (prevMyClockMs == null || currMyClockMs == null) return currentIncMs
 +            val elapsed = (prevTurnElapsedMs ?: 0L).coerceAtLeast(0L)
-+            // If clock went strictly up by itself, increment must be at least (curr - prev)
++            // If clock went strictly up by itself, increment must be at least (curr - prev).
++            // Otherwise require a clear >= 2.5 s elapsed-adjusted gain so 1 s MM:SS rounding and
++            // detection/network lag do not invent +1/+2 s increments on 0-increment games (which skews v3.5 opp time).
 +            val rawGain = currMyClockMs - prevMyClockMs
 +            val estimatedInc = rawGain + elapsed
-+            if (rawGain >= 500L || (elapsed >= 500L && estimatedInc >= 800L && currMyClockMs >= prevMyClockMs - elapsed + 800L)) {
++            if (rawGain >= 500L || (elapsed >= 500L && estimatedInc >= 2500L && currMyClockMs >= prevMyClockMs - elapsed + 2500L)) {
 +                val roundedSec = (estimatedInc / 1000.0).roundToLong()
 +                if (roundedSec in 1L..60L) {
 +                    val candidate = roundedSec * 1000L
@@ -12404,10 +12445,10 @@ index b7dfbf0..e457d44 100644
      }
  }
 diff --git a/overlay-reviewer/app/src/main/java/com/chess/overlay/ScreenBoardTracker.kt b/overlay-reviewer/app/src/main/java/com/chess/overlay/ScreenBoardTracker.kt
-index 3fbd6bc..26b34de 100644
+index 3fbd6bc..365564b 100644
 --- a/overlay-reviewer/app/src/main/java/com/chess/overlay/ScreenBoardTracker.kt
 +++ b/overlay-reviewer/app/src/main/java/com/chess/overlay/ScreenBoardTracker.kt
-@@ -18,62 +18,127 @@ import kotlinx.coroutines.SupervisorJob
+@@ -18,62 +18,136 @@ import kotlinx.coroutines.SupervisorJob
  import kotlinx.coroutines.delay
  import kotlinx.coroutines.isActive
  import kotlinx.coroutines.launch
@@ -12451,6 +12492,7 @@ index 3fbd6bc..26b34de 100644
 +        private const val MAX_UNRECOGNIZED_SCANS = 8 // ~3.2 s effective grace (pendingBoardSignature resets each even frame, so 8 counts ≈ 16 scans)
 +        private const val STARTPOS_NO_CLOCK_HOLD_MS = 5_000L
 +        private const val BOARD_NOT_FOUND_SCANS = 10
++        private const val FRAME_STATS_INTERVAL_MS = 60_000L
 +        private val STANDARD_STARTING_SECS = longArrayOf(15, 30, 45, 60, 120, 180, 240, 300, 420, 480, 600, 900, 1200, 1800, 2700, 3600)
      }
  
@@ -12500,10 +12542,10 @@ index 3fbd6bc..26b34de 100644
 +    private var lastLogEntryId: String? = null
 +    @Volatile
 +    private var needsNewGame = false
++    @Volatile
++    private var gameOver = false
      @Volatile
 -    var timingMode: PreferencesManager.TimingMode = PreferencesManager.getTimingMode(context)
-+    private var gameOver = false
-+    @Volatile
 +    private var gameResigned = false
 +    @Volatile
 +    private var lastGameStatus = "Waiting for a new game"
@@ -12536,6 +12578,14 @@ index 3fbd6bc..26b34de 100644
 +    private var midGameStartposLogged = false
      private var pendingBoardSignature: String? = null
      private var pollJob: Job? = null
++    private var frameStatsJob: Job? = null
++    private val framesAcquired = AtomicLong(0L)
++    private val framesNull = AtomicLong(0L)
++    private val framesSkippedLock = AtomicLong(0L)
++    private val framesBmpNull = AtomicLong(0L)
++    private val framesNoBoard = AtomicLong(0L)
++    private val framesWithBoard = AtomicLong(0L)
++    private val framesErrors = AtomicLong(0L)
 +    private var lastResultScanAtMs = 0L
 +    @Volatile
 +    private var resultScanInFlight = false
@@ -12546,7 +12596,7 @@ index 3fbd6bc..26b34de 100644
  
      private val projectionCallback = object : MediaProjection.Callback() {
          override fun onStop() {
-@@ -84,9 +149,36 @@ class ScreenBoardTracker(
+@@ -84,9 +158,36 @@ class ScreenBoardTracker(
  
      fun start() {
          Log.i(TAG, "Starting ScreenBoardTracker (${screenWidth}x$screenHeight @ $screenDensityDpi dpi)")
@@ -12584,7 +12634,7 @@ index 3fbd6bc..26b34de 100644
          }
  
          mediaProjection.registerCallback(projectionCallback, Handler(Looper.getMainLooper()))
-@@ -94,7 +186,7 @@ class ScreenBoardTracker(
+@@ -94,7 +195,7 @@ class ScreenBoardTracker(
          imageReader = reader
  
          virtualDisplay = mediaProjection.createVirtualDisplay(
@@ -12593,9 +12643,40 @@ index 3fbd6bc..26b34de 100644
              screenWidth,
              screenHeight,
              screenDensityDpi,
-@@ -118,29 +210,46 @@ class ScreenBoardTracker(
+@@ -110,37 +211,77 @@ class ScreenBoardTracker(
+                 try {
+                     captureAndProcess()
+                 } catch (e: Exception) {
++                    framesErrors.incrementAndGet()
+                     Log.e(TAG, "Error in capture loop", e)
+                 }
+             }
+         }
++
++        frameStatsJob = trackerScope.launch {
++            while (isActive) {
++                delay(FRAME_STATS_INTERVAL_MS)
++                logFrameStats()
++            }
++        }
++    }
++
++    private fun logFrameStats() {
++        UciLogger.log(
++            "FRAME_STATS acquired=${framesAcquired.getAndSet(0L)} " +
++                "null=${framesNull.getAndSet(0L)} " +
++                "skipped_lock=${framesSkippedLock.getAndSet(0L)} " +
++                "bmp_null=${framesBmpNull.getAndSet(0L)} " +
++                "no_board=${framesNoBoard.getAndSet(0L)} " +
++                "board=${framesWithBoard.getAndSet(0L)} " +
++                "err=${framesErrors.getAndSet(0L)} " +
++                "hasBoard=$hasActiveBoard boardNotFound=$boardNotFound " +
++                "needsNewGame=$needsNewGame plies=${moveList.size} state=${engine.currentState}"
++        )
+     }
  
      fun stop() {
++        frameStatsJob?.cancel()
          pollJob?.cancel()
 +        try {
 +            runBlocking {
@@ -12653,7 +12734,7 @@ index 3fbd6bc..26b34de 100644
      }
  
      fun getSquareBounds(sq: String): Rect {
-@@ -148,30 +257,176 @@ class ScreenBoardTracker(
+@@ -148,78 +289,387 @@ class ScreenBoardTracker(
          return ChessBoardState.getSquareRect(sq, bb.left, bb.top, bb.right, bb.bottom, userIsWhite)
      }
  
@@ -12829,11 +12910,11 @@ index 3fbd6bc..26b34de 100644
 +            GameOutcome.WHITE_CHECKMATE -> {
 +                val res = if (userIsWhite) "Moodfish won" else "Opponent won"
 +                Triple(res, "checkmate", "Game over: $res (checkmate)")
-+            }
+             }
 +            GameOutcome.BLACK_CHECKMATE -> {
 +                val res = if (userIsWhite) "Opponent won" else "Moodfish won"
 +                Triple(res, "checkmate", "Game over: $res (checkmate)")
-             }
++            }
 +            GameOutcome.STALEMATE -> Triple("Draw", "stalemate", "Game over: Draw (stalemate)")
 +            GameOutcome.NONE -> return false
          }
@@ -12847,17 +12928,39 @@ index 3fbd6bc..26b34de 100644
      }
  
      private suspend fun captureAndProcess() {
-@@ -186,7 +441,8 @@ class ScreenBoardTracker(
-             } ?: return
+-        if (!scanMutex.tryLock()) return
++        if (!scanMutex.tryLock()) {
++            framesSkippedLock.incrementAndGet()
++            return
++        }
+         try {
+             val reader = imageReader ?: return
+-            val image = reader.acquireLatestImage() ?: return
++            val image = reader.acquireLatestImage() ?: run {
++                framesNull.incrementAndGet()
++                return
++            }
++            framesAcquired.incrementAndGet()
+             val bitmap = try {
+                 imageToBitmap(image)
+             } finally {
+                 image.close()
+-            } ?: return
++            } ?: run {
++                framesBmpNull.incrementAndGet()
++                return
++            }
  
              val bubbleRect = OverlayService.instance?.getBubbleScreenRect()
 -            val detected = vision.detectBoard(bitmap, bubbleRect)
 +            val arrowMask = OverlayService.instance?.getArrowMask()
 +            val detected = vision.detectBoard(bitmap, bubbleRect, arrowMask)
              if (detected == null) {
++                framesNoBoard.incrementAndGet()
                  onNoBoardDetected()
                  return
-@@ -194,32 +450,182 @@ class ScreenBoardTracker(
+             }
++            framesWithBoard.incrementAndGet()
  
              boardBounds = detected.bounds
              consecutiveNoBoardScans = 0
@@ -13047,7 +13150,7 @@ index 3fbd6bc..26b34de 100644
                  val sig = colorSignature(detected)
                  if (sig != pendingBoardSignature) {
                      pendingBoardSignature = sig
-@@ -227,27 +633,65 @@ class ScreenBoardTracker(
+@@ -227,27 +677,65 @@ class ScreenBoardTracker(
                  }
                  pendingBoardSignature = null
  
@@ -13125,7 +13228,7 @@ index 3fbd6bc..26b34de 100644
              val sig = colorSignature(detected)
              if (sig != pendingBoardSignature) {
                  pendingBoardSignature = sig
-@@ -255,114 +699,302 @@ class ScreenBoardTracker(
+@@ -255,114 +743,302 @@ class ScreenBoardTracker(
              }
              pendingBoardSignature = null
  
@@ -13499,7 +13602,7 @@ index 3fbd6bc..26b34de 100644
          if (consecutiveNoBoardScans < 2) return
  
          if (hasActiveBoard) {
-@@ -371,16 +1003,23 @@ class ScreenBoardTracker(
+@@ -371,16 +1047,23 @@ class ScreenBoardTracker(
              OverlayService.instance?.setBoardVisible(false)
          }
  
@@ -13526,7 +13629,7 @@ index 3fbd6bc..26b34de 100644
              OverlayService.instance?.clearReview()
          }
      }
-@@ -423,10 +1062,17 @@ class ScreenBoardTracker(
+@@ -423,10 +1106,17 @@ class ScreenBoardTracker(
          buffer.rewind()
          padded.copyPixelsFromBuffer(buffer)
  
@@ -13548,7 +13651,7 @@ index 3fbd6bc..26b34de 100644
      }
  
      private fun buildStartingBoard(): Map<String, Char> {
-@@ -443,10 +1089,51 @@ class ScreenBoardTracker(
+@@ -443,10 +1133,51 @@ class ScreenBoardTracker(
          return board
      }
  
@@ -13602,7 +13705,7 @@ index 3fbd6bc..26b34de 100644
          val snap = BoardSnapshot(
              board = HashMap(squares),
              sideToMoveIsWhite = sideToMoveIsWhite,
-@@ -457,8 +1144,15 @@ class ScreenBoardTracker(
+@@ -457,8 +1188,15 @@ class ScreenBoardTracker(
          currentSnapshot = snap
          history.clear()
          history.addLast(snap)
@@ -13620,7 +13723,7 @@ index 3fbd6bc..26b34de 100644
          }
      }
  
-@@ -489,89 +1183,220 @@ class ScreenBoardTracker(
+@@ -489,89 +1227,220 @@ class ScreenBoardTracker(
          )
      }
  
@@ -14511,256 +14614,3 @@ index 3f928ff..de8b520 100644
 -    <string name="accessibility_service_desc">Inspects chess board squares in Chess.com to provide real-time retrospective move reviews.</string>
 +    <string name="app_name">Moodfish Overlay</string>
  </resources>
-diff --git a/overlay-reviewer/app/src/main/java/com/chess/overlay/MaiaQnnServer.kt b/overlay-reviewer/app/src/main/java/com/chess/overlay/MaiaQnnServer.kt
-new file mode 100644
-index 0000000..5807d47
---- /dev/null
-+++ b/overlay-reviewer/app/src/main/java/com/chess/overlay/MaiaQnnServer.kt
-@@ -0,0 +1,154 @@
-+package com.chess.overlay
-+
-+import android.content.Context
-+import android.util.Log
-+import java.io.File
-+
-+/**
-+ * In-process JNI host for Maia-3 79M Hexagon NPU inference via ORT-QNN (FP16, split-nopow graph).
-+ * Runs inside the app's classloader namespace so <uses-native-library libcdsprpc.so> applies.
-+ * ON by default when the "AI chip" setting is enabled; falls back to 79M CPU if disabled or init fails.
-+ */
-+object MaiaQnnServer {
-+    private const val TAG = "MaiaQnnServer"
-+    private const val DEFAULT_MODEL = "maia3-79m"
-+    private const val DEFAULT_DEVICE = "qnn-htp-fp16"
-+    private const val DEFAULT_CKPT = "libmaia3_79m.so"
-+    private const val GRAPH_ASSET = "maia3-79m-split-nopow.graph"
-+    private const val CTX_FILE = "maia79_snp_htp_fp16.onnx"
-+    private const val DEFAULT_EXTRA_OPTS = "rpc_control_latency=100;qnn_context_priority=high;htp_performance_mode=burst"
-+    private const val SOCK_NAME = "maia_qnn.sock"
-+
-+    @Volatile
-+    private var libLoaded = false
-+    @Volatile
-+    private var acceptThread: Thread? = null
-+    @Volatile
-+    var activeSocketPath: String? = null
-+        private set
-+
-+    private fun ensureLibraryLoaded() {
-+        if (!libLoaded) {
-+            synchronized(this) {
-+                if (!libLoaded) {
-+                    System.loadLibrary("maia_qnn_jni")
-+                    libLoaded = true
-+                }
-+            }
-+        }
-+    }
-+
-+    private external fun nativeInit(
-+        nativeDir: String,
-+        ckptPath: String,
-+        device: String,
-+        cachePath: String,
-+        graphPath: String,
-+        sockPath: String
-+    ): String
-+
-+    private external fun nativeInitEx(
-+        nativeDir: String,
-+        ckptPath: String,
-+        modelName: String,
-+        device: String,
-+        cachePath: String,
-+        graphPath: String,
-+        sockPath: String,
-+        extraOpts: String
-+    ): String
-+
-+    private external fun nativeAcceptLoop()
-+
-+    private external fun nativeStopServer()
-+
-+    fun start(context: Context): String? = startEx(
-+        context = context,
-+        modelName = DEFAULT_MODEL,
-+        device = DEFAULT_DEVICE,
-+        ckptOverride = null,
-+        graphOverride = null,
-+        cacheName = CTX_FILE,
-+        extraOpts = DEFAULT_EXTRA_OPTS
-+    )
-+
-+    fun startEx(
-+        context: Context,
-+        modelName: String,
-+        device: String,
-+        ckptOverride: String? = null,
-+        graphOverride: String? = null,
-+        cacheName: String? = CTX_FILE,
-+        extraOpts: String = ""
-+    ): String? {
-+        synchronized(this) {
-+            stop()
-+            return try {
-+                ensureLibraryLoaded()
-+                val nativeDir = context.applicationInfo.nativeLibraryDir
-+                val ckpt = if (!ckptOverride.isNullOrEmpty()) ckptOverride else File(nativeDir, DEFAULT_CKPT).absolutePath
-+                val graphPath = if (!graphOverride.isNullOrEmpty()) {
-+                    graphOverride
-+                } else {
-+                    val graphFile = File(context.filesDir, GRAPH_ASSET)
-+                    if (!graphFile.exists() || graphFile.length() == 0L) {
-+                        context.assets.open(GRAPH_ASSET).use { inp ->
-+                            graphFile.outputStream().use { out -> inp.copyTo(out) }
-+                        }
-+                    }
-+                    graphFile.absolutePath
-+                }
-+                val cachePath = if (!cacheName.isNullOrEmpty()) File(context.filesDir, cacheName).absolutePath else ""
-+                val homeDir = File(context.filesDir, "moodfish_home").apply { mkdirs() }
-+                val sockFile = File(homeDir, SOCK_NAME)
-+
-+                val res = nativeInitEx(
-+                    nativeDir,
-+                    ckpt,
-+                    modelName,
-+                    device,
-+                    cachePath,
-+                    graphPath,
-+                    sockFile.absolutePath,
-+                    extraOpts
-+                )
-+                UciLogger.log("AI_CHIP_INIT $res")
-+                Log.i(TAG, "nativeInitEx -> $res")
-+                if (!res.startsWith("OK ")) {
-+                    return null
-+                }
-+                activeSocketPath = sockFile.absolutePath
-+                val t = Thread({ nativeAcceptLoop() }, "MaiaQnnAccept").apply {
-+                    isDaemon = true
-+                    start()
-+                }
-+                acceptThread = t
-+                sockFile.absolutePath
-+            } catch (e: Throwable) {
-+                Log.e(TAG, "Failed to start MaiaQnnServer", e)
-+                UciLogger.log("AI_CHIP_ERR ${e.javaClass.simpleName}: ${e.message}")
-+                activeSocketPath = null
-+                null
-+            }
-+        }
-+    }
-+
-+    fun stop() {
-+        synchronized(this) {
-+            activeSocketPath = null
-+            if (!libLoaded) return
-+            try {
-+                nativeStopServer()
-+            } catch (e: Throwable) {
-+                Log.w(TAG, "nativeStopServer error: ${e.message}")
-+            }
-+            val t = acceptThread
-+            acceptThread = null
-+            if (t != null) {
-+                try {
-+                    t.join(1000)
-+                } catch (_: InterruptedException) {}
-+            }
-+        }
-+    }
-+}
-diff --git a/overlay-reviewer/app/src/main/java/com/chess/overlay/OverlayTileService.kt b/overlay-reviewer/app/src/main/java/com/chess/overlay/OverlayTileService.kt
-new file mode 100644
-index 0000000..c2276c0
---- /dev/null
-+++ b/overlay-reviewer/app/src/main/java/com/chess/overlay/OverlayTileService.kt
-@@ -0,0 +1,72 @@
-+package com.chess.overlay
-+
-+import android.app.PendingIntent
-+import android.content.ComponentName
-+import android.content.Context
-+import android.content.Intent
-+import android.os.Build
-+import android.service.quicksettings.Tile
-+import android.service.quicksettings.TileService
-+
-+/**
-+ * Quick Settings tile to start or stop the Moodfish overlay.
-+ * Stopping calls stopService directly; starting opens MainActivity so Android's
-+ * MediaProjection permission prompt can run cleanly.
-+ */
-+class OverlayTileService : TileService() {
-+
-+    companion object {
-+        const val EXTRA_START_FROM_TILE = "start_from_qs_tile"
-+
-+        fun requestRefresh(context: Context) {
-+            try {
-+                requestListeningState(
-+                    context.applicationContext,
-+                    ComponentName(context.applicationContext, OverlayTileService::class.java)
-+                )
-+            } catch (_: Exception) {}
-+        }
-+    }
-+
-+    override fun onStartListening() {
-+        super.onStartListening()
-+        syncTile()
-+    }
-+
-+    override fun onClick() {
-+        super.onClick()
-+        if (OverlayService.instance != null) {
-+            stopService(Intent(this, OverlayService::class.java))
-+            syncTile(activeOverride = false)
-+            return
-+        }
-+
-+        val intent = Intent(this, MainActivity::class.java).apply {
-+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-+            putExtra(EXTRA_START_FROM_TILE, true)
-+        }
-+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-+            val pi = PendingIntent.getActivity(
-+                this,
-+                4011,
-+                intent,
-+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-+            )
-+            startActivityAndCollapse(pi)
-+        } else {
-+            @Suppress("DEPRECATION")
-+            startActivityAndCollapse(intent)
-+        }
-+    }
-+
-+    private fun syncTile(activeOverride: Boolean? = null) {
-+        val tile = qsTile ?: return
-+        val running = activeOverride ?: (OverlayService.instance != null)
-+        tile.state = if (running) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-+        tile.label = "Moodfish"
-+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-+            tile.subtitle = if (running) "Running" else "Off"
-+        }
-+        tile.updateTile()
-+    }
-+}
-diff --git a/overlay-reviewer/app/src/main/res/drawable/ic_qs_moodfish.xml b/overlay-reviewer/app/src/main/res/drawable/ic_qs_moodfish.xml
-new file mode 100644
-index 0000000..728c28a
---- /dev/null
-+++ b/overlay-reviewer/app/src/main/res/drawable/ic_qs_moodfish.xml
-@@ -0,0 +1,9 @@
-+<vector xmlns:android="http://schemas.android.com/apk/res/android"
-+    android:width="24dp"
-+    android:height="24dp"
-+    android:viewportWidth="24"
-+    android:viewportHeight="24">
-+    <path
-+        android:fillColor="#FFFFFFFF"
-+        android:pathData="M19,22H5v-2h14v2zM17,10c0,-3.31 -2.69,-6 -6,-6 -0.83,0 -1.62,0.17 -2.35,0.47L7.2,3.02 6.08,4.14l1.14,1.14C6.45,6.12 5.9,7.13 5.55,8.25L4,9.8V12h2.2l1.6,-1.6 1.2,1.2L7,13.6V19h10v-5l-1.5,-1.5c0.95,-0.62 1.5,-1.5 1.5,-2.5z" />
-+</vector>

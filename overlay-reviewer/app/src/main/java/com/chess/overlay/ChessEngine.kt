@@ -46,6 +46,7 @@ class ChessEngine(
         const val NO_CLOCK_MOVETIME_MS = 3000L
         const val MIN_MOVETIME_MS = 2600L // Never send less than 2600 ms
         const val MIN_STUCK_TIMEOUT_MS = 30_000L // Wait at least 30 s (helper restart can take up to 19 s)
+        const val BOARD_DELAY_MS = 2300 // Median SHOW_MOVE->MOVE_USER from owner's real Xiaomi games (n=119, raw 2305 ms, rounded to 50 ms)
     }
 
     private val tag = "MoodfishEngine"
@@ -65,6 +66,8 @@ class ChessEngine(
     private var isGoInFlight = false
     @Volatile
     private var stopSentForCurrentGo = false
+    @Volatile
+    private var pendingReadyDrain = false
     @Volatile
     private var isShuttingDown = false
     @Volatile
@@ -274,12 +277,14 @@ class ChessEngine(
      * - Limited: UCI_LimitStrength true, then UCI_Elo <number>
      * - Full power: UCI_LimitStrength false
      * - Mode: Calm (default) or Persistent
+     * - Board Delay: real hand + detection time (ms), subtracted from wait only
      * - NEVER touch Skill Level
      */
     private fun applyConfigOptionsLocked(out: OutputStreamWriter, config: EngineConfig) {
         val limitOpt = canonicalOptionName("UCI_LimitStrength")
         val eloOpt = canonicalOptionName("UCI_Elo")
         val modeOpt = canonicalOptionName("Mode")
+        val boardDelayOpt = canonicalOptionName("Board Delay")
 
         if (config.fullPower) {
             limitOpt?.let { writeLineLocked(out, "setoption name $it value false") }
@@ -288,6 +293,7 @@ class ChessEngine(
             eloOpt?.let { writeLineLocked(out, "setoption name $it value ${config.elo}") }
         }
         modeOpt?.let { writeLineLocked(out, "setoption name $it value ${config.mode.uciValue}") }
+        boardDelayOpt?.let { writeLineLocked(out, "setoption name $it value ${BOARD_DELAY_MS.coerceIn(0, 5000)}") }
         lastAppliedConfig = config
     }
 
@@ -330,7 +336,9 @@ class ChessEngine(
     private suspend fun drainReadyOkLocked(w: OutputStreamWriter, r: BufferedReader, timeoutMs: Long): Boolean {
         return try {
             writeLineLocked(w, "isready")
-            readUntilTokenLocked(r, timeoutMs, "readyok")
+            val ok = readUntilTokenLocked(r, timeoutMs, "readyok")
+            if (ok) pendingReadyDrain = false
+            ok
         } catch (e: Exception) {
             UciLogger.log("WARN drainReadyOk failed: ${e.message}")
             false
@@ -452,6 +460,29 @@ class ChessEngine(
                     continue
                 }
 
+                // Drain deferred isready -> readyok before the next position/go (stops v3.5 preparing while keeping prepared results).
+                // Bound the wait on clock games (2-5 s, well above PREP_JOIN_S=1 s) so a hung engine fails fast and adjusts/skips retry.
+                if (pendingReadyDrain) {
+                    val preDrainTimeout = if (activeClockArgs != null) {
+                        minOf(5_000L, maxOf(2_000L, activeClockArgs.myActualClockMs / 2L))
+                    } else {
+                        READY_TIMEOUT_MS
+                    }
+                    val drainedPre = drainReadyOkLocked(w, r, preDrainTimeout)
+                    if (!drainedPre) {
+                        if (isShuttingDown) {
+                            setState(EngineState.NOT_RUNNING)
+                            return@withLock null
+                        }
+                        UciLogger.log("WARN pre-go readyok drain failed/timed out after ${preDrainTimeout}ms; restarting")
+                        setState(EngineState.RESTARTING)
+                        destroyProcessTreeLocked()
+                        continue
+                    }
+                }
+
+                if (shouldAbort() || isShuttingDown) return@withLock null
+
                 val attemptTimeout = if (activeClockArgs != null) {
                     maxOf(MIN_STUCK_TIMEOUT_MS, activeClockArgs.myActualClockMs + 10_000L)
                 } else {
@@ -487,9 +518,11 @@ class ChessEngine(
                     val result = withTimeoutOrNull(attemptTimeout) {
                         deferred.await()
                     }
-                    synchronized(writeLock) {
+                    val wasStopped = synchronized(writeLock) {
+                        val s = stopSentForCurrentGo
                         isGoInFlight = false
                         stopSentForCurrentGo = false
+                        s
                     }
 
                     if (result == null) {
@@ -503,8 +536,8 @@ class ChessEngine(
                         setState(EngineState.RESTARTING)
                         destroyProcessTreeLocked()
                         null
-                    } else {
-                        // Drain isready -> readyok after every bestmove to clear stray stop/info (fixes CHECK.md A7)
+                    } else if (wasStopped || shouldAbort() || activeClockArgs == null) {
+                        // Drain isready -> readyok immediately after stop/abort or non-clock search (CHECK.md A7).
                         val drained = drainReadyOkLocked(w, r, READY_TIMEOUT_MS)
                         if (!drained) {
                             UciLogger.log("WARN post-bestmove readyok drain failed/timed out; restarting")
@@ -517,6 +550,11 @@ class ChessEngine(
                         } else {
                             result
                         }
+                    } else {
+                        // Normal clock-game bestmove: defer isready -> readyok until right before the next position/go
+                        // so Moodfish v3.5 can prepare quietly on the opponent's turn instead of being cancelled immediately.
+                        pendingReadyDrain = true
+                        result
                     }
                 } catch (e: Exception) {
                     synchronized(writeLock) {
@@ -682,6 +720,7 @@ class ChessEngine(
             isEngineReady = false
             isGoInFlight = false
             stopSentForCurrentGo = false
+            pendingReadyDrain = false
             lastAppliedConfig = null
             advertisedOptions = emptySet()
 

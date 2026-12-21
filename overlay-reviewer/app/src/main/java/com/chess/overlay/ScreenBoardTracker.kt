@@ -55,6 +55,7 @@ class ScreenBoardTracker(
         private const val MAX_UNRECOGNIZED_SCANS = 8 // ~3.2 s effective grace (pendingBoardSignature resets each even frame, so 8 counts ≈ 16 scans)
         private const val STARTPOS_NO_CLOCK_HOLD_MS = 5_000L
         private const val BOARD_NOT_FOUND_SCANS = 10
+        private const val FRAME_STATS_INTERVAL_MS = 60_000L
         private val STANDARD_STARTING_SECS = longArrayOf(15, 30, 45, 60, 120, 180, 240, 300, 420, 480, 600, 900, 1200, 1800, 2700, 3600)
     }
 
@@ -132,6 +133,14 @@ class ScreenBoardTracker(
     private var midGameStartposLogged = false
     private var pendingBoardSignature: String? = null
     private var pollJob: Job? = null
+    private var frameStatsJob: Job? = null
+    private val framesAcquired = AtomicLong(0L)
+    private val framesNull = AtomicLong(0L)
+    private val framesSkippedLock = AtomicLong(0L)
+    private val framesBmpNull = AtomicLong(0L)
+    private val framesNoBoard = AtomicLong(0L)
+    private val framesWithBoard = AtomicLong(0L)
+    private val framesErrors = AtomicLong(0L)
     private var lastResultScanAtMs = 0L
     @Volatile
     private var resultScanInFlight = false
@@ -202,13 +211,36 @@ class ScreenBoardTracker(
                 try {
                     captureAndProcess()
                 } catch (e: Exception) {
+                    framesErrors.incrementAndGet()
                     Log.e(TAG, "Error in capture loop", e)
                 }
             }
         }
+
+        frameStatsJob = trackerScope.launch {
+            while (isActive) {
+                delay(FRAME_STATS_INTERVAL_MS)
+                logFrameStats()
+            }
+        }
+    }
+
+    private fun logFrameStats() {
+        UciLogger.log(
+            "FRAME_STATS acquired=${framesAcquired.getAndSet(0L)} " +
+                "null=${framesNull.getAndSet(0L)} " +
+                "skipped_lock=${framesSkippedLock.getAndSet(0L)} " +
+                "bmp_null=${framesBmpNull.getAndSet(0L)} " +
+                "no_board=${framesNoBoard.getAndSet(0L)} " +
+                "board=${framesWithBoard.getAndSet(0L)} " +
+                "err=${framesErrors.getAndSet(0L)} " +
+                "hasBoard=$hasActiveBoard boardNotFound=$boardNotFound " +
+                "needsNewGame=$needsNewGame plies=${moveList.size} state=${engine.currentState}"
+        )
     }
 
     fun stop() {
+        frameStatsJob?.cancel()
         pollJob?.cancel()
         try {
             runBlocking {
@@ -430,23 +462,35 @@ class ScreenBoardTracker(
     }
 
     private suspend fun captureAndProcess() {
-        if (!scanMutex.tryLock()) return
+        if (!scanMutex.tryLock()) {
+            framesSkippedLock.incrementAndGet()
+            return
+        }
         try {
             val reader = imageReader ?: return
-            val image = reader.acquireLatestImage() ?: return
+            val image = reader.acquireLatestImage() ?: run {
+                framesNull.incrementAndGet()
+                return
+            }
+            framesAcquired.incrementAndGet()
             val bitmap = try {
                 imageToBitmap(image)
             } finally {
                 image.close()
-            } ?: return
+            } ?: run {
+                framesBmpNull.incrementAndGet()
+                return
+            }
 
             val bubbleRect = OverlayService.instance?.getBubbleScreenRect()
             val arrowMask = OverlayService.instance?.getArrowMask()
             val detected = vision.detectBoard(bitmap, bubbleRect, arrowMask)
             if (detected == null) {
+                framesNoBoard.incrementAndGet()
                 onNoBoardDetected()
                 return
             }
+            framesWithBoard.incrementAndGet()
 
             boardBounds = detected.bounds
             consecutiveNoBoardScans = 0

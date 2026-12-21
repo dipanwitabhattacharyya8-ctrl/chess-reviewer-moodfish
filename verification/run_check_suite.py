@@ -142,25 +142,32 @@ class Device:
 
     def find_button_center(self, label: str, max_swipes: int = 4) -> Optional[Tuple[int, int]]:
         pat = rf'text="{re.escape(label)}"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"'
-        xml = self.dump_xml()
-        m = re.search(pat, xml)
-        if m:
-            return (int(m.group(1)) + int(m.group(3))) // 2, (int(m.group(2)) + int(m.group(4))) // 2
-        # Swipe down toward bottom first, then back up toward top (relative to display size)
+        y_min = int(self.screen_h * 0.10)
+        y_max = int(self.screen_h * 0.90)
+        def usable_match(xml_text: str) -> Optional[Tuple[int, int]]:
+            m = re.search(pat, xml_text)
+            if m:
+                y1, y2 = int(m.group(2)), int(m.group(4))
+                if y1 >= y_min and y2 <= y_max:
+                    return (int(m.group(1)) + int(m.group(3))) // 2, (y1 + y2) // 2
+            return None
+        hit = usable_match(self.dump_xml())
+        if hit:
+            return hit
+        # Swipe gently (~30% of display height) so tall buttons never skip past the safe 10%-90% band
         sx = self.screen_w // 2
-        y_hi = int(self.screen_h * 0.78)
-        y_lo = int(self.screen_h * 0.22)
+        y_hi = int(self.screen_h * 0.68)
+        y_lo = int(self.screen_h * 0.38)
         for direction in ("down", "up"):
-            for _ in range(max_swipes):
+            for _ in range(max_swipes * 2):
                 if direction == "down":
                     self.sh("input", "swipe", str(sx), str(y_hi), str(sx), str(y_lo), "260")
                 else:
                     self.sh("input", "swipe", str(sx), str(y_lo), str(sx), str(y_hi), "260")
                 time.sleep(0.35)
-                xml = self.dump_xml()
-                m = re.search(pat, xml)
-                if m:
-                    return (int(m.group(1)) + int(m.group(3))) // 2, (int(m.group(2)) + int(m.group(4))) // 2
+                hit = usable_match(self.dump_xml())
+                if hit:
+                    return hit
         return None
 
     def bring_main_to_front(self) -> None:
@@ -200,6 +207,16 @@ class Device:
             if substr in chunk:
                 return True, chunk
             time.sleep(0.35)
+        return False, self.read_log()[since_len:]
+
+    def wait_for_any_log(self, substrs: Tuple[str, ...], since_len: int, timeout: float) -> Tuple[bool, str]:
+        cap = min(timeout, MAX_WAIT_PER_TEST_S)
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < cap:
+            chunk = self.read_log()[since_len:]
+            if any(s in chunk for s in substrs):
+                return True, chunk
+            time.sleep(0.25)
         return False, self.read_log()[since_len:]
 
     def dump_xml(self) -> str:
@@ -652,12 +669,13 @@ def test_app_flow(dev: Device) -> List[Dict]:
                 stray_stops += 1
         elif "<<< bestmove " in line:
             in_go = False
-            # Look ahead up to 10 lines for >>> isready and <<< readyok before next >>> position / >>> go
-            window = all_lines[i + 1 : i + 12]
+            # Scan forward until the next >>> position / >>> go (in v3.5 clock games, isready->readyok is deferred
+            # until right before the next position/go so opponent-turn preparing is not cancelled right after bestmove).
+            # A trailing bestmove with no subsequent position/go yet is still pending its next turn's drain.
             saw_isready = False
             saw_readyok = False
             saw_next_pos = False
-            for w in window:
+            for w in all_lines[i + 1 :]:
                 if ">>> isready" in w:
                     saw_isready = True
                 elif saw_isready and "<<< readyok" in w:
@@ -666,7 +684,7 @@ def test_app_flow(dev: Device) -> List[Dict]:
                 elif ">>> position " in w or ">>> go " in w:
                     saw_next_pos = True
                     break
-            if saw_next_pos or not (saw_isready and saw_readyok):
+            if saw_next_pos and not (saw_isready and saw_readyok):
                 missing_drain += 1
         elif "DISCARD_STOPPED_BESTMOVE" in line:
             discard_count += 1
@@ -872,7 +890,7 @@ def test_app_flow(dev: Device) -> List[Dict]:
     if pids_a5:
         dev.sh("run-as", PKG, "kill", "-STOP", str(pids_a5[0]))
     dev.play("e7e5", 0.25)
-    ok_g5, _ = dev.wait_for_log(">>> go wtime ", l_a5, 20.0)
+    ok_g5, _ = dev.wait_for_any_log((">>> isready", ">>> go wtime "), l_a5, 20.0)
     if ok_g5 and pids_a5:
         time.sleep(1.5)
         dev.sh("run-as", PKG, "kill", "-9", str(pids_a5[0]))
@@ -897,7 +915,7 @@ def test_app_flow(dev: Device) -> List[Dict]:
     if pids_a5b:
         dev.sh("run-as", PKG, "kill", "-STOP", str(pids_a5b[0]))
     dev.play("e7e5", 0.25)
-    ok_g5b, _ = dev.wait_for_log(">>> go wtime ", l_a5b, 20.0)
+    ok_g5b, _ = dev.wait_for_any_log((">>> isready", ">>> go wtime "), l_a5b, 20.0)
     if ok_g5b and pids_a5b:
         time.sleep(1.5)
         dev.sh("run-as", PKG, "kill", "-9", str(pids_a5b[0]))

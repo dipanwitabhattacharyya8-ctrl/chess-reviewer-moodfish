@@ -1,0 +1,389 @@
+{
+  "serial": "31434eac",
+  "board_delay": 2300,
+  "timestamp": "2026-12-22T01:29:22+0530",
+  "handshake_idle": {
+    "passed": true,
+    "board_delay_option": "option name Board Delay type spin default 0 min 0 max 5000",
+    "board_delay_ok": true,
+    "maia_ready_ok": true,
+    "r1": {
+      "move": "c7c5",
+      "dbg_raw": "info string moodfish book phase opening blunders_left 0 tilt 0 think 1595 wait 1595 ordinary guess wrong",
+      "stray": 0
+    },
+    "r2": {
+      "move": "e7e6",
+      "dbg_raw": "info string moodfish book phase opening blunders_left 0 tilt 0 think 907 wait 907 ordinary guess wrong opp 12000",
+      "opp_ms": 12000,
+      "stray": 0
+    },
+    "r3": {
+      "move": "d7d6",
+      "dbg_raw": "info string moodfish book phase opening blunders_left 0 tilt 0 think 2738 wait 2738 ordinary guess wrong opp 1000",
+      "opp_ms": 1000,
+      "stray": 0
+    },
+    "opp_ms_ok": true,
+    "stray_total": 0,
+    "stray_after_idle": [],
+    "cpu_idle": {
+      "ok": true,
+      "avg_cpu_pct": 0.0,
+      "max_cpu_pct": 0.0,
+      "per_second_pct": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "proc_count_start": 5,
+      "proc_count_end": 5,
+      "clk_tck": 100
+    }
+  },
+  "obvious": {
+    "passed": true,
+    "stray_total": 0,
+    "cases": [
+      {
+        "case": "mate_in_one",
+        "move": "e1e8",
+        "dbg_raw": "info string moodfish mate phase endgame elo 1998 window 870 blunders_left 0 tilt 0 think 3026 wait 2000 obvious mate_in_one guess wrong",
+        "dbg": {
+          "kind": "mate",
+          "tags": [],
+          "think": 3026,
+          "wait": 2000,
+          "source": "obvious",
+          "wait_kind": "mate_in_one",
+          "guess": "wrong"
+        },
+        "stray": 0
+      },
+      {
+        "case": "free_major_Q",
+        "move": "e1e5",
+        "dbg_raw": "info string moodfish normal phase endgame elo 1961 window 848 blunders_left 0 tilt 0 think 12345 wait 4822 obvious free_major guess wrong",
+        "dbg": {
+          "kind": "normal",
+          "tags": [],
+          "think": 12345,
+          "wait": 4822,
+          "source": "obvious",
+          "wait_kind": "free_major",
+          "guess": "wrong"
+        },
+        "stray": 0
+      },
+      {
+        "case": "recapture_nonbook",
+        "move": "d1d4",
+        "dbg_raw": "info string moodfish normal phase endgame elo 2014 window 856 blunders_left 0 tilt 0 think 1698 wait 1000 obvious recapture guess wrong",
+        "dbg": {
+          "kind": "normal",
+          "tags": [],
+          "think": 1698,
+          "wait": 1000,
+          "source": "obvious",
+          "wait_kind": "recapture",
+          "guess": "wrong"
+        },
+        "stray": 0
+      },
+      {
+        "case": "finishing_mate_step1",
+        "move": "e2e7",
+        "dbg_raw": "info string moodfish normal phase endgame elo 2005 window 864 blunders_left 0 tilt 0 think 11604 wait 11604 ordinary guess wrong",
+        "dbg": {
+          "kind": "normal",
+          "tags": [],
+          "think": 11604,
+          "wait": 11604,
+          "source": "ordinary",
+          "guess": "wrong"
+        },
+        "stray": 0
+      },
+      {
+        "case": "finishing_mate_step2",
+        "move": "e7f8",
+        "dbg_raw": "info string moodfish mate phase endgame elo 2005 window 864 blunders_left 0 tilt 0 think 7638 wait 7638 obvious mate_in_one guess wrong opp 2000",
+        "dbg": {
+          "kind": "mate",
+          "tags": [],
+          "think": 7638,
+          "wait": 7638,
+          "source": "obvious",
+          "wait_kind": "mate_in_one",
+          "guess": "wrong",
+          "opp": 2000
+        },
+        "stray": 0
+      },
+      {
+        "case": "real_wait_mate_in_one_bd2300",
+        "move": "e1e8",
+        "ms": 7932.4,
+        "dbg_raw": "info string moodfish mate phase endgame elo 1968 window 880 blunders_left 0 tilt 0 think 10274 wait 10274 obvious mate_in_one guess wrong",
+        "stray": 0
+      }
+    ]
+  },
+  "pace": {
+    "passed": true,
+    "stray_total": 0,
+    "runs": [
+      {
+        "tc": "600+0",
+        "level": 800,
+        "games": 2,
+        "sides_measured": 4,
+        "mean_pace_s": 10.42,
+        "r24_range_s": [
+          4.5,
+          14.0
+        ],
+        "in_range": true,
+        "sources": {
+          "ordinary": 23,
+          "opp": 86,
+          "obvious": 15
+        },
+        "opp_bins": {
+          "0-1s": {
+            "n": 6,
+            "med_s": 2.25
+          },
+          "2-3s": {
+            "n": 16,
+            "med_s": 6.48
+          },
+          "4-7s": {
+            "n": 26,
+            "med_s": 8.59
+          },
+          "8-15s": {
+            "n": 21,
+            "med_s": 7.82
+          },
+          "16s+": {
+            "n": 17,
+            "med_s": 13.7
+          }
+        }
+      },
+      {
+        "tc": "600+0",
+        "level": 1500,
+        "games": 2,
+        "sides_measured": 4,
+        "mean_pace_s": 10.46,
+        "r24_range_s": [
+          4.5,
+          14.0
+        ],
+        "in_range": true,
+        "sources": {
+          "ordinary": 24,
+          "opp": 81,
+          "obvious": 19
+        },
+        "opp_bins": {
+          "0-1s": {
+            "n": 10,
+            "med_s": 7.14
+          },
+          "2-3s": {
+            "n": 15,
+            "med_s": 5.46
+          },
+          "4-7s": {
+            "n": 27,
+            "med_s": 6.04
+          },
+          "8-15s": {
+            "n": 13,
+            "med_s": 6.07
+          },
+          "16s+": {
+            "n": 16,
+            "med_s": 12.04
+          }
+        }
+      },
+      {
+        "tc": "600+0",
+        "level": 2300,
+        "games": 2,
+        "sides_measured": 4,
+        "mean_pace_s": 12.22,
+        "r24_range_s": [
+          4.5,
+          14.0
+        ],
+        "in_range": true,
+        "sources": {
+          "ordinary": 22,
+          "opp": 87,
+          "obvious": 15
+        },
+        "opp_bins": {
+          "0-1s": {
+            "n": 11,
+            "med_s": 3.69
+          },
+          "2-3s": {
+            "n": 15,
+            "med_s": 5.43
+          },
+          "4-7s": {
+            "n": 24,
+            "med_s": 7.04
+          },
+          "8-15s": {
+            "n": 20,
+            "med_s": 8.06
+          },
+          "16s+": {
+            "n": 17,
+            "med_s": 22.53
+          }
+        }
+      },
+      {
+        "tc": "300+0",
+        "level": 800,
+        "games": 2,
+        "sides_measured": 4,
+        "mean_pace_s": 6.08,
+        "r24_range_s": [
+          3.3,
+          9.0
+        ],
+        "in_range": true,
+        "sources": {
+          "ordinary": 23,
+          "opp": 87,
+          "obvious": 14
+        },
+        "opp_bins": {
+          "0-1s": {
+            "n": 7,
+            "med_s": 2.81
+          },
+          "2-3s": {
+            "n": 24,
+            "med_s": 4.39
+          },
+          "4-7s": {
+            "n": 32,
+            "med_s": 4.75
+          },
+          "8-15s": {
+            "n": 16,
+            "med_s": 8.37
+          },
+          "16s+": {
+            "n": 8,
+            "med_s": 4.53
+          }
+        }
+      },
+      {
+        "tc": "300+0",
+        "level": 1500,
+        "games": 2,
+        "sides_measured": 4,
+        "mean_pace_s": 5.81,
+        "r24_range_s": [
+          3.3,
+          9.0
+        ],
+        "in_range": true,
+        "sources": {
+          "ordinary": 23,
+          "opp": 83,
+          "obvious": 18
+        },
+        "opp_bins": {
+          "0-1s": {
+            "n": 8,
+            "med_s": 5.31
+          },
+          "2-3s": {
+            "n": 25,
+            "med_s": 3.5
+          },
+          "4-7s": {
+            "n": 31,
+            "med_s": 4.98
+          },
+          "8-15s": {
+            "n": 12,
+            "med_s": 6.83
+          },
+          "16s+": {
+            "n": 7,
+            "med_s": 3.97
+          }
+        }
+      },
+      {
+        "tc": "300+0",
+        "level": 2300,
+        "games": 2,
+        "sides_measured": 4,
+        "mean_pace_s": 6.66,
+        "r24_range_s": [
+          3.3,
+          9.0
+        ],
+        "in_range": true,
+        "sources": {
+          "ordinary": 22,
+          "opp": 88,
+          "obvious": 14
+        },
+        "opp_bins": {
+          "0-1s": {
+            "n": 13,
+            "med_s": 3.21
+          },
+          "2-3s": {
+            "n": 21,
+            "med_s": 4.57
+          },
+          "4-7s": {
+            "n": 35,
+            "med_s": 4.86
+          },
+          "8-15s": {
+            "n": 12,
+            "med_s": 10.25
+          },
+          "16s+": {
+            "n": 7,
+            "med_s": 8.79
+          }
+        }
+      }
+    ]
+  }
+}

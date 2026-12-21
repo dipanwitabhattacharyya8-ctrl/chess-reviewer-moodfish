@@ -1,6 +1,6 @@
 # STATE.md — Moodfish / Chess Reviewer (One-Page Status)
 
-Updated: 2026-12-21 (`v1.1.0` shipped & tagged; Job 5c complete on both phones; `20/20 PASS` on Xiaomi 17 USB and OnePlus 13 Wi-Fi).
+Updated: 2026-12-22 (`v1.2.0` shipped & tagged; Job 5d complete on both phones with engine v3.5; `20/20 PASS` + `9/9 0 late` + `6/6` pace cells on Xiaomi 17 USB and OnePlus 13 Wi-Fi).
 
 ## Done
 - **Jobs 1–2 (`REPORT.md`, `REVIEW.md`, `FEASIBILITY.md`):** Verified `Harshvdev/chess-guide` `v1.0` (`82ce863`) claims/bugs; picked bundled native ARM64 (`android-engine-v3.3`).
@@ -20,14 +20,25 @@ Updated: 2026-12-21 (`v1.1.0` shipped & tagged; Job 5c complete on both phones; 
     - Xiaomi 17 `v1.1.0` USB: **`20/20 PASS`** (`check_suite_xi_v110_r2.json`, `A3 50/50 med=2.31 s`, `A8 npu_ok=True no_standin=True`), `test_arrows_and_dots.py` **PASS**, `79M HTP` **`9/9 0 late`** (`levels_xi_79m_htp.json`), `79M CPU fallback` **`9/9 0 late`** (`levels_xi_79m_cpu_fallback.json`).
     - OnePlus 13 `v1.1.0` Wi-Fi: **`20/20 PASS`** (`check_suite_oneplus_v110_final.json`, `A3 50/50 med=2.70 s`, `A8 npu_ok=True no_standin=True`).
   - **Cleanup:** Both phones clean (`0` leftover engine procs, `adb reverse` and `/sdcard/ui.xml` removed). Xiaomi `screen_off_timeout=60000`, `stayon false`, `SYSTEM_ALERT_WINDOW=allow`, `POST_NOTIFICATIONS=granted`, `game_log.json` intact. OnePlus `screen_off_timeout=1800000`. HTTP server stopped. `SWAP.diff` regenerated (`14,766` lines, `730,388 B`, zero binaries).
+- **Job 5d & `v1.2.0` (`versionCode 5`, tagged `v1.2.0` on `main`, `memory/jobs/job5d-engine-v3.5.md`):**
+  - **Engine merge & rebuild:** Checkpointed `v1.1.0` Maia-3 79M NPU changes on `repo-v3.3` `npu-maia` (`a9273b4`), merged `origin/duet/v3.5` cleanly (`duet/v3.3-phone` untouched; never pushed `repo-v3.3`), rebuilt `libmfpy_engine.so` (`1,746,387 B`, Python 3.13) with `moodfish/obvious.pyc`, `moodfish/tempo.pyc`, `[tempo.opp_time]`, `prep=true`, and `mate.finish_started=true`. Kept `1.1.0`'s 79M Hexagon NPU (`split-nopow`, default ON) + 79M CPU fallback + 31-byte placeholder + local private `libmf_{book,style,think_time}.so`.
+  - **App changes (`1.2.0`, `469.70 MiB` APK, `INTERNET=False`, `ACCESS_NETWORK_STATE=False`, `VIBRATE=False`):**
+    - `Board Delay = 2300 ms` on both phones (median `SHOW_MOVE` → `MOVE_USER` from all 7 real owner games in `verification/xiaomi_bug_1558/moodfish_uci.log`, `n=119`, raw `2305 ms`; 6 clock-only games `n=96` = `2472 ms`). Exact wall check: `7942.9 ms` vs `10274 - 2300 - 30 = 7944 ms`.
+    - Deferred `isready -> readyok` on normal clock-game `bestmove` until right before next `position`+`go` (bounded `2–5 s` pre-`go` timeout so hung engines fail fast to retry clock-adjust/low-clock-skip) so v3.5's opponent-turn preparing isn't cancelled immediately; immediate drain kept on `stop`/abort/non-clock.
+    - Verified `ClockReader.buildGoArgs()` sends `oppClockMs` unmodified on every turn; tightened `inferIncrementMs()` `elapsed`-based threshold `800 -> 2500 ms` (fixed 19 bogus `+1/+2 s` increments out of 152 clock `go` lines in `xiaomi_bug_1558/moodfish_uci.log` that would skew `_opp_think_ms`).
+    - Added 60 s `FRAME_STATS` heartbeat (`acquired`, `null`, `skipped_lock`, `bmp_null`, `no_board`, `board`, `err`, `hasBoard`, `boardNotFound`, `needsNewGame`, `plies`, `state`).
+  - **Verification (`MEAS`):**
+    - OnePlus 13 Wi-Fi: `check_suite_oneplus_v120_r2.json` **`20/20 PASS`** (`A3 50/50 med=2.79 s`, `A8 npu_ok=True`), `v35_oneplus_full.json` (**`0` stray**, **20 s idle CPU `0.0%`**, `opp_ms` OK, `guess right`, `obvious` PASS, **`6/6` pace cells in range**: `600+0` `10.50/10.46/12.19 s`, `300+0` `6.06/5.81/6.69 s`), `FRAME_STATS` verified, `levels_oneplus_v120_htp.json` **`9/9 0 late`** (`6m 05s`, engine `med=2570/max=2594 ms`).
+    - Xiaomi 17 USB: `check_suite_xi_v120_r4.json` **`20/20 PASS`** (`A3 50/50 med=3.01 s`, `A8 npu_ok=True`), `v35_xiaomi_full.json` (**`0` stray**, **20 s idle CPU `0.0%`**, `opp_ms` OK, `obvious` PASS, **`6/6` pace cells in range**: `600+0` `10.42/10.46/12.22 s`, `300+0` `6.08/5.81/6.66 s`), `FRAME_STATS` verified, `levels_xi_v120_htp.json` **`9/9 0 late`** (`5m 06s`, engine `med=2556/max=2560 ms`).
+  - **Harness updates (noted in `DECISIONS.md`):** `A7` deferred-drain scan, `A5`/`A5b` `wait_for_any_log`, `find_button_center` `10%–90%` safe band + gentle `30%` scroll.
+  - **Cleanup:** Both phones clean (`0` leftover engine procs, `adb reverse` and `/sdcard/ui.xml` removed). Xiaomi `screen_off_timeout=60000`, `stayon false`, `SYSTEM_ALERT_WINDOW=allow`, `POST_NOTIFICATIONS=granted`, 5 original `game_log.json` entries intact (+ 4 `2026-12-22 01:08–01:13` `time out` test entries from `A5`/`A5b`). OnePlus `screen_off_timeout=1800000`. HTTP server stopped. `SWAP.diff` regenerated (`14,616` lines, `732,403 B`, zero binaries).
 
 ## Running
-- Nothing running. Installed `v1.1.0` (`versionCode 4`) on both phones.
+- Nothing running. Installed `v1.2.0` (`versionCode 5`) on both phones (`verification/backup_v110.apk` kept locally).
 - *(Reminder: OnePlus 13 USB debugging was enabled with `settings put global adb_enabled 1`; undo: `adb shell settings put global adb_enabled 0`.)*
 
 ## Next
-1. **Job 5d (`1.2.0`):** From branch `docs/engine-v3.4`, wait until Duet pushes engine v3.5 and it passes. **Ask before using Xiaomi 17 again.**
-2. **Job 6 (Efficiency, `HARDWARE-PLAN.md` / `SILICON-MAP.md`):** Energy runs deferred here (`>= 5 min` per cell on a charged, unplugged phone, alternating repeats + idle/overlay-off control).
+1. **Job 6 (Efficiency, `HARDWARE-PLAN.md` / `SILICON-MAP.md`):** Energy runs (incl. v3.5 preparing on vs off) deferred here (`>= 5 min` per cell on a charged, unplugged phone, alternating repeats + idle/overlay-off control).
 
 ## Open Questions
 - OnePlus 13 reboot persistence of `settings_enable_monitor_phantom_procs=false` still pending manual reboot check.

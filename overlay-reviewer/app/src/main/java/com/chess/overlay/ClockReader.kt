@@ -291,10 +291,12 @@ class ClockReader {
         ): Long {
             if (prevMyClockMs == null || currMyClockMs == null) return currentIncMs
             val elapsed = (prevTurnElapsedMs ?: 0L).coerceAtLeast(0L)
-            // If clock went strictly up by itself, increment must be at least (curr - prev)
+            // If clock went strictly up by itself, increment must be at least (curr - prev).
+            // Otherwise require a clear >= 2.5 s elapsed-adjusted gain so 1 s MM:SS rounding and
+            // detection/network lag do not invent +1/+2 s increments on 0-increment games (which skews v3.5 opp time).
             val rawGain = currMyClockMs - prevMyClockMs
             val estimatedInc = rawGain + elapsed
-            if (rawGain >= 500L || (elapsed >= 500L && estimatedInc >= 800L && currMyClockMs >= prevMyClockMs - elapsed + 800L)) {
+            if (rawGain >= 500L || (elapsed >= 500L && estimatedInc >= 2500L && currMyClockMs >= prevMyClockMs - elapsed + 2500L)) {
                 val roundedSec = (estimatedInc / 1000.0).roundToLong()
                 if (roundedSec in 1L..60L) {
                     val candidate = roundedSec * 1000L
