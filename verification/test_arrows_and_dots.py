@@ -127,16 +127,32 @@ def main():
     print(f"[2] Arrow S1 self-interference (4 s idle): clean={s1_clean}")
     ok_all &= s1_clean
 
-    # 3. Startpos with 6 Chess.com-style 14% legal-move dots on empty ranks 3 & 4
-    open_url(f"{BASE}?mid=1&ts={int(time.time())}_mid1", 1.2)
-    l3 = len(read_log())
-    open_url(f"{BASE}?tc=5+5&dots=e3,e4,d3,d4,c3,c4&ts={int(time.time())}_dots", 2.0)
-    ok_d, c3 = wait_log("SHOW_MOVE", l3, 18.0)
+    # 3a. Short mid-game blip (< 1.6 s) keeps the current game going, then 6 Chess.com-style 14% dots stay clean
+    l3a = len(read_log())
+    open_url(f"{BASE}?mid=1&ts={int(time.time())}_blip", 0.9)
+    open_url(f"{BASE}?tc=5+5&dots=e3,e4,d3,d4,c3,c4&ts={int(time.time())}_dots_blip", 2.0)
     time.sleep(1.2)
-    c3_full = read_log()[l3:]
-    dots_clean = ok_d and ("NEEDS_NEW_GAME" not in c3_full[c3_full.find("NEW_GAME"):] if "NEW_GAME" in c3_full else False)
+    c3a = read_log()[l3a:]
+    blip_kept = ("NEEDS_NEW_GAME" not in c3a) and ("NEW_GAME" not in c3a)
     shot("xi_dots_startpos.png")
-    print(f"[3] Legal-move dots startpos: ok={dots_clean} new_game={'NEW_GAME' in c3_full} transient={'TRANSIENT_DIFF' in c3_full}")
+    print(f"[3a] Short blip (<1.6 s) + 6 legal-move dots keeps game: ok={blip_kept} transient={'TRANSIENT_DIFF' in c3a} needs_new={'NEEDS_NEW_GAME' in c3a}")
+    ok_all &= blip_kept
+
+    # 3b. Longer mid-game board (3.5 s > grace window) still triggers "Needs a new game" (or stash recovery if plies > 0),
+    # and returning to startpos with 6 legal-move dots starts a fresh NEW_GAME cleanly.
+    l3b = len(read_log())
+    open_url(f"{BASE}?mid=1&ts={int(time.time())}_mid_long", 3.5)
+    ok_nng, c3b_mid = wait_log("NEEDS_NEW_GAME", l3b, 8.0)
+    ok_triggered = ok_nng or ("STASHED_FOR_RECOVERY" in c3b_mid)
+    l3b_back = len(read_log())
+    open_url(f"{BASE}?tc=5+5&dots=e3,e4,d3,d4,c3,c4&ts={int(time.time())}_dots_after", 2.0)
+    ok_ng_dots, _ = wait_log("NEW_GAME", l3b_back, 12.0)
+    ok_d, c3b_after = wait_log("SHOW_MOVE", l3b_back, 18.0)
+    time.sleep(1.2)
+    c3b_tail = read_log()[l3b_back:]
+    after_ng = c3b_tail[c3b_tail.find("NEW_GAME"):] if "NEW_GAME" in c3b_tail else ""
+    dots_clean = ok_triggered and ok_ng_dots and ok_d and bool(after_ng) and ("NEEDS_NEW_GAME" not in after_ng)
+    print(f"[3b] Long mid-game (3.5 s) -> NEEDS_NEW_GAME/stash + fresh dots NEW_GAME: ok={dots_clean} triggered={ok_triggered} new_game={ok_ng_dots} show_move={ok_d}")
     ok_all &= dots_clean
 
     # 4. Black-bottom startpos + opponent plays e2e4 -> Black arrow + 4 s stability

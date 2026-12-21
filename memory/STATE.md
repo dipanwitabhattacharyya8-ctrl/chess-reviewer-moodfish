@@ -15,7 +15,9 @@ Updated: 2026-12-21 (at `v1.0.0` release / Job 5b wrap-up).
   - `levels_game.py` (`levels_xiaomi.json`): **`9/9 ALL OK, 0 late`** (human med `399–541 ms`, `engine mode` med `2556 ms`, max `2560 ms`).
   - `run_check_suite.py`: **`17/17 PASS`** pre-arrow on Xiaomi (`check_suite_xiaomi_appflow.json`); on **`v1.0.0`**: `A3` passed **`50/50`** (`1.84–3.25 s`, `med=2.89 s`, `0` leftovers) and app-flow passed **`16/17`** (`A6b` read an older `598000` via `l_lk - 2000` and `A3b` hit `ok_go=False` / `ok_rec=True` because the new `~1.6 s` grace window absorbed `reset_to_mid_then_url`'s `1.2 s` `?mid=1` blip).
   - `SWAP.diff` regenerated (`14,109` lines, `700,262` bytes, zero binaries, includes `MaiaQnnServer.kt`).
-  - Xiaomi `screen_off_timeout` restored to `60000` ms, `adb reverse` and `/sdcard/ui.xml` removed, port-8765 HTTP server stopped, `0` leftover engine procs. OnePlus 13 (`192.168.0.70:45559`) was reachable over wireless adb but locked (`isKeyguardShowing=true`).
+  - Xiaomi `screen_off_timeout` restored to `60000` ms, `adb reverse` and `/sdcard/ui.xml` removed, port-8765 HTTP server stopped, `0` leftover engine procs.
+  - **OnePlus 13 (`192.168.0.70:45559`): skipped for `1.0`** — reachable over wireless adb, still locked (`isKeyguardShowing=true`) so `1.0` could not be installed/re-tested (Job 5 `17/17 PASS` stands in `check_suite_results.json`).
+  - Updated `verification/test_arrows_and_dots.py` test `[3]` into `[3a]` (short blip `< 1.6 s` + 6 legal-move dots keeps the game going, no `NEEDS_NEW_GAME` / no `NEW_GAME`) and `[3b]` (long `3.5 s` mid-game triggers `NEEDS_NEW_GAME` / `STASHED_FOR_RECOVERY`, then returning to startpos with 6 dots starts a fresh `NEW_GAME` + `SHOW_MOVE`). Syntax-checked only (`py_compile`); live re-run pending next Xiaomi connect.
 
 ## Running
 - Nothing running; both phones clean (`screen_off_timeout`: Xiaomi `60000` ms, OnePlus `1800000` ms). App permissions and `settings_enable_monitor_phantom_procs=false` intentionally kept ON on Xiaomi 17 for daily use.
@@ -23,7 +25,7 @@ Updated: 2026-12-21 (at `v1.0.0` release / Job 5b wrap-up).
 ## Next (in owner order)
 1. **Job 5c (`jobs/job5c-maia79m-npu.md`): Maia-3 79M swap + NPU retest** (both `SM8750` OnePlus 13 and `SM8850` Xiaomi 17; run full accuracy gate vs CPU, check `levels_game.py` `0 late`, and re-run heat/RAM if feasible).
 2. **Job 6 (Efficiency, `HARDWARE-PLAN.md` / `SILICON-MAP.md`):** Target 100× less screen-reading energy with zero change to Moodfish play; charge-counter energy with alternating repeats and overlay-off control on both phones.
-3. **Minor harness follow-up:** Bump `run_check_suite.py`'s `reset_to_mid_then_url` wait past `2.5 s` and drop `max(0, l_lk - 2000)` lookback in `A6b` so `v1.0.0` grace-window tests reset cleanly; re-run `v1.0.0` on OnePlus 13 once unlocked.
+3. **Minor harness follow-up:** Bump `run_check_suite.py`'s `reset_to_mid_then_url` wait past `2.5 s` and drop `max(0, l_lk - 2000)` lookback in `A6b` so `v1.0.0` grace-window tests reset cleanly; run updated `test_arrows_and_dots.py` (`[3a]`/`[3b]`) next time Xiaomi 17 is plugged in. *(OnePlus 13 skipped for `1.0` because it remained locked.)*
 
 ## Open Questions
 - OnePlus 13 reboot persistence of `settings_enable_monitor_phantom_procs=false` (still pending manual reboot check).
