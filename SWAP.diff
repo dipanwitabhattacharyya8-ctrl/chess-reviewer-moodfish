@@ -1,5 +1,5 @@
 diff --git a/overlay-reviewer/app/build.gradle b/overlay-reviewer/app/build.gradle
-index 7e6e994..0694d35 100644
+index 7e6e994..122ae3f 100644
 --- a/overlay-reviewer/app/build.gradle
 +++ b/overlay-reviewer/app/build.gradle
 @@ -24,8 +24,8 @@ android {
@@ -8,8 +8,8 @@ index 7e6e994..0694d35 100644
          targetSdk 35
 -        versionCode 1
 -        versionName '1.0'
-+        versionCode 3
-+        versionName '1.0.0'
++        versionCode 4
++        versionName '1.1.0'
  
          ndk {
              abiFilters 'arm64-v8a'
@@ -21,7 +21,7 @@ index 7e6e994..0694d35 100644
 +    implementation 'com.google.mlkit:text-recognition:16.0.1'
  }
 diff --git a/overlay-reviewer/app/src/main/AndroidManifest.xml b/overlay-reviewer/app/src/main/AndroidManifest.xml
-index 4ad6623..bdb69bf 100644
+index 4ad6623..35ccf93 100644
 --- a/overlay-reviewer/app/src/main/AndroidManifest.xml
 +++ b/overlay-reviewer/app/src/main/AndroidManifest.xml
 @@ -1,13 +1,19 @@
@@ -46,17 +46,16 @@ index 4ad6623..bdb69bf 100644
          android:icon="@mipmap/ic_launcher"
          android:label="@string/app_name"
          android:roundIcon="@mipmap/ic_launcher_round"
-@@ -15,6 +21,9 @@
+@@ -15,6 +21,8 @@
          android:extractNativeLibs="true"
          android:theme="@style/Theme.ChessOverlayReviewer">
  
-+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
 +        <uses-native-library android:name="libcdsprpc.so" android:required="false" />
 +
          <activity
              android:name=".MainActivity"
              android:exported="true"
-@@ -26,6 +35,11 @@
+@@ -26,12 +34,28 @@
              </intent-filter>
          </activity>
  
@@ -68,6 +67,23 @@ index 4ad6623..bdb69bf 100644
          <service
              android:name=".OverlayService"
              android:enabled="true"
+             android:exported="false"
+             android:foregroundServiceType="mediaProjection" />
+ 
++        <service
++            android:name=".OverlayTileService"
++            android:exported="true"
++            android:icon="@drawable/ic_qs_moodfish"
++            android:label="Moodfish"
++            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
++            <intent-filter>
++                <action android:name="android.service.quicksettings.action.QS_TILE" />
++            </intent-filter>
++        </service>
++
+     </application>
+ 
+ </manifest>
 diff --git a/overlay-reviewer/app/src/main/assets/licenses/Python-LICENSE.txt b/overlay-reviewer/app/src/main/assets/licenses/Python-LICENSE.txt
 new file mode 100644
 index 0000000..14603b9
@@ -8969,7 +8985,7 @@ index 41d43ab..803d0bc 100644
       * In a single legal chess move, at most 4 squares change (e.g., castling changes 4 squares).
       * If more than 4 squares differ between two positions (and it wasn't a 2-move pair),
 diff --git a/overlay-reviewer/app/src/main/java/com/chess/overlay/ChessEngine.kt b/overlay-reviewer/app/src/main/java/com/chess/overlay/ChessEngine.kt
-index bfdd952..e0c73f9 100644
+index bfdd952..59a7bb6 100644
 --- a/overlay-reviewer/app/src/main/java/com/chess/overlay/ChessEngine.kt
 +++ b/overlay-reviewer/app/src/main/java/com/chess/overlay/ChessEngine.kt
 @@ -1,28 +1,57 @@
@@ -9142,13 +9158,13 @@ index bfdd952..e0c73f9 100644
 +                val sockPath = MaiaQnnServer.start(context)
 +                if (sockPath != null) {
 +                    pb.environment()["MOODFISH_MAIA_SOCK"] = sockPath
-+                    UciLogger.log("AI_CHIP_ACTIVE sock=$sockPath backend=qnn-gpu")
++                    UciLogger.log("AI_CHIP_ACTIVE sock=$sockPath backend=qnn-htp-fp16 model=maia3-79m")
 +                } else {
-+                    UciLogger.log("AI_CHIP_FALLBACK_CPU")
++                    UciLogger.log("AI_CHIP_FALLBACK_CPU model=maia3-79m")
 +                }
 +            } else {
 +                MaiaQnnServer.stop()
-+                UciLogger.log("AI_CHIP_OFF backend=cpu")
++                UciLogger.log("AI_CHIP_OFF backend=cpu model=maia3-79m")
 +            }
              pb.redirectErrorStream(true)
              val proc = pb.start()
@@ -10243,7 +10259,7 @@ index 0000000..b4e0472
 +    }
 +}
 diff --git a/overlay-reviewer/app/src/main/java/com/chess/overlay/FloatingBubbleView.kt b/overlay-reviewer/app/src/main/java/com/chess/overlay/FloatingBubbleView.kt
-index 9c62762..2a4f648 100644
+index 9c62762..8c3ffbc 100644
 --- a/overlay-reviewer/app/src/main/java/com/chess/overlay/FloatingBubbleView.kt
 +++ b/overlay-reviewer/app/src/main/java/com/chess/overlay/FloatingBubbleView.kt
 @@ -5,8 +5,10 @@ import android.content.Context
@@ -10257,7 +10273,21 @@ index 9c62762..2a4f648 100644
  import android.view.HapticFeedbackConstants
  import android.view.MotionEvent
  import android.view.View
-@@ -20,44 +22,60 @@ class FloatingBubbleView(
+@@ -14,52 +16,93 @@ import android.view.ViewConfiguration
+ import android.view.WindowManager
+ import kotlin.math.hypot
+ 
++enum class BubbleColorState {
++    WAITING,
++    THINKING,
++    MOVE_READY,
++    PROBLEM,
++    PAUSED
++}
++
+ class FloatingBubbleView(
+     context: Context,
+     private val windowManager: WindowManager,
      private val layoutParams: WindowManager.LayoutParams
  ) : View(context) {
  
@@ -10292,7 +10322,6 @@ index 9c62762..2a4f648 100644
          isFakeBoldText = true
      }
  
--    var isAssistanceActive = true
 +    private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
 +        color = 0xEE14181F.toInt()
 +        style = Paint.Style.FILL
@@ -10308,6 +10337,13 @@ index 9c62762..2a4f648 100644
 +    private val pillRect = RectF()
 +
 +    var engineState: EngineState = EngineState.NOT_RUNNING
++        set(value) {
++            field = value
++            updateVisuals()
++            invalidate()
++        }
++
+     var isAssistanceActive = true
          set(value) {
              field = value
 -            updateColors()
@@ -10316,7 +10352,7 @@ index 9c62762..2a4f648 100644
          }
  
 -    var isThinking = false
-+    var isAssistanceActive = true
++    var hasMoveAvailable = false
          set(value) {
              field = value
 -            updateColors()
@@ -10325,11 +10361,23 @@ index 9c62762..2a4f648 100644
          }
  
 -    var hasReviewAvailable = false
-+    var hasMoveAvailable = false
++    var bubbleState: BubbleColorState = BubbleColorState.PROBLEM
          set(value) {
++            if (field == value) return
              field = value
++            updateVisuals()
++            invalidate()
++        }
++
++    var problemShortLabel: String? = null
++        set(value) {
++            if (field == value) return
++            field = value
++            updateVisuals()
              invalidate()
-@@ -86,19 +104,53 @@ class FloatingBubbleView(
+         }
+ 
+@@ -86,19 +129,62 @@ class FloatingBubbleView(
      }
  
      init {
@@ -10338,13 +10386,25 @@ index 9c62762..2a4f648 100644
 +        updateVisuals()
 +    }
 +
-+    private fun stateLabel(): String = when {
-+        !isAssistanceActive -> "paused"
-+        engineState == EngineState.LOADING -> "loading…"
-+        engineState == EngineState.READY -> "ready"
-+        engineState == EngineState.THINKING -> "thinking"
-+        engineState == EngineState.RESTARTING -> "restarting"
-+        else -> "not running"
++    private fun effectiveState(): BubbleColorState = when {
++        !isAssistanceActive -> BubbleColorState.PAUSED
++        bubbleState == BubbleColorState.PROBLEM -> BubbleColorState.PROBLEM
++        engineState == EngineState.NOT_RUNNING -> BubbleColorState.PROBLEM
++        engineState == EngineState.LOADING || engineState == EngineState.THINKING || engineState == EngineState.RESTARTING -> BubbleColorState.THINKING
++        hasMoveAvailable -> BubbleColorState.MOVE_READY
++        else -> BubbleColorState.WAITING
++    }
++
++    private fun stateLabel(): String = when (effectiveState()) {
++        BubbleColorState.PAUSED -> "paused"
++        BubbleColorState.PROBLEM -> problemShortLabel ?: if (engineState == EngineState.NOT_RUNNING) "problem" else "new game"
++        BubbleColorState.THINKING -> when (engineState) {
++            EngineState.LOADING -> "loading…"
++            EngineState.RESTARTING -> "restarting"
++            else -> "thinking"
++        }
++        BubbleColorState.MOVE_READY -> "move ready"
++        BubbleColorState.WAITING -> "waiting"
      }
  
 -    private fun updateColors() {
@@ -10357,44 +10417,41 @@ index 9c62762..2a4f648 100644
 -        } else {
 -            ringPaint.color = 0xFF4CAF50.toInt()
 -            textPaint.color = Color.WHITE
++    // Static colours only (no animation) to save battery.
 +    private fun updateVisuals() {
++        val st = effectiveState()
 +        val label = stateLabel()
 +        contentDescription = "Moodfish overlay: $label"
-+        when {
-+            !isAssistanceActive -> {
++        when (st) {
++            BubbleColorState.PAUSED -> {
 +                ringPaint.color = 0xFF757575.toInt()
 +                iconPaint.color = 0xFF9E9E9E.toInt()
 +                stateTextPaint.color = 0xFFBDBDBD.toInt()
 +            }
-+            engineState == EngineState.LOADING -> {
++            BubbleColorState.WAITING -> {
 +                ringPaint.color = 0xFF42A5F5.toInt()
 +                iconPaint.color = Color.WHITE
 +                stateTextPaint.color = 0xFF90CAF9.toInt()
 +            }
-+            engineState == EngineState.THINKING -> {
++            BubbleColorState.THINKING -> {
 +                ringPaint.color = 0xFFFFB300.toInt()
 +                iconPaint.color = Color.WHITE
 +                stateTextPaint.color = 0xFFFFD54F.toInt()
 +            }
-+            engineState == EngineState.RESTARTING -> {
-+                ringPaint.color = 0xFFFF7043.toInt()
-+                iconPaint.color = Color.WHITE
-+                stateTextPaint.color = 0xFFFFAB91.toInt()
-+            }
-+            engineState == EngineState.READY -> {
-+                ringPaint.color = 0xFF4CAF50.toInt()
++            BubbleColorState.MOVE_READY -> {
++                ringPaint.color = 0xFF00E676.toInt()
 +                iconPaint.color = Color.WHITE
 +                stateTextPaint.color = 0xFFA5D6A7.toInt()
 +            }
-+            else -> {
-+                ringPaint.color = 0xFF9E9E9E.toInt()
-+                iconPaint.color = 0xFFCFD8DC.toInt()
++            BubbleColorState.PROBLEM -> {
++                ringPaint.color = 0xFFEF5350.toInt()
++                iconPaint.color = Color.WHITE
 +                stateTextPaint.color = 0xFFEF9A9A.toInt()
 +            }
          }
      }
  
-@@ -157,20 +209,34 @@ class FloatingBubbleView(
+@@ -157,20 +243,34 @@ class FloatingBubbleView(
          super.onDraw(canvas)
          val w = width.toFloat()
          val h = height.toFloat()
@@ -10416,7 +10473,7 @@ index 9c62762..2a4f648 100644
 +        canvas.drawText("♞", cx, iconY, iconPaint)
  
 -        if (hasReviewAvailable && isAssistanceActive && !isThinking) {
-+        if (hasMoveAvailable && isAssistanceActive && engineState == EngineState.READY) {
++        if (effectiveState() == BubbleColorState.MOVE_READY) {
              val badgeX = cx + radius * 0.65f
              val badgeY = cy - radius * 0.65f
 -            canvas.drawCircle(badgeX, badgeY, 9f, badgePaint)
@@ -10610,10 +10667,10 @@ index 0000000..577ebc0
 +    }
 +}
 diff --git a/overlay-reviewer/app/src/main/java/com/chess/overlay/MainActivity.kt b/overlay-reviewer/app/src/main/java/com/chess/overlay/MainActivity.kt
-index bd60729..7bc4ae7 100644
+index bd60729..6c3c2df 100644
 --- a/overlay-reviewer/app/src/main/java/com/chess/overlay/MainActivity.kt
 +++ b/overlay-reviewer/app/src/main/java/com/chess/overlay/MainActivity.kt
-@@ -1,29 +1,40 @@
+@@ -1,29 +1,43 @@
  package com.chess.overlay
  
  import android.Manifest
@@ -10635,9 +10692,11 @@ index bd60729..7bc4ae7 100644
 +import android.text.Spanned
 +import android.text.style.ForegroundColorSpan
 +import android.text.style.RelativeSizeSpan
++import android.view.View
 +import android.widget.GridLayout
  import android.widget.Toast
  import androidx.activity.result.contract.ActivityResultContracts
++import androidx.appcompat.app.AlertDialog
  import androidx.appcompat.app.AppCompatActivity
  import androidx.core.content.ContextCompat
  import androidx.core.view.ViewCompat
@@ -10654,10 +10713,11 @@ index bd60729..7bc4ae7 100644
 -    private var engine: ChessEngine? = null
 +    private val levelButtons = mutableListOf<Pair<Int, MaterialButton>>()
 +    private var suppressUiCallbacks = false
++    private var frozenBoardNotFound = false
  
      private val requestNotificationPermission =
          registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
-@@ -42,7 +53,7 @@ class MainActivity : AppCompatActivity() {
+@@ -42,7 +56,7 @@ class MainActivity : AppCompatActivity() {
                      startService(serviceIntent)
                  }
                  updateOverlayToggleButton(true)
@@ -10666,7 +10726,7 @@ index bd60729..7bc4ae7 100644
              } else {
                  Toast.makeText(this, "Screen capture permission is required to read the board", Toast.LENGTH_SHORT).show()
              }
-@@ -54,11 +65,19 @@ class MainActivity : AppCompatActivity() {
+@@ -54,11 +68,64 @@ class MainActivity : AppCompatActivity() {
          setContentView(binding.root)
  
          applySystemBarInsets()
@@ -10680,17 +10740,62 @@ index bd60729..7bc4ae7 100644
 +        syncConfigViews(PreferencesManager.getPendingConfig(this))
 +        renderStatus(OverlayService.instance?.getCurrentStatus())
 +        renderGameLog()
++        handleTileLaunchIntent(intent)
 +        if (intent?.getBooleanExtra("bench_gpu_server", false) == true) {
++            val bModel = intent.getStringExtra("bench_model") ?: "maia3-23m"
++            val bDev = intent.getStringExtra("bench_dev") ?: "qnn-gpu"
++            val bCkpt = intent.getStringExtra("bench_ckpt")
++            val bGraph = intent.getStringExtra("bench_graph")
++            val bCache = intent.getStringExtra("bench_cache")?.takeIf { it != "none" } ?: "maia_gpu_ctx.onnx"
++            val bOpts = intent.getStringExtra("bench_opts") ?: ""
 +            UciLogger.init(applicationContext)
 +            Thread {
-+                val sock = MaiaQnnServer.start(applicationContext)
-+                UciLogger.log("BENCH_GPU_SERVER sock=${sock ?: "FAILED"}")
++                val sock = MaiaQnnServer.startEx(
++                    applicationContext,
++                    modelName = bModel,
++                    device = bDev,
++                    ckptOverride = bCkpt,
++                    graphOverride = bGraph,
++                    cacheName = bCache,
++                    extraOpts = bOpts
++                )
++                UciLogger.log("BENCH_GPU_SERVER model=$bModel dev=$bDev sock=${sock ?: "FAILED"}")
 +            }.start()
 +        }
++    }
++
++    override fun onNewIntent(intent: Intent) {
++        super.onNewIntent(intent)
++        setIntent(intent)
++        handleTileLaunchIntent(intent)
++    }
++
++    private fun handleTileLaunchIntent(launchIntent: Intent?) {
++        if (launchIntent?.getBooleanExtra(OverlayTileService.EXTRA_START_FROM_TILE, false) != true) return
++        launchIntent.removeExtra(OverlayTileService.EXTRA_START_FROM_TILE)
++        if (OverlayService.instance == null) {
++            if (!Settings.canDrawOverlays(this)) {
++                Toast.makeText(this, "Turn on Display over other apps first", Toast.LENGTH_LONG).show()
++                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
++            } else {
++                startOverlayCaptureFlow()
++            }
++        }
++    }
++
++    private fun startOverlayCaptureFlow() {
++        maybeRequestNotificationPermission()
++        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
++        val captureIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
++            mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
++        } else {
++            mpm.createScreenCaptureIntent()
++        }
++        requestScreenCapture.launch(captureIntent)
      }
  
      private fun applySystemBarInsets() {
-@@ -76,6 +95,17 @@ class MainActivity : AppCompatActivity() {
+@@ -76,6 +143,17 @@ class MainActivity : AppCompatActivity() {
          OverlayService.onServiceStateChanged = { running ->
              runOnUiThread {
                  updateOverlayToggleButton(running)
@@ -10708,7 +10813,7 @@ index bd60729..7bc4ae7 100644
              }
          }
      }
-@@ -83,57 +113,200 @@ class MainActivity : AppCompatActivity() {
+@@ -83,57 +161,194 @@ class MainActivity : AppCompatActivity() {
      override fun onStop() {
          super.onStop()
          OverlayService.onServiceStateChanged = null
@@ -10718,12 +10823,13 @@ index bd60729..7bc4ae7 100644
  
      override fun onResume() {
          super.onResume()
++        frozenBoardNotFound = OverlayService.instance?.getCurrentStatus()?.boardNotFound == true
          updatePermissionStates()
 +        syncConfigViews(PreferencesManager.getPendingConfig(this))
 +        renderStatus(OverlayService.instance?.getCurrentStatus())
 +        renderGameLog()
-+    }
-+
+     }
+ 
 +    private fun buildLevelButtons() {
 +        val density = resources.displayMetrics.density
 +        val marginPx = (3 * density).toInt()
@@ -10763,8 +10869,8 @@ index bd60729..7bc4ae7 100644
 +            binding.gridLevels.addView(btn)
 +            levelButtons.add(elo to btn)
 +        }
-     }
- 
++    }
++
 +    @SuppressLint("BatteryLife")
      private fun setupButtons() {
          binding.btnGrantOverlay.setOnClickListener {
@@ -10828,19 +10934,14 @@ index bd60729..7bc4ae7 100644
 +                renderStatus(null)
                  Toast.makeText(this, "Overlay stopped", Toast.LENGTH_SHORT).show()
              } else {
-                 maybeRequestNotificationPermission()
-                 val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+-                maybeRequestNotificationPermission()
+-                val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
 -                requestScreenCapture.launch(mpm.createScreenCaptureIntent())
-+                val captureIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-+                    mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
-+                } else {
-+                    mpm.createScreenCaptureIntent()
-+                }
-+                requestScreenCapture.launch(captureIntent)
-+            }
-+        }
-+    }
-+
++                startOverlayCaptureFlow()
+             }
+         }
+     }
+ 
 +    private fun setupControls() {
 +        binding.sliderCustomElo.addOnChangeListener { _, value, fromUser ->
 +            if (!fromUser || suppressUiCallbacks) return@addOnChangeListener
@@ -10903,13 +11004,13 @@ index bd60729..7bc4ae7 100644
 +                binding.rbModePersistent.isChecked = true
 +            } else {
 +                binding.rbModeCalm.isChecked = true
-             }
++            }
 +            binding.switchAiChip.isChecked = PreferencesManager.isAiChipEnabled(this)
 +        } finally {
 +            suppressUiCallbacks = false
-         }
-     }
- 
++        }
++    }
++
 +    private fun applyConfig(newConfig: EngineConfig) {
 +        val saved = PreferencesManager.setPendingConfig(this, newConfig)
 +        OverlayService.instance?.onPendingConfigChanged()
@@ -10925,7 +11026,7 @@ index bd60729..7bc4ae7 100644
      private fun maybeRequestNotificationPermission() {
          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
              val granted = ContextCompat.checkSelfPermission(
-@@ -146,31 +319,49 @@ class MainActivity : AppCompatActivity() {
+@@ -146,33 +361,116 @@ class MainActivity : AppCompatActivity() {
          }
      }
  
@@ -10933,8 +11034,6 @@ index bd60729..7bc4ae7 100644
 -        val currentMode = PreferencesManager.getTimingMode(this)
 -        if (currentMode == PreferencesManager.TimingMode.BEFORE_TURN) {
 -            binding.rbBeforeTurn.isChecked = true
--        } else {
--            binding.rbAfterTurn.isChecked = true
 +    private fun renderStatus(status: TrackerStatus?) {
 +        val pendingCfg = PreferencesManager.getPendingConfig(this)
 +        if (status == null) {
@@ -10942,18 +11041,10 @@ index bd60729..7bc4ae7 100644
 +            binding.tvGameStatus.text = "Start the overlay to launch Moodfish (single process tree)."
 +            binding.tvLevelStatus.text = "Next game: ${pendingCfg.displayLabel()}, ${pendingCfg.mode.uciValue}"
 +            binding.tvClockStatus.text = "Clock: —"
++            updateProblemBanner(null)
 +            return
-         }
- 
--        binding.rgTimingMode.setOnCheckedChangeListener { _, checkedId ->
--            val selectedMode = if (checkedId == R.id.rbBeforeTurn) {
--                PreferencesManager.TimingMode.BEFORE_TURN
--            } else {
--                PreferencesManager.TimingMode.AFTER_TURN
--            }
--
--            PreferencesManager.setTimingMode(this, selectedMode)
--            OverlayService.instance?.timingMode = selectedMode
++        }
++
 +        val stateWord = when (status.engineState) {
 +            EngineState.LOADING -> "Loading Moodfish…"
 +            EngineState.READY -> "ready"
@@ -10965,19 +11056,92 @@ index bd60729..7bc4ae7 100644
 +        binding.tvGameStatus.text = "${status.gameStatus} (${status.moveCount} plies)"
 +        binding.tvLevelStatus.text = if (status.activeConfig == status.pendingConfig) {
 +            "${status.activeConfig.displayLabel()}, ${status.activeConfig.mode.uciValue}"
-+        } else {
+         } else {
+-            binding.rbAfterTurn.isChecked = true
 +            "Active game: ${status.activeConfig.displayLabel()}, ${status.activeConfig.mode.uciValue} | " +
 +                "Next game: ${status.pendingConfig.displayLabel()}, ${status.pendingConfig.mode.uciValue}"
-+        }
+         }
 +        binding.tvClockStatus.text = "Clock: ${status.lastClockSummary}"
++        updateProblemBanner(status)
 +    }
  
+-        binding.rgTimingMode.setOnCheckedChangeListener { _, checkedId ->
+-            val selectedMode = if (checkedId == R.id.rbBeforeTurn) {
+-                PreferencesManager.TimingMode.BEFORE_TURN
+-            } else {
+-                PreferencesManager.TimingMode.AFTER_TURN
++    private fun updateProblemBanner(status: TrackerStatus? = OverlayService.instance?.getCurrentStatus()) {
++        val hasOverlay = Settings.canDrawOverlays(this)
++        val hasNotif = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
++            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
++        } else true
++        when {
++            !hasOverlay -> {
++                binding.cardProblem.visibility = View.VISIBLE
++                binding.tvProblemText.text = "Display over other apps is turned off."
++                binding.tvProblemAction.text = "Turn on"
++                binding.cardProblem.setOnClickListener {
++                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
++                }
+             }
+-
+-            PreferencesManager.setTimingMode(this, selectedMode)
+-            OverlayService.instance?.timingMode = selectedMode
+-
 -            val msg = if (selectedMode == PreferencesManager.TimingMode.BEFORE_TURN) {
 -                "Set to: Before your turn (Hint mode)"
 -            } else {
 -                "Set to: After your turn (Review mode)"
--            }
++            !hasNotif -> {
++                binding.cardProblem.visibility = View.VISIBLE
++                binding.tvProblemText.text = "Notifications are turned off."
++                binding.tvProblemAction.text = "Allow"
++                binding.cardProblem.setOnClickListener {
++                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
++                        requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
++                    }
++                }
++            }
++            status?.needsNewGame == true -> {
++                binding.cardProblem.visibility = View.VISIBLE
++                binding.tvProblemText.text = "Needs a new game. Start from move 1 or try again."
++                binding.tvProblemAction.text = "Try again"
++                binding.cardProblem.setOnClickListener {
++                    OverlayService.instance?.let { svc ->
++                        AlertDialog.Builder(this)
++                            .setTitle("Needs a new game")
++                            .setMessage("Moodfish lost track of the board. Start a new game from move 1, or tap Try again if your game is still on screen.")
++                            .setPositiveButton("Try again") { _, _ ->
++                                svc.getCurrentStatus()?.let {
++                                    // Trigger retry by restarting tracker check cleanly
++                                    svc.retryNeedsNewGame()
++                                }
++                            }
++                            .setNegativeButton("Close", null)
++                            .show()
++                    }
++                }
++            }
++            frozenBoardNotFound -> {
++                binding.cardProblem.visibility = View.VISIBLE
++                binding.tvProblemText.text = "Board not found. Make sure all 64 squares are visible."
++                binding.tvProblemAction.text = "Fix"
++                binding.cardProblem.setOnClickListener {
++                    AlertDialog.Builder(this)
++                        .setTitle("Board not found")
++                        .setMessage("Open your chess app in portrait mode, make sure all 8×8 squares fit on screen, and close any popup covering the board.")
++                        .setPositiveButton("OK", null)
++                        .show()
++                }
++            }
++            else -> {
++                binding.cardProblem.visibility = View.GONE
++                binding.cardProblem.setOnClickListener(null)
+             }
 -            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+         }
+     }
+ 
 +    private fun renderGameLog() {
 +        val entries = PreferencesManager.getGameLog(this)
 +        if (entries.isEmpty()) {
@@ -10988,15 +11152,17 @@ index bd60729..7bc4ae7 100644
 +        for (e in entries.take(20)) {
 +            if (sb.isNotEmpty()) sb.append('\n')
 +            sb.append("${e.dateText} | ${e.levelLabel} | ${e.mode} | ${e.result} (${e.endedBy})")
-         }
++        }
 +        if (entries.size > 20) {
 +            sb.append("\n…and ${entries.size - 20} more")
 +        }
 +        binding.tvGameLog.text = sb.toString()
-     }
- 
++    }
++
      private fun updatePermissionStates() {
-@@ -182,6 +373,15 @@ class MainActivity : AppCompatActivity() {
+         val hasOverlay = Settings.canDrawOverlays(this)
+         binding.tvOverlayStatus.text = if (hasOverlay) {
+@@ -182,7 +480,17 @@ class MainActivity : AppCompatActivity() {
          }
          binding.btnGrantOverlay.isEnabled = !hasOverlay
  
@@ -11010,9 +11176,11 @@ index bd60729..7bc4ae7 100644
 +        binding.btnBatteryExempt.isEnabled = !exempt
 +
          updateOverlayToggleButton(OverlayService.instance != null)
++        updateProblemBanner()
      }
  
-@@ -192,21 +392,4 @@ class MainActivity : AppCompatActivity() {
+     private fun updateOverlayToggleButton(running: Boolean) {
+@@ -192,21 +500,4 @@ class MainActivity : AppCompatActivity() {
              "Start Overlay Service"
          }
      }
@@ -11127,10 +11295,10 @@ index 0000000..bec0df1
 +    }
 +}
 diff --git a/overlay-reviewer/app/src/main/java/com/chess/overlay/OverlayService.kt b/overlay-reviewer/app/src/main/java/com/chess/overlay/OverlayService.kt
-index d2adbdd..ee68c2f 100644
+index d2adbdd..cce3661 100644
 --- a/overlay-reviewer/app/src/main/java/com/chess/overlay/OverlayService.kt
 +++ b/overlay-reviewer/app/src/main/java/com/chess/overlay/OverlayService.kt
-@@ -8,26 +8,38 @@ import android.app.Service
+@@ -8,26 +8,40 @@ import android.app.Service
  import android.content.Context
  import android.content.Intent
  import android.content.pm.ServiceInfo
@@ -11168,11 +11336,13 @@ index d2adbdd..ee68c2f 100644
 -    val userMoveUci: String,
 -    val bestMoveUci: String
 +    val moveUci: String,
-+    val resigned: Boolean = false
++    val resigned: Boolean = false,
++    val boardSnapshot: Map<String, Char>? = null,
++    val userIsWhite: Boolean = true
  )
  
  class OverlayService : Service() {
-@@ -41,25 +53,25 @@ class OverlayService : Service() {
+@@ -41,25 +55,29 @@ class OverlayService : Service() {
              private set
  
          var onServiceStateChanged: ((Boolean) -> Unit)? = null
@@ -11188,8 +11358,12 @@ index d2adbdd..ee68c2f 100644
 +    private var resultBannerView: LinearLayout? = null
 +    private var resultBannerText: TextView? = null
 +    private var resultFixRow: LinearLayout? = null
++    private var problemBannerView: LinearLayout? = null
++    private var problemBannerText: TextView? = null
      private var boardTracker: ScreenBoardTracker? = null
 +    private var autoHideResultRunnable: Runnable? = null
++    @Volatile
++    private var arrowTemporarilyHidden = false
  
      @Volatile
      var isAssistanceActive = true
@@ -11205,7 +11379,7 @@ index d2adbdd..ee68c2f 100644
      @Volatile
      var currentReview: MoveReview? = null
          private set
-@@ -67,13 +79,14 @@ class OverlayService : Service() {
+@@ -67,13 +85,14 @@ class OverlayService : Service() {
      @Volatile
      private var isBoardVisible = false
  
@@ -11223,7 +11397,15 @@ index d2adbdd..ee68c2f 100644
  
          startForegroundServiceNotification()
  
-@@ -135,16 +148,43 @@ class OverlayService : Service() {
+@@ -90,6 +109,7 @@ class OverlayService : Service() {
+ 
+         instance = this
+         onServiceStateChanged?.invoke(true)
++        OverlayTileService.requestRefresh(this)
+     }
+ 
+     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+@@ -135,16 +155,49 @@ class OverlayService : Service() {
              screenHeight = height,
              screenDensityDpi = dpi,
              onProjectionStopped = {
@@ -11235,6 +11417,12 @@ index d2adbdd..ee68c2f 100644
                  mainHandler.post {
 -                    stopSelf()
 +                    bubbleView?.engineState = status.engineState
++                    syncBubbleVisualState(status)
++                    if (status.needsNewGame) {
++                        problemBannerView?.visibility = if (isBoardVisible && isAssistanceActive) View.VISIBLE else View.GONE
++                    } else {
++                        problemBannerView?.visibility = View.GONE
++                    }
 +                    if (status.engineState == EngineState.LOADING) {
 +                        if (!status.needsNewGame && !status.gameOver && !status.resigned) {
 +                            showLoadingMessage("Loading Moodfish…")
@@ -11269,7 +11457,7 @@ index d2adbdd..ee68c2f 100644
      private fun getScreenMetrics(): Triple<Int, Int, Int> {
          val dpi = resources.displayMetrics.densityDpi
          return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-@@ -159,11 +199,11 @@ class OverlayService : Service() {
+@@ -159,11 +212,11 @@ class OverlayService : Service() {
      }
  
      private fun startForegroundServiceNotification() {
@@ -11283,7 +11471,7 @@ index d2adbdd..ee68c2f 100644
                  NotificationManager.IMPORTANCE_LOW
              )
              val manager = getSystemService(NotificationManager::class.java)
-@@ -171,8 +211,8 @@ class OverlayService : Service() {
+@@ -171,8 +224,8 @@ class OverlayService : Service() {
          }
  
          val notification: Notification = NotificationCompat.Builder(this, channelId)
@@ -11294,7 +11482,7 @@ index d2adbdd..ee68c2f 100644
              .setSmallIcon(android.R.drawable.ic_menu_compass)
              .setPriority(NotificationCompat.PRIORITY_LOW)
              .build()
-@@ -185,6 +225,8 @@ class OverlayService : Service() {
+@@ -185,6 +238,8 @@ class OverlayService : Service() {
      }
  
      private fun setupOverlayViews(): Boolean {
@@ -11303,7 +11491,7 @@ index d2adbdd..ee68c2f 100644
          val hlParams = WindowManager.LayoutParams(
              WindowManager.LayoutParams.MATCH_PARENT,
              WindowManager.LayoutParams.MATCH_PARENT,
-@@ -203,24 +245,23 @@ class OverlayService : Service() {
+@@ -203,24 +258,23 @@ class OverlayService : Service() {
              }
          }
  
@@ -11336,7 +11524,7 @@ index d2adbdd..ee68c2f 100644
          }
  
          val bView = FloatingBubbleView(this, windowManager, bubbleParams).apply {
-@@ -229,82 +270,245 @@ class OverlayService : Service() {
+@@ -229,82 +283,299 @@ class OverlayService : Service() {
              visibility = View.GONE
          }
  
@@ -11457,16 +11645,69 @@ index d2adbdd..ee68c2f 100644
 +
          isBoardVisible = false
  
++        val probBg = GradientDrawable().apply {
++            setColor(0xF51A2029.toInt())
++            cornerRadius = 16 * density
++            setStroke((1.5f * density).toInt().coerceAtLeast(1), 0xFFEF5350.toInt())
++        }
++        val pText = TextView(this).apply {
++            text = "Needs a new game"
++            setTextColor(Color.WHITE)
++            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
++            isSingleLine = true
++            setPadding((6 * density).toInt(), (1 * density).toInt(), (6 * density).toInt(), (3 * density).toInt())
++        }
++        val pBtnRow = LinearLayout(this).apply {
++            orientation = LinearLayout.HORIZONTAL
++            gravity = Gravity.CENTER
++            addView(makeFixChoice("Try again", 0xFF2E7D32.toInt()) {
++                problemBannerView?.visibility = View.GONE
++                boardTracker?.retryAfterNeedsNewGame()
++            })
++            addView(makeFixChoice("Open app", 0xFF1565C0.toInt()) {
++                startActivity(Intent(this@OverlayService, MainActivity::class.java).apply {
++                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
++                })
++            })
++            addView(makeFixChoice("×", 0xFF37474F.toInt()) {
++                problemBannerView?.visibility = View.GONE
++            })
++        }
++        val pBanner = LinearLayout(this).apply {
++            orientation = LinearLayout.VERTICAL
++            gravity = Gravity.CENTER_HORIZONTAL
++            background = probBg
++            setPadding((10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
++            visibility = View.GONE
++            addView(pText)
++            addView(pBtnRow)
++        }
++        val pParams = WindowManager.LayoutParams(
++            WindowManager.LayoutParams.WRAP_CONTENT,
++            WindowManager.LayoutParams.WRAP_CONTENT,
++            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
++            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
++                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
++            PixelFormat.TRANSLUCENT
++        ).apply {
++            gravity = Gravity.BOTTOM or Gravity.START
++            x = (10 * density).toInt()
++            y = (16 * density).toInt()
++        }
++
          return try {
              windowManager.addView(hlView, hlParams)
 +            windowManager.addView(sPill, pillParams)
 +            windowManager.addView(rBanner, bannerParams)
++            windowManager.addView(pBanner, pParams)
              windowManager.addView(bView, bubbleParams)
              highlightView = hlView
 +            statusPillView = sPill
 +            resultBannerView = rBanner
 +            resultBannerText = bText
 +            resultFixRow = fixRow
++            problemBannerView = pBanner
++            problemBannerText = pText
              bubbleView = bView
              true
          } catch (e: Exception) {
@@ -11477,6 +11718,7 @@ index d2adbdd..ee68c2f 100644
 +            try { windowManager.removeView(hlView) } catch (_: Exception) {}
 +            try { windowManager.removeView(sPill) } catch (_: Exception) {}
 +            try { windowManager.removeView(rBanner) } catch (_: Exception) {}
++            try { windowManager.removeView(pBanner) } catch (_: Exception) {}
              false
          }
      }
@@ -11561,7 +11803,7 @@ index d2adbdd..ee68c2f 100644
 +            }
 +            status?.needsNewGame == true -> {
 +                showStatusMessage("Needs a new game", StatusTone.WARNING)
-+                Toast.makeText(this, "Needs a new game", Toast.LENGTH_SHORT).show()
++                problemBannerView?.visibility = View.VISIBLE
 +                return
 +            }
 +            status?.resigned == true -> {
@@ -11619,7 +11861,7 @@ index d2adbdd..ee68c2f 100644
          }
      }
  
-@@ -312,37 +516,61 @@ class OverlayService : Service() {
+@@ -312,37 +583,131 @@ class OverlayService : Service() {
          isAssistanceActive = !isAssistanceActive
          bubbleView?.isAssistanceActive = isAssistanceActive
          if (!isAssistanceActive) {
@@ -11628,17 +11870,84 @@ index d2adbdd..ee68c2f 100644
 -            Toast.makeText(this, "Chess Reviewer paused", Toast.LENGTH_SHORT).show()
 +            statusPillView?.visibility = View.GONE
 +            hideResultBanner()
++            problemBannerView?.visibility = View.GONE
 +            Toast.makeText(this, "Moodfish Overlay paused", Toast.LENGTH_SHORT).show()
          } else {
 -            Toast.makeText(this, "Chess Reviewer active", Toast.LENGTH_SHORT).show()
++            syncBubbleVisualState(lastStatus)
 +            Toast.makeText(this, "Moodfish Overlay active", Toast.LENGTH_SHORT).show()
          }
      }
  
 -    fun setLatestReview(review: MoveReview) {
 -        Log.i(tag, "Latest review updated: from=${review.fromSquare}, to=${review.toSquare}, isBest=${review.isBestMove}")
++    fun retryNeedsNewGame() {
++        mainHandler.post {
++            problemBannerView?.visibility = View.GONE
++            boardTracker?.retryAfterNeedsNewGame()
++        }
++    }
++
++    private fun syncBubbleVisualState(status: TrackerStatus?) {
++        val bv = bubbleView ?: return
++        when {
++            !isAssistanceActive -> {
++                bv.bubbleState = BubbleColorState.PAUSED
++                bv.problemShortLabel = null
++            }
++            status?.needsNewGame == true -> {
++                bv.bubbleState = BubbleColorState.PROBLEM
++                bv.problemShortLabel = "new game"
++            }
++            status?.engineState == EngineState.NOT_RUNNING -> {
++                bv.bubbleState = BubbleColorState.PROBLEM
++                bv.problemShortLabel = "problem"
++            }
++            status?.engineState == EngineState.LOADING ||
++                status?.engineState == EngineState.THINKING ||
++                status?.engineState == EngineState.RESTARTING -> {
++                bv.bubbleState = BubbleColorState.THINKING
++                bv.problemShortLabel = null
++            }
++            currentReview != null -> {
++                bv.bubbleState = BubbleColorState.MOVE_READY
++                bv.problemShortLabel = null
++            }
++            else -> {
++                bv.bubbleState = BubbleColorState.WAITING
++                bv.problemShortLabel = null
++            }
++        }
++    }
++
++    fun isArrowHidden(): Boolean = arrowTemporarilyHidden
++
++    fun hideArrowTemporary(): Boolean {
++        val wasVisible = !arrowTemporarilyHidden && (highlightView?.isShowing == true)
++        if (!wasVisible && arrowTemporarilyHidden) return false
++        arrowTemporarilyHidden = true
++        mainHandler.post {
++            highlightView?.dismissImmediate()
++            if (lastStatus?.needsNewGame != true && lastStatus?.resigned != true && lastStatus?.gameOver != true) {
++                statusPillView?.visibility = View.GONE
++            }
++        }
++        return wasVisible
++    }
++
++    fun reshowCurrentReviewIfValid() {
++        val rev = currentReview ?: return
++        arrowTemporarilyHidden = false
++        mainHandler.post {
++            if (currentReview == rev && isAssistanceActive && isBoardVisible && !arrowTemporarilyHidden) {
++                showReview(rev)
++            }
++        }
++    }
++
 +    fun setLatestReview(review: MoveReview, autoShow: Boolean = true) {
 +        UciLogger.log("OVERLAY_REVIEW move=${review.moveUci} from=${review.fromSquare} to=${review.toSquare} resigned=${review.resigned} autoShow=$autoShow")
++        arrowTemporarilyHidden = false
          mainHandler.post {
              currentReview = review
 -            bubbleView?.hasReviewAvailable = true
@@ -11648,6 +11957,7 @@ index d2adbdd..ee68c2f 100644
 -                    showReview(review)
 -                }
 +            bubbleView?.hasMoveAvailable = true
++            syncBubbleVisualState(lastStatus)
 +            if (autoShow && isAssistanceActive && isBoardVisible) {
 +                showReview(review)
 +            }
@@ -11682,12 +11992,14 @@ index d2adbdd..ee68c2f 100644
      fun clearReview() {
          currentReview = null
 -        pendingShowOnReady = false
++        arrowTemporarilyHidden = false
          mainHandler.post {
              currentReview = null
 -            pendingShowOnReady = false
 -            bubbleView?.isThinking = false
 -            bubbleView?.hasReviewAvailable = false
 +            bubbleView?.hasMoveAvailable = false
++            syncBubbleVisualState(lastStatus)
              highlightView?.dismiss()
 +            val st = lastStatus
 +            if (st?.needsNewGame != true && st?.resigned != true && st?.gameOver != true && st?.engineState != EngineState.LOADING) {
@@ -11696,7 +12008,7 @@ index d2adbdd..ee68c2f 100644
          }
      }
  
-@@ -352,9 +580,19 @@ class OverlayService : Service() {
+@@ -352,9 +717,23 @@ class OverlayService : Service() {
          mainHandler.post {
              if (visible) {
                  bubbleView?.visibility = View.VISIBLE
@@ -11704,12 +12016,16 @@ index d2adbdd..ee68c2f 100644
 +                when {
 +                    st?.engineState == EngineState.LOADING && isAssistanceActive -> showLoadingMessage("Loading Moodfish…")
 +                    st?.gameOver == true && isAssistanceActive -> showStatusMessage("Game over", StatusTone.WARNING)
-+                    st?.needsNewGame == true && isAssistanceActive -> showStatusMessage("Needs a new game", StatusTone.WARNING)
++                    st?.needsNewGame == true && isAssistanceActive -> {
++                        showStatusMessage("Needs a new game", StatusTone.WARNING)
++                        problemBannerView?.visibility = View.VISIBLE
++                    }
 +                    st?.resigned == true && isAssistanceActive -> showStatusMessage("Moodfish resigns", StatusTone.RESIGN)
 +                }
              } else {
 -                pendingShowOnReady = false
                  bubbleView?.visibility = View.GONE
++                problemBannerView?.visibility = View.GONE
 +                if (lastStatus?.engineState != EngineState.LOADING) {
 +                    statusPillView?.visibility = View.GONE
 +                    hideResultBanner()
@@ -11717,7 +12033,18 @@ index d2adbdd..ee68c2f 100644
                  highlightView?.dismissImmediate()
              }
          }
-@@ -365,21 +603,14 @@ class OverlayService : Service() {
+@@ -362,24 +741,25 @@ class OverlayService : Service() {
+ 
+     private fun showReview(review: MoveReview) {
+         if (!isBoardVisible) return
++        val snap = review.boardSnapshot
++        if (snap != null) {
++            val fromPiece = snap[review.fromSquare]
++            if (fromPiece == null || fromPiece.isUpperCase() != review.userIsWhite) {
++                UciLogger.log("OVERLAY_SKIP_BAD_ARROW move=${review.moveUci} from=${review.fromSquare} piece=${fromPiece ?: "EMPTY"} userIsWhite=${review.userIsWhite}")
++                return
++            }
++        }
          val tracker = boardTracker ?: return
          val fromBounds = tracker.getSquareBounds(review.fromSquare)
          val toBounds = tracker.getSquareBounds(review.toSquare)
@@ -11745,8 +12072,11 @@ index d2adbdd..ee68c2f 100644
      }
  
      override fun onDestroy() {
-@@ -391,13 +622,15 @@ class OverlayService : Service() {
+@@ -389,15 +769,21 @@ class OverlayService : Service() {
+         if (instance == this) {
+             instance = null
              onServiceStateChanged?.invoke(false)
++            OverlayTileService.requestRefresh(this)
          }
          mainHandler.removeCallbacksAndMessages(null)
 -        try {
@@ -11756,10 +12086,13 @@ index d2adbdd..ee68c2f 100644
 -            highlightView?.let { windowManager.removeView(it) }
 -        } catch (_: Exception) {}
 +        try { bubbleView?.let { windowManager.removeView(it) } } catch (_: Exception) {}
++        try { problemBannerView?.let { windowManager.removeView(it) } } catch (_: Exception) {}
 +        try { resultBannerView?.let { windowManager.removeView(it) } } catch (_: Exception) {}
 +        try { statusPillView?.let { windowManager.removeView(it) } } catch (_: Exception) {}
 +        try { highlightView?.let { windowManager.removeView(it) } } catch (_: Exception) {}
          bubbleView = null
++        problemBannerView = null
++        problemBannerText = null
 +        resultBannerView = null
 +        resultBannerText = null
 +        resultFixRow = null
@@ -11768,7 +12101,7 @@ index d2adbdd..ee68c2f 100644
      }
  
 diff --git a/overlay-reviewer/app/src/main/java/com/chess/overlay/PreferencesManager.kt b/overlay-reviewer/app/src/main/java/com/chess/overlay/PreferencesManager.kt
-index b7dfbf0..5b00cfc 100644
+index b7dfbf0..e457d44 100644
 --- a/overlay-reviewer/app/src/main/java/com/chess/overlay/PreferencesManager.kt
 +++ b/overlay-reviewer/app/src/main/java/com/chess/overlay/PreferencesManager.kt
 @@ -1,28 +1,286 @@
@@ -11902,7 +12235,7 @@ index b7dfbf0..5b00cfc 100644
 +
 +    fun isAiChipEnabled(context: Context): Boolean {
 +        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-+            .getBoolean(KEY_AI_CHIP, false)
++            .getBoolean(KEY_AI_CHIP, true)
 +    }
 +
 +    fun setAiChipEnabled(context: Context, enabled: Boolean) {
@@ -12071,10 +12404,10 @@ index b7dfbf0..5b00cfc 100644
      }
  }
 diff --git a/overlay-reviewer/app/src/main/java/com/chess/overlay/ScreenBoardTracker.kt b/overlay-reviewer/app/src/main/java/com/chess/overlay/ScreenBoardTracker.kt
-index 3fbd6bc..c2afed1 100644
+index 3fbd6bc..26b34de 100644
 --- a/overlay-reviewer/app/src/main/java/com/chess/overlay/ScreenBoardTracker.kt
 +++ b/overlay-reviewer/app/src/main/java/com/chess/overlay/ScreenBoardTracker.kt
-@@ -18,62 +18,120 @@ import kotlinx.coroutines.SupervisorJob
+@@ -18,62 +18,127 @@ import kotlinx.coroutines.SupervisorJob
  import kotlinx.coroutines.delay
  import kotlinx.coroutines.isActive
  import kotlinx.coroutines.launch
@@ -12092,7 +12425,8 @@ index 3fbd6bc..c2afed1 100644
 +    val lastClockSummary: String,
 +    val needsNewGame: Boolean,
 +    val gameOver: Boolean,
-+    val resigned: Boolean
++    val resigned: Boolean,
++    val boardNotFound: Boolean = false
 +)
 +
  class ScreenBoardTracker(
@@ -12114,7 +12448,10 @@ index 3fbd6bc..c2afed1 100644
 -        private const val ENGINE_MOVETIME_MS = 450
 +        private const val CLOCK_TIMEOUT_GRACE_MS = 10_000L
 +        private const val RESULT_SCAN_INTERVAL_MS = 3_000L
-+        private const val MAX_UNRECOGNIZED_SCANS = 8 // ~1.6 s extra grace after 2-frame debounce
++        private const val MAX_UNRECOGNIZED_SCANS = 8 // ~3.2 s effective grace (pendingBoardSignature resets each even frame, so 8 counts ≈ 16 scans)
++        private const val STARTPOS_NO_CLOCK_HOLD_MS = 5_000L
++        private const val BOARD_NOT_FOUND_SCANS = 10
++        private val STANDARD_STARTING_SECS = longArrayOf(15, 30, 45, 60, 120, 180, 240, 300, 420, 480, 600, 900, 1200, 1800, 2700, 3600)
      }
  
      private val trackerJob = SupervisorJob()
@@ -12161,10 +12498,10 @@ index 3fbd6bc..c2afed1 100644
 +    private var resultLoggedForCurrentGame = false
 +    @Volatile
 +    private var lastLogEntryId: String? = null
++    @Volatile
++    private var needsNewGame = false
      @Volatile
 -    var timingMode: PreferencesManager.TimingMode = PreferencesManager.getTimingMode(context)
-+    private var needsNewGame = false
-+    @Volatile
 +    private var gameOver = false
 +    @Volatile
 +    private var gameResigned = false
@@ -12192,8 +12529,11 @@ index 3fbd6bc..c2afed1 100644
 -        get() = currentSnapshot != null
 -
      private var consecutiveNoBoardScans = 0
++    private var boardNotFound = false
 +    private var savedResumeMismatchCount = 0
 +    private var unrecognizedTransitionCount = 0
++    private var midGameStartposFirstSeenMs = 0L
++    private var midGameStartposLogged = false
      private var pendingBoardSignature: String? = null
      private var pollJob: Job? = null
 +    private var lastResultScanAtMs = 0L
@@ -12206,7 +12546,7 @@ index 3fbd6bc..c2afed1 100644
  
      private val projectionCallback = object : MediaProjection.Callback() {
          override fun onStop() {
-@@ -84,9 +142,36 @@ class ScreenBoardTracker(
+@@ -84,9 +149,36 @@ class ScreenBoardTracker(
  
      fun start() {
          Log.i(TAG, "Starting ScreenBoardTracker (${screenWidth}x$screenHeight @ $screenDensityDpi dpi)")
@@ -12244,7 +12584,7 @@ index 3fbd6bc..c2afed1 100644
          }
  
          mediaProjection.registerCallback(projectionCallback, Handler(Looper.getMainLooper()))
-@@ -94,7 +179,7 @@ class ScreenBoardTracker(
+@@ -94,7 +186,7 @@ class ScreenBoardTracker(
          imageReader = reader
  
          virtualDisplay = mediaProjection.createVirtualDisplay(
@@ -12253,7 +12593,7 @@ index 3fbd6bc..c2afed1 100644
              screenWidth,
              screenHeight,
              screenDensityDpi,
-@@ -118,29 +203,46 @@ class ScreenBoardTracker(
+@@ -118,29 +210,46 @@ class ScreenBoardTracker(
  
      fun stop() {
          pollJob?.cancel()
@@ -12313,7 +12653,7 @@ index 3fbd6bc..c2afed1 100644
      }
  
      fun getSquareBounds(sq: String): Rect {
-@@ -148,30 +250,159 @@ class ScreenBoardTracker(
+@@ -148,30 +257,176 @@ class ScreenBoardTracker(
          return ChessBoardState.getSquareRect(sq, bb.left, bb.top, bb.right, bb.bottom, userIsWhite)
      }
  
@@ -12334,7 +12674,8 @@ index 3fbd6bc..c2afed1 100644
 +        lastClockSummary = lastClockSummary,
 +        needsNewGame = needsNewGame,
 +        gameOver = gameOver,
-+        resigned = gameResigned
++        resigned = gameResigned,
++        boardNotFound = boardNotFound
 +    )
 +
 +    private fun emitStatus(engineStateOverride: EngineState? = null) {
@@ -12348,9 +12689,25 @@ index 3fbd6bc..c2afed1 100644
 +                lastClockSummary = lastClockSummary,
 +                needsNewGame = needsNewGame,
 +                gameOver = gameOver,
-+                resigned = gameResigned
++                resigned = gameResigned,
++                boardNotFound = boardNotFound
 +            )
 +        )
++    }
++
++    /**
++     * Plain-word fix action when the user taps "Try again" on the "Needs a new game" card.
++     * Clears the warning flag so the next frame re-checks stash recovery / starting position.
++     */
++    fun retryAfterNeedsNewGame() {
++        UciLogger.log("USER_RETRY_NEEDS_NEW_GAME")
++        needsNewGame = false
++        unrecognizedTransitionCount = 0
++        pendingBoardSignature = null
++        midGameStartposFirstSeenMs = 0L
++        midGameStartposLogged = false
++        lastGameStatus = "Looking for your game…"
++        emitStatus()
 +    }
 +
 +    private fun logGameResult(resultLabel: String, endedBy: String, bannerLabel: String) {
@@ -12490,7 +12847,7 @@ index 3fbd6bc..c2afed1 100644
      }
  
      private suspend fun captureAndProcess() {
-@@ -186,7 +417,8 @@ class ScreenBoardTracker(
+@@ -186,7 +441,8 @@ class ScreenBoardTracker(
              } ?: return
  
              val bubbleRect = OverlayService.instance?.getBubbleScreenRect()
@@ -12500,23 +12857,51 @@ index 3fbd6bc..c2afed1 100644
              if (detected == null) {
                  onNoBoardDetected()
                  return
-@@ -199,19 +431,125 @@ class ScreenBoardTracker(
+@@ -194,32 +450,182 @@ class ScreenBoardTracker(
+ 
+             boardBounds = detected.bounds
+             consecutiveNoBoardScans = 0
++            if (boardNotFound) {
++                boardNotFound = false
++                emitStatus()
++            }
+             if (!hasActiveBoard) {
+                 hasActiveBoard = true
                  OverlayService.instance?.setBoardVisible(true)
              }
  
 -            // 1. Check starting position (exact 32-piece layout)
-+            // 1. Standard starting position (exact 32-piece layout) begins a real new game — EXCEPT legal repetitions
-+            // back to startpos (e.g. 1. Nf3 Nf6 2. Ng1 Ng8) without game end or clock reset (CHECK.md A4).
++            // Hide the arrow immediately if 4 or more squares stop matching the position it was made for.
++            // Dragging a piece changes only 1-2 squares, so the arrow stays during drags.
++            val activeRev = OverlayService.instance?.currentReview
++            if (activeRev?.boardSnapshot != null) {
++                val revDiffs = vision.countColorDiffs(activeRev.boardSnapshot, detected, activeRev.userIsWhite)
++                if (revDiffs >= 4) {
++                    if (OverlayService.instance?.hideArrowTemporary() == true) {
++                        UciLogger.log("ARROW_HIDDEN_DIFF diffs=$revDiffs move=${activeRev.moveUci}")
++                    }
++                } else if (revDiffs == 0 && OverlayService.instance?.isArrowHidden() == true &&
++                    OverlayService.instance?.isAssistanceActive == true &&
++                    currentSnapshot != null && currentSnapshot?.board == activeRev.boardSnapshot
++                ) {
++                    OverlayService.instance?.reshowCurrentReviewIfValid()
++                }
++            }
++
++            // 1. Standard starting position (exact 32-piece layout) begins a real new game — EXCEPT:
++            //    - legal repetitions back to startpos (CHECK.md A4)
++            //    - mid-game false startpos: allow NEW_GAME only if both clocks are back at a full starting time,
++            //      the last game ended, or (with no clocks visible) it stays continuously for 5 s.
              val startOrientation = vision.detectStartingOrientation(detected)
              if (startOrientation != null) {
                  val startBoard = buildStartingBoard()
                  val prev = currentSnapshot
 -                if (prev == null || prev.board != startBoard || userIsWhite != startOrientation || !vision.isCalibrated) {
 +                if (prev == null || prev.board != startBoard || userIsWhite != startOrientation || !vision.isCalibrated || needsNewGame || gameOver) {
-+                    if (prev != null && prev.board != startBoard && moveList.isNotEmpty() &&
-+                        vision.isCalibrated && userIsWhite == startOrientation && !needsNewGame && !gameOver
-+                    ) {
-+                        val moverIsWhite = prev.sideToMoveIsWhite
++                    val inMidGame = prev != null && prev.board != startBoard && moveList.isNotEmpty() &&
++                        vision.isCalibrated && userIsWhite == startOrientation && !needsNewGame && !gameOver && !gameResigned
++                    if (inMidGame) {
++                        val moverIsWhite = prev!!.sideToMoveIsWhite
 +                        val singleNext = vision.inferNextBoardForSingleMove(
 +                            prev.board,
 +                            detected,
@@ -12528,27 +12913,14 @@ index 3fbd6bc..c2afed1 100644
 +                            ChessBoardState.detectMove(prev.board, singleNext, moverIsWhite = moverIsWhite)
 +                        } else null
 +
-+                        if (singleNext != null && repMove != null) {
-+                            val strips = clockReader.captureStrips(bitmap, boardBounds, bubbleRect)
-+                            val repReading = if (hasClock && clockInitialMs != null) {
-+                                clockReader.readStrips(strips)
-+                            } else null
-+                            val clockReset = if (repReading != null && repReading.bothFound && clockInitialMs != null) {
-+                                val initMs = clockInitialMs!!
-+                                val resetDropThreshold = maxOf(3_000L, clockIncMs + 1_000L)
-+                                val myCurr = repReading.myClockMs!!
-+                                val oppCurr = repReading.oppClockMs!!
-+                                val myEstPrev = if (myLastClockMs != null && moverIsWhite != userIsWhite && clockIncMs == 0L) {
-+                                    (myLastClockMs!! - (lastMyClockElapsedMs ?: 0L)).coerceAtLeast(0L)
-+                                } else myLastClockMs
-+                                val myReset = myEstPrev != null && myEstPrev < initMs - resetDropThreshold && myCurr >= initMs - 1_000L
-+                                val oppReset = oppLastClockMs != null && oppLastClockMs!! < initMs - resetDropThreshold && oppCurr >= initMs - 1_000L
-+                                (myReset || oppReset) && myCurr >= initMs - 1_000L && oppCurr >= initMs - 1_000L
-+                            } else {
-+                                false
-+                            }
++                        val strips = clockReader.captureStrips(bitmap, boardBounds, bubbleRect)
++                        val clkReading = clockReader.readStrips(strips)
++                        val clockReset = isClockResetForNewGame(clkReading, moverIsWhite)
 +
++                        if (singleNext != null && repMove != null) {
 +                            if (!clockReset) {
++                                midGameStartposFirstSeenMs = 0L
++                                midGameStartposLogged = false
 +                                if (moverIsWhite == userIsWhite && myTurnStartedAtMs > 0L) {
 +                                    lastMyClockElapsedMs = (System.currentTimeMillis() - myTurnStartedAtMs).coerceAtLeast(0L)
 +                                    myTurnStartedAtMs = 0L
@@ -12569,31 +12941,66 @@ index 3fbd6bc..c2afed1 100644
 +                                    }
 +                                    emitStatus()
 +                                    if (moverIsWhite != userIsWhite) {
-+                                        val evalStrips = if (repReading == null) strips else null
 +                                        evaluateCurrentTurnAsync(
 +                                            nextSnap,
 +                                            moveList.toList(),
 +                                            activeConfig,
-+                                            evalStrips,
-+                                            preReadClock = repReading
++                                            strips = null,
++                                            preReadClock = clkReading
 +                                        )
-+                                    } else if (repReading == null) {
-+                                        strips.topStrip?.recycle()
-+                                        strips.botStrip?.recycle()
 +                                    }
-+                                } else if (repReading == null) {
-+                                    strips.topStrip?.recycle()
-+                                    strips.botStrip?.recycle()
 +                                }
 +                                return
 +                            } else {
-+                                UciLogger.log("NEW_GAME_CLOCK_RESET prevMy=${myLastClockMs} currMy=${repReading?.myClockMs} prevOpp=${oppLastClockMs} currOpp=${repReading?.oppClockMs} init=$clockInitialMs")
++                                UciLogger.log("NEW_GAME_CLOCK_RESET prevMy=${myLastClockMs} currMy=${clkReading.myClockMs} prevOpp=${oppLastClockMs} currOpp=${clkReading.oppClockMs} init=$clockInitialMs")
++                            }
++                        } else {
++                            // Not 1 legal move away from prev.board (e.g. endgame or mid-game false startpos)
++                            if (clkReading.bothFound) {
++                                if (!clockReset) {
++                                    midGameStartposFirstSeenMs = 0L
++                                    midGameStartposLogged = false
++                                    if (OverlayService.instance?.hideArrowTemporary() == true) {
++                                        UciLogger.log("ARROW_HIDDEN_STARTPOS_MIDGAME")
++                                    }
++                                    UciLogger.log("STARTPOS_IGNORED_CLOCKS my=${clkReading.myClockMs} opp=${clkReading.oppClockMs} init=$clockInitialMs plies=${moveList.size}")
++                                    return
++                                }
++                                UciLogger.log("NEW_GAME_CLOCK_RESET prevMy=${myLastClockMs} currMy=${clkReading.myClockMs} prevOpp=${oppLastClockMs} currOpp=${clkReading.oppClockMs} init=$clockInitialMs")
++                            } else {
++                                val nowMs = System.currentTimeMillis()
++                                if (midGameStartposFirstSeenMs == 0L) {
++                                    midGameStartposFirstSeenMs = nowMs
++                                    midGameStartposLogged = false
++                                }
++                                val heldMs = nowMs - midGameStartposFirstSeenMs
++                                if (heldMs < STARTPOS_NO_CLOCK_HOLD_MS) {
++                                    if (!midGameStartposLogged) {
++                                        midGameStartposLogged = true
++                                        UciLogger.log("STARTPOS_HOLDING_NO_CLOCK plies=${moveList.size} holdNeed=${STARTPOS_NO_CLOCK_HOLD_MS}ms")
++                                    }
++                                    return
++                                }
++                                UciLogger.log("NEW_GAME_STARTPOS_HELD elapsed=${heldMs}ms plies=${moveList.size}")
 +                            }
 +                        }
 +                    }
 +
++                    midGameStartposFirstSeenMs = 0L
++                    midGameStartposLogged = false
 +                    evaluationGeneration.incrementAndGet()
 +                    engine.requestStop()
++
++                    // Keep the old active game stashed so it can come back on exact match or 1 legal move
++                    // (never stash a game already sitting on startpos, or move 1 of a real new game would hijack it).
++                    if (prev != null && prev.board != startBoard && moveList.isNotEmpty() && !gameOver && !gameResigned) {
++                        lastLostGame = buildSavedState()
++                        lastLostSnapshot = prev
++                        UciLogger.log("STASHED_ON_NEW_GAME plies=${moveList.size}")
++                    } else if (lastLostSnapshot?.board == startBoard) {
++                        lastLostGame = null
++                        lastLostSnapshot = null
++                    }
 +
                      userIsWhite = startOrientation
                      vision.calibrateFromStartingPosition(detected, userIsWhite)
@@ -12601,8 +13008,6 @@ index 3fbd6bc..c2afed1 100644
 -                    resetGameState(startBoard, sideToMoveIsWhite = true, knownTurn = true)
 +                    pendingSavedGame = null
 +                    pendingSavedSnapshot = null
-+                    lastLostGame = null
-+                    lastLostSnapshot = null
 +
 +                    // Level and Mode apply only between games (locked for this game)
 +                    activeConfig = PreferencesManager.getPendingConfig(context)
@@ -12632,7 +13037,9 @@ index 3fbd6bc..c2afed1 100644
                      }
                  }
                  return
-@@ -219,7 +557,6 @@ class ScreenBoardTracker(
+             }
++            midGameStartposFirstSeenMs = 0L
++            midGameStartposLogged = false
  
              val prev = currentSnapshot
              if (prev == null) {
@@ -12640,7 +13047,7 @@ index 3fbd6bc..c2afed1 100644
                  val sig = colorSignature(detected)
                  if (sig != pendingBoardSignature) {
                      pendingBoardSignature = sig
-@@ -227,27 +564,65 @@ class ScreenBoardTracker(
+@@ -227,27 +633,65 @@ class ScreenBoardTracker(
                  }
                  pendingBoardSignature = null
  
@@ -12718,11 +13125,62 @@ index 3fbd6bc..c2afed1 100644
              val sig = colorSignature(detected)
              if (sig != pendingBoardSignature) {
                  pendingBoardSignature = sig
-@@ -255,111 +630,271 @@ class ScreenBoardTracker(
+@@ -255,114 +699,302 @@ class ScreenBoardTracker(
              }
              pendingBoardSignature = null
  
 -            // 3. Check Undo / Back against history snapshots
+-            val undoIdx = findHistoryMatchIndex(detected)
+-            if (undoIdx != -1) {
+-                Log.i(TAG, "Undo detected via history snapshot (popping ${history.size - 1 - undoIdx} ply)")
+-                while (history.size - 1 > undoIdx) {
+-                    history.removeLast()
+-                }
+-                val restored = history.last()
+-                currentSnapshot = restored
+-                turnKnown = true
+-                evaluationGeneration.incrementAndGet()
+-                OverlayService.instance?.clearReview()
+-                if (timingMode == PreferencesManager.TimingMode.BEFORE_TURN && restored.sideToMoveIsWhite == userIsWhite) {
+-                    evaluateSnapshotAsync(restored, isBestHighlight = true)
++            // If a NEW_GAME started over an unfinished non-startpos game and no move has been played yet,
++            // recover the old stashed game when the board matches it exactly or by 1 legal move.
++            if (moveList.isEmpty()) {
++                val lost = lastLostGame
++                val lostSnap = lastLostSnapshot
++                if (lost != null && lostSnap != null && lostSnap.board != buildStartingBoard() &&
++                    tryResumeSavedGame(lost, lostSnap, detected)
++                ) {
++                    UciLogger.log("RESUMED_FROM_STASH plies=${moveList.size} [recovered after new game]")
++                    lastLostGame = null
++                    lastLostSnapshot = null
++                    unrecognizedTransitionCount = 0
++                    OverlayService.instance?.clearReview()
++                    val snapNow = currentSnapshot
++                    if (snapNow != null && !checkAndHandleTerminal(snapNow) && snapNow.sideToMoveIsWhite == userIsWhite && !gameOver) {
++                        val strips = clockReader.captureStrips(bitmap, boardBounds, bubbleRect)
++                        evaluateCurrentTurnAsync(snapNow, moveList.toList(), activeConfig, strips)
++                    }
++                    return
+                 }
+-                return
+             }
+ 
+-            // 4. Single move detection
+-            val userNext = vision.inferNextBoardForSingleMove(prev.board, detected, userIsWhite, moverIsWhite = userIsWhite)
+-            val oppNext = vision.inferNextBoardForSingleMove(prev.board, detected, userIsWhite, moverIsWhite = !userIsWhite)
+-
+-            if (userNext != null && oppNext == null) {
+-                val userMove = ChessBoardState.detectMove(prev.board, userNext, moverIsWhite = userIsWhite)
+-                if (userMove != null) {
+-                    Log.i(TAG, "User move detected: ${userMove.uci} (piece: ${userMove.piece})")
+-                    val nextSnap = advanceSnapshot(prev, userMove, nextSideIsWhite = !userIsWhite, actualBoard = userNext)
+-                    recordSnapshot(nextSnap)
+-                    turnKnown = true
+-                    OverlayService.instance?.dismissHighlight()
+-
+-                    if (timingMode == PreferencesManager.TimingMode.AFTER_TURN) {
+-                        evaluateUserMoveAsync(prev, userMove)
 +            // 3. Single move detection runs BEFORE Undo so legal repetitions (e.g. Nf3 Nf6 Ng1) are recorded as moves (fixes M5)
 +            val moverIsWhite = prev.sideToMoveIsWhite
 +            val singleNext = vision.inferNextBoardForSingleMove(
@@ -12753,13 +13211,13 @@ index 3fbd6bc..c2afed1 100644
 +                            triggerScreenResultScan(bitmap, bubbleRect, "after_user_move")
 +                        }
 +                        return
-+                    } else {
-+                        evaluationGeneration.incrementAndGet()
+                     } else {
+                         evaluationGeneration.incrementAndGet()
 +                        engine.requestStop()
 +                        UciLogger.log("MOVE_OPP ${move.uci} (ply=${moveList.size + 1})")
 +                        val nextSnap = advanceSnapshot(prev, move, nextSideIsWhite = userIsWhite, actualBoard = singleNext)
 +                        recordMoveAndSnapshot(move.uci, nextSnap)
-+                        OverlayService.instance?.clearReview()
+                         OverlayService.instance?.clearReview()
 +                        if (!checkAndHandleTerminal(nextSnap)) {
 +                            lastGameStatus = "Opponent played ${move.uci}"
 +                            emitStatus()
@@ -12768,64 +13226,11 @@ index 3fbd6bc..c2afed1 100644
 +                            evaluateCurrentTurnAsync(nextSnap, moveList.toList(), activeConfig, strips)
 +                        }
 +                        return
-+                    }
-+                }
-+            }
-+
-+            // 4. Undo / Back against history snapshots (checked only if not a legal single move for side to move; fixes M5)
-             val undoIdx = findHistoryMatchIndex(detected)
-             if (undoIdx != -1) {
--                Log.i(TAG, "Undo detected via history snapshot (popping ${history.size - 1 - undoIdx} ply)")
-+                unrecognizedTransitionCount = 0
-+                val popped = history.size - 1 - undoIdx
-+                UciLogger.log("UNDO detected: popping $popped ply (remaining=$undoIdx)")
-+                evaluationGeneration.incrementAndGet()
-+                engine.requestStop()
-                 while (history.size - 1 > undoIdx) {
-                     history.removeLast()
-                 }
-+                while (moveList.size > undoIdx) {
-+                    moveList.removeAt(moveList.lastIndex)
-+                }
-                 val restored = history.last()
-                 currentSnapshot = restored
--                turnKnown = true
--                evaluationGeneration.incrementAndGet()
-+                gameOver = false
-+                gameResigned = false
-+                persistGame()
-                 OverlayService.instance?.clearReview()
--                if (timingMode == PreferencesManager.TimingMode.BEFORE_TURN && restored.sideToMoveIsWhite == userIsWhite) {
--                    evaluateSnapshotAsync(restored, isBestHighlight = true)
--                }
--                return
--            }
--
--            // 4. Single move detection
--            val userNext = vision.inferNextBoardForSingleMove(prev.board, detected, userIsWhite, moverIsWhite = userIsWhite)
--            val oppNext = vision.inferNextBoardForSingleMove(prev.board, detected, userIsWhite, moverIsWhite = !userIsWhite)
--
--            if (userNext != null && oppNext == null) {
--                val userMove = ChessBoardState.detectMove(prev.board, userNext, moverIsWhite = userIsWhite)
--                if (userMove != null) {
--                    Log.i(TAG, "User move detected: ${userMove.uci} (piece: ${userMove.piece})")
--                    val nextSnap = advanceSnapshot(prev, userMove, nextSideIsWhite = !userIsWhite, actualBoard = userNext)
--                    recordSnapshot(nextSnap)
--                    turnKnown = true
--                    OverlayService.instance?.dismissHighlight()
-+                lastGameStatus = "Move undone (${moveList.size} plies)"
-+                emitStatus()
- 
--                    if (timingMode == PreferencesManager.TimingMode.AFTER_TURN) {
--                        evaluateUserMoveAsync(prev, userMove)
--                    } else {
--                        evaluationGeneration.incrementAndGet()
--                        OverlayService.instance?.clearReview()
--                    }
+                     }
 -                    return
--                }
--            }
--
+                 }
+             }
+ 
 -            if (oppNext != null && userNext == null) {
 -                val oppMove = ChessBoardState.detectMove(prev.board, oppNext, moverIsWhite = !userIsWhite)
 -                if (oppMove != null) {
@@ -12833,7 +13238,29 @@ index 3fbd6bc..c2afed1 100644
 -                    val nextSnap = advanceSnapshot(prev, oppMove, nextSideIsWhite = userIsWhite, actualBoard = oppNext)
 -                    recordSnapshot(nextSnap)
 -                    turnKnown = true
--
++            // 4. Undo / Back against history snapshots (checked only if not a legal single move for side to move; fixes M5)
++            val undoIdx = findHistoryMatchIndex(detected)
++            if (undoIdx != -1) {
++                unrecognizedTransitionCount = 0
++                val popped = history.size - 1 - undoIdx
++                UciLogger.log("UNDO detected: popping $popped ply (remaining=$undoIdx)")
++                evaluationGeneration.incrementAndGet()
++                engine.requestStop()
++                while (history.size - 1 > undoIdx) {
++                    history.removeLast()
++                }
++                while (moveList.size > undoIdx) {
++                    moveList.removeAt(moveList.lastIndex)
++                }
++                val restored = history.last()
++                currentSnapshot = restored
++                gameOver = false
++                gameResigned = false
++                persistGame()
++                OverlayService.instance?.clearReview()
++                lastGameStatus = "Move undone (${moveList.size} plies)"
++                emitStatus()
+ 
 -                    if (timingMode == PreferencesManager.TimingMode.BEFORE_TURN) {
 -                        OverlayService.instance?.clearReview()
 -                        evaluateSnapshotAsync(nextSnap, isBestHighlight = true)
@@ -13062,8 +13489,17 @@ index 3fbd6bc..c2afed1 100644
 +
      private fun onNoBoardDetected() {
          pendingBoardSignature = null
++        midGameStartposFirstSeenMs = 0L
++        midGameStartposLogged = false
          consecutiveNoBoardScans++
-@@ -371,16 +906,23 @@ class ScreenBoardTracker(
++        if (consecutiveNoBoardScans == BOARD_NOT_FOUND_SCANS && !boardNotFound) {
++            boardNotFound = true
++            emitStatus()
++        }
+         if (consecutiveNoBoardScans < 2) return
+ 
+         if (hasActiveBoard) {
+@@ -371,16 +1003,23 @@ class ScreenBoardTracker(
              OverlayService.instance?.setBoardVisible(false)
          }
  
@@ -13090,7 +13526,7 @@ index 3fbd6bc..c2afed1 100644
              OverlayService.instance?.clearReview()
          }
      }
-@@ -423,10 +965,17 @@ class ScreenBoardTracker(
+@@ -423,10 +1062,17 @@ class ScreenBoardTracker(
          buffer.rewind()
          padded.copyPixelsFromBuffer(buffer)
  
@@ -13112,11 +13548,42 @@ index 3fbd6bc..c2afed1 100644
      }
  
      private fun buildStartingBoard(): Map<String, Char> {
-@@ -443,10 +992,20 @@ class ScreenBoardTracker(
+@@ -443,10 +1089,51 @@ class ScreenBoardTracker(
          return board
      }
  
 -    private fun resetGameState(squares: Map<String, Char>, sideToMoveIsWhite: Boolean, knownTurn: Boolean) {
++    private fun isStandardStartingClockMs(ms: Long): Boolean {
++        return STANDARD_STARTING_SECS.any { s -> kotlin.math.abs(ms - s * 1000L) <= 1_500L }
++    }
++
++    private fun isClockResetForNewGame(reading: ClockReading, moverIsWhite: Boolean): Boolean {
++        if (!reading.bothFound) return false
++        val myCurr = reading.myClockMs!!
++        val oppCurr = reading.oppClockMs!!
++        val initMs = clockInitialMs
++        val resetDropThreshold = maxOf(3_000L, clockIncMs + 1_000L)
++        if (initMs != null) {
++            val myEstPrev = if (myLastClockMs != null && moverIsWhite != userIsWhite) {
++                (myLastClockMs!! - (lastMyClockElapsedMs ?: 0L) + clockIncMs).coerceAtLeast(0L)
++            } else myLastClockMs
++            val myReset = myEstPrev != null && myEstPrev < initMs - resetDropThreshold && myCurr >= initMs - 1_000L
++            val oppReset = oppLastClockMs != null && oppLastClockMs!! < initMs - resetDropThreshold && oppCurr >= initMs - 1_000L
++            if ((myReset || oppReset) && myCurr >= initMs - 1_000L && oppCurr >= initMs - 1_000L) {
++                return true
++            }
++            val bothEqualStandard = kotlin.math.abs(myCurr - oppCurr) <= 1_000L && isStandardStartingClockMs(myCurr)
++            val bothChanged = myLastClockMs != null && oppLastClockMs != null &&
++                kotlin.math.abs(myCurr - myLastClockMs!!) >= 2_000L &&
++                kotlin.math.abs(oppCurr - oppLastClockMs!!) >= 2_000L
++            if (bothEqualStandard && bothChanged && kotlin.math.abs(myCurr - initMs) >= 5_000L) {
++                return true
++            }
++            return false
++        }
++        return kotlin.math.abs(myCurr - oppCurr) <= 1_000L && isStandardStartingClockMs(myCurr)
++    }
++
 +    private fun resetClockState() {
 +        hasClock = false
 +        clockInitialMs = null
@@ -13135,7 +13602,7 @@ index 3fbd6bc..c2afed1 100644
          val snap = BoardSnapshot(
              board = HashMap(squares),
              sideToMoveIsWhite = sideToMoveIsWhite,
-@@ -457,8 +1016,15 @@ class ScreenBoardTracker(
+@@ -457,8 +1144,15 @@ class ScreenBoardTracker(
          currentSnapshot = snap
          history.clear()
          history.addLast(snap)
@@ -13153,7 +13620,7 @@ index 3fbd6bc..c2afed1 100644
          }
      }
  
-@@ -489,89 +1055,203 @@ class ScreenBoardTracker(
+@@ -489,89 +1183,220 @@ class ScreenBoardTracker(
          )
      }
  
@@ -13165,6 +13632,10 @@ index 3fbd6bc..c2afed1 100644
          while (history.size > MAX_HISTORY_SIZE) {
              history.removeFirst()
          }
++        if (moveList.isNotEmpty() && lastLostGame != null) {
++            lastLostGame = null
++            lastLostSnapshot = null
++        }
 +        persistGame()
      }
  
@@ -13369,8 +13840,13 @@ index 3fbd6bc..c2afed1 100644
 +                UciLogger.log("RESIGN_SHOWN plies=${movesSoFar.size}")
 +                logGameResult("Opponent won", "resignation", "Moodfish resigns")
 +                if (!result.isNoneMove && result.bestMoveUci.length >= 4) {
-+                    val rev = MoveReview(result.from, result.to, result.bestMoveUci, resigned = true)
-+                    overlay.setLatestReview(rev, autoShow = true)
++                    val fromPiece = snapshot.board[result.from]
++                    if (fromPiece != null && fromPiece.isUpperCase() == userIsWhite) {
++                        val rev = MoveReview(result.from, result.to, result.bestMoveUci, resigned = true, boardSnapshot = HashMap(snapshot.board), userIsWhite = userIsWhite)
++                        overlay.setLatestReview(rev, autoShow = true)
++                    } else {
++                        UciLogger.log("REJECT_BAD_ARROW move=${result.bestMoveUci} from=${result.from} piece=${fromPiece ?: "EMPTY"} userIsWhite=$userIsWhite resigned=true")
++                    }
 +                }
 +                emitStatus()
                  return@launch
@@ -13393,9 +13869,17 @@ index 3fbd6bc..c2afed1 100644
 +                return@launch
              }
 +
++            val fromPiece = snapshot.board[result.from]
++            if (fromPiece == null || fromPiece.isUpperCase() != userIsWhite) {
++                UciLogger.log("REJECT_BAD_ARROW move=${result.bestMoveUci} from=${result.from} piece=${fromPiece ?: "EMPTY"} userIsWhite=$userIsWhite")
++                lastGameStatus = "Needs a new game"
++                emitStatus()
++                return@launch
++            }
++
 +            lastGameStatus = "Moodfish's move: ${result.bestMoveUci}"
 +            UciLogger.log("SHOW_MOVE ${result.bestMoveUci} plies=${movesSoFar.size} clock=${clockArgs != null}")
-+            val rev = MoveReview(result.from, result.to, result.bestMoveUci, resigned = false)
++            val rev = MoveReview(result.from, result.to, result.bestMoveUci, resigned = false, boardSnapshot = HashMap(snapshot.board), userIsWhite = userIsWhite)
 +            overlay.setLatestReview(rev, autoShow = true)
 +            emitStatus()
 +        }
@@ -13458,7 +13942,7 @@ index 0000000..d2a7881
 +    }
 +}
 diff --git a/overlay-reviewer/app/src/main/res/layout/activity_main.xml b/overlay-reviewer/app/src/main/res/layout/activity_main.xml
-index c36a13a..b6ec00f 100644
+index c36a13a..dab2369 100644
 --- a/overlay-reviewer/app/src/main/res/layout/activity_main.xml
 +++ b/overlay-reviewer/app/src/main/res/layout/activity_main.xml
 @@ -12,12 +12,12 @@
@@ -13476,7 +13960,7 @@ index c36a13a..b6ec00f 100644
              android:textColor="@color/text_primary"
              android:textSize="26sp"
              android:textStyle="bold" />
-@@ -26,15 +26,15 @@
+@@ -26,15 +26,56 @@
              android:layout_width="wrap_content"
              android:layout_height="wrap_content"
              android:layout_marginTop="4dp"
@@ -13487,16 +13971,57 @@ index c36a13a..b6ec00f 100644
 +            android:textSize="13sp" />
  
 -        <!-- Engine Card -->
-+        <!-- Engine Status Card -->
++        <!-- Plain-word problem banner (hidden when no problem) -->
          <com.google.android.material.card.MaterialCardView
++            android:id="@+id/cardProblem"
              android:layout_width="match_parent"
              android:layout_height="wrap_content"
 -            android:layout_marginTop="20dp"
++            android:layout_marginTop="14dp"
++            android:visibility="gone"
++            app:cardBackgroundColor="#2B1C1C"
++            app:cardCornerRadius="14dp"
++            app:cardElevation="0dp"
++            app:strokeColor="#EF5350"
++            app:strokeWidth="1.5dp">
++
++            <LinearLayout
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:gravity="center_vertical"
++                android:orientation="horizontal"
++                android:padding="14dp">
++
++                <TextView
++                    android:id="@+id/tvProblemText"
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:layout_weight="1"
++                    android:textColor="@color/text_primary"
++                    android:textSize="13sp"
++                    android:textStyle="bold" />
++
++                <TextView
++                    android:id="@+id/tvProblemAction"
++                    android:layout_width="wrap_content"
++                    android:layout_height="wrap_content"
++                    android:layout_marginStart="10dp"
++                    android:text="Tap to fix"
++                    android:textColor="#FFAB91"
++                    android:textSize="12sp"
++                    android:textStyle="bold" />
++            </LinearLayout>
++        </com.google.android.material.card.MaterialCardView>
++
++        <!-- Engine Status Card -->
++        <com.google.android.material.card.MaterialCardView
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
 +            android:layout_marginTop="16dp"
              app:cardBackgroundColor="@color/surface"
              app:cardCornerRadius="14dp"
              app:cardElevation="0dp"
-@@ -50,40 +50,56 @@
+@@ -50,40 +91,56 @@
                  <TextView
                      android:layout_width="wrap_content"
                      android:layout_height="wrap_content"
@@ -13569,7 +14094,7 @@ index c36a13a..b6ec00f 100644
              app:cardBackgroundColor="@color/surface"
              app:cardCornerRadius="14dp"
              app:cardElevation="0dp"
-@@ -99,53 +115,145 @@
+@@ -99,53 +156,145 @@
                  <TextView
                      android:layout_width="wrap_content"
                      android:layout_height="wrap_content"
@@ -13702,8 +14227,8 @@ index c36a13a..b6ec00f 100644
                      android:layout_height="wrap_content"
                      android:layout_marginTop="10dp"
 -                    android:text="Screen Capture permission is requested per session when you tap Start Overlay Service. No Accessibility Service is used."
-+                    android:checked="false"
-+                    android:text="AI chip (GPU acceleration for Maia)"
++                    android:checked="true"
++                    android:text="AI chip (Hexagon NPU for Maia-3 79M)"
 +                    android:textColor="@color/text_primary"
 +                    android:textOff=""
 +                    android:textOn=""
@@ -13713,7 +14238,7 @@ index c36a13a..b6ec00f 100644
 +                <TextView
 +                    android:layout_width="match_parent"
 +                    android:layout_height="wrap_content"
-+                    android:text="Uses Adreno GPU (ORT-QNN FP32, 500/500 match, ~9.6 ms). Off = CPU. Hexagon NPU failed gate (497/500, FP16)."
++                    android:text="ON by default: Hexagon NPU FP16 (~11.7 ms OnePlus 13, ~12.5 ms Xiaomi 17; 498/500 tie-rule pass, max_diff=0.0082). Off = 79M CPU fallback."
                      android:textColor="@color/text_secondary"
 -                    android:textSize="12sp" />
 +                    android:textSize="11sp" />
@@ -13731,7 +14256,7 @@ index c36a13a..b6ec00f 100644
              app:cardBackgroundColor="@color/surface"
              app:cardCornerRadius="14dp"
              app:cardElevation="0dp"
-@@ -161,61 +269,68 @@
+@@ -161,61 +310,68 @@
                  <TextView
                      android:layout_width="wrap_content"
                      android:layout_height="wrap_content"
@@ -13837,7 +14362,7 @@ index c36a13a..b6ec00f 100644
  
              </LinearLayout>
          </com.google.android.material.card.MaterialCardView>
-@@ -225,7 +340,7 @@
+@@ -225,7 +381,7 @@
              android:id="@+id/btnToggleOverlay"
              android:layout_width="match_parent"
              android:layout_height="56dp"
@@ -13846,7 +14371,7 @@ index c36a13a..b6ec00f 100644
              android:text="Start Overlay Service"
              android:textAllCaps="false"
              android:textColor="@android:color/white"
-@@ -233,14 +348,125 @@
+@@ -233,14 +389,125 @@
              app:backgroundTint="@color/accent"
              app:cornerRadius="14dp" />
  
@@ -13940,7 +14465,7 @@ index c36a13a..b6ec00f 100644
 +                    android:layout_height="wrap_content"
 +                    android:layout_marginTop="6dp"
 +                    android:lineSpacingExtra="2dp"
-+                    android:text="• Stockfish 19: GPL-3.0\n• Maia-3 23M: AGPL-3.0\n• ONNX Runtime: MIT\n• CPython 3.13: PSF License"
++                    android:text="• Stockfish 19: GPL-3.0\n• Maia-3 79M: AGPL-3.0\n• ONNX Runtime: MIT\n• CPython 3.13: PSF License"
 +                    android:textColor="@color/text_primary"
 +                    android:textSize="12sp" />
 +
@@ -13986,13 +14511,12 @@ index 3f928ff..de8b520 100644
 -    <string name="accessibility_service_desc">Inspects chess board squares in Chess.com to provide real-time retrospective move reviews.</string>
 +    <string name="app_name">Moodfish Overlay</string>
  </resources>
-
 diff --git a/overlay-reviewer/app/src/main/java/com/chess/overlay/MaiaQnnServer.kt b/overlay-reviewer/app/src/main/java/com/chess/overlay/MaiaQnnServer.kt
 new file mode 100644
-index 0000000..e80ced1
+index 0000000..5807d47
 --- /dev/null
 +++ b/overlay-reviewer/app/src/main/java/com/chess/overlay/MaiaQnnServer.kt
-@@ -0,0 +1,114 @@
+@@ -0,0 +1,154 @@
 +package com.chess.overlay
 +
 +import android.content.Context
@@ -14000,14 +14524,18 @@ index 0000000..e80ced1
 +import java.io.File
 +
 +/**
-+ * In-process JNI host for Maia-3 GPU inference via ORT-QNN (Adreno OpenCL, FP32).
-+ * Runs inside the app's classloader namespace so <uses-native-library libOpenCL.so> applies.
-+ * Only loaded when the user enables the "AI chip" setting (off by default).
++ * In-process JNI host for Maia-3 79M Hexagon NPU inference via ORT-QNN (FP16, split-nopow graph).
++ * Runs inside the app's classloader namespace so <uses-native-library libcdsprpc.so> applies.
++ * ON by default when the "AI chip" setting is enabled; falls back to 79M CPU if disabled or init fails.
 + */
 +object MaiaQnnServer {
 +    private const val TAG = "MaiaQnnServer"
-+    private const val GRAPH_ASSET = "maia3-23m-noeinsum.graph"
-+    private const val CTX_FILE = "maia_gpu_ctx.onnx"
++    private const val DEFAULT_MODEL = "maia3-79m"
++    private const val DEFAULT_DEVICE = "qnn-htp-fp16"
++    private const val DEFAULT_CKPT = "libmaia3_79m.so"
++    private const val GRAPH_ASSET = "maia3-79m-split-nopow.graph"
++    private const val CTX_FILE = "maia79_snp_htp_fp16.onnx"
++    private const val DEFAULT_EXTRA_OPTS = "rpc_control_latency=100;qnn_context_priority=high;htp_performance_mode=burst"
 +    private const val SOCK_NAME = "maia_qnn.sock"
 +
 +    @Volatile
@@ -14038,37 +14566,73 @@ index 0000000..e80ced1
 +        sockPath: String
 +    ): String
 +
++    private external fun nativeInitEx(
++        nativeDir: String,
++        ckptPath: String,
++        modelName: String,
++        device: String,
++        cachePath: String,
++        graphPath: String,
++        sockPath: String,
++        extraOpts: String
++    ): String
++
 +    private external fun nativeAcceptLoop()
 +
 +    private external fun nativeStopServer()
 +
-+    fun start(context: Context): String? {
++    fun start(context: Context): String? = startEx(
++        context = context,
++        modelName = DEFAULT_MODEL,
++        device = DEFAULT_DEVICE,
++        ckptOverride = null,
++        graphOverride = null,
++        cacheName = CTX_FILE,
++        extraOpts = DEFAULT_EXTRA_OPTS
++    )
++
++    fun startEx(
++        context: Context,
++        modelName: String,
++        device: String,
++        ckptOverride: String? = null,
++        graphOverride: String? = null,
++        cacheName: String? = CTX_FILE,
++        extraOpts: String = ""
++    ): String? {
 +        synchronized(this) {
 +            stop()
 +            return try {
 +                ensureLibraryLoaded()
 +                val nativeDir = context.applicationInfo.nativeLibraryDir
-+                val ckpt = File(nativeDir, "libmaia3_23m.so").absolutePath
-+                val graphFile = File(context.filesDir, GRAPH_ASSET)
-+                if (!graphFile.exists() || graphFile.length() == 0L) {
-+                    context.assets.open(GRAPH_ASSET).use { inp ->
-+                        graphFile.outputStream().use { out -> inp.copyTo(out) }
++                val ckpt = if (!ckptOverride.isNullOrEmpty()) ckptOverride else File(nativeDir, DEFAULT_CKPT).absolutePath
++                val graphPath = if (!graphOverride.isNullOrEmpty()) {
++                    graphOverride
++                } else {
++                    val graphFile = File(context.filesDir, GRAPH_ASSET)
++                    if (!graphFile.exists() || graphFile.length() == 0L) {
++                        context.assets.open(GRAPH_ASSET).use { inp ->
++                            graphFile.outputStream().use { out -> inp.copyTo(out) }
++                        }
 +                    }
++                    graphFile.absolutePath
 +                }
-+                val cacheFile = File(context.filesDir, CTX_FILE)
++                val cachePath = if (!cacheName.isNullOrEmpty()) File(context.filesDir, cacheName).absolutePath else ""
 +                val homeDir = File(context.filesDir, "moodfish_home").apply { mkdirs() }
 +                val sockFile = File(homeDir, SOCK_NAME)
 +
-+                val res = nativeInit(
++                val res = nativeInitEx(
 +                    nativeDir,
 +                    ckpt,
-+                    "qnn-gpu",
-+                    cacheFile.absolutePath,
-+                    graphFile.absolutePath,
-+                    sockFile.absolutePath
++                    modelName,
++                    device,
++                    cachePath,
++                    graphPath,
++                    sockFile.absolutePath,
++                    extraOpts
 +                )
 +                UciLogger.log("AI_CHIP_INIT $res")
-+                Log.i(TAG, "nativeInit -> $res")
++                Log.i(TAG, "nativeInitEx -> $res")
 +                if (!res.startsWith("OK ")) {
 +                    return null
 +                }
@@ -14107,3 +14671,96 @@ index 0000000..e80ced1
 +        }
 +    }
 +}
+diff --git a/overlay-reviewer/app/src/main/java/com/chess/overlay/OverlayTileService.kt b/overlay-reviewer/app/src/main/java/com/chess/overlay/OverlayTileService.kt
+new file mode 100644
+index 0000000..c2276c0
+--- /dev/null
++++ b/overlay-reviewer/app/src/main/java/com/chess/overlay/OverlayTileService.kt
+@@ -0,0 +1,72 @@
++package com.chess.overlay
++
++import android.app.PendingIntent
++import android.content.ComponentName
++import android.content.Context
++import android.content.Intent
++import android.os.Build
++import android.service.quicksettings.Tile
++import android.service.quicksettings.TileService
++
++/**
++ * Quick Settings tile to start or stop the Moodfish overlay.
++ * Stopping calls stopService directly; starting opens MainActivity so Android's
++ * MediaProjection permission prompt can run cleanly.
++ */
++class OverlayTileService : TileService() {
++
++    companion object {
++        const val EXTRA_START_FROM_TILE = "start_from_qs_tile"
++
++        fun requestRefresh(context: Context) {
++            try {
++                requestListeningState(
++                    context.applicationContext,
++                    ComponentName(context.applicationContext, OverlayTileService::class.java)
++                )
++            } catch (_: Exception) {}
++        }
++    }
++
++    override fun onStartListening() {
++        super.onStartListening()
++        syncTile()
++    }
++
++    override fun onClick() {
++        super.onClick()
++        if (OverlayService.instance != null) {
++            stopService(Intent(this, OverlayService::class.java))
++            syncTile(activeOverride = false)
++            return
++        }
++
++        val intent = Intent(this, MainActivity::class.java).apply {
++            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
++            putExtra(EXTRA_START_FROM_TILE, true)
++        }
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
++            val pi = PendingIntent.getActivity(
++                this,
++                4011,
++                intent,
++                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
++            )
++            startActivityAndCollapse(pi)
++        } else {
++            @Suppress("DEPRECATION")
++            startActivityAndCollapse(intent)
++        }
++    }
++
++    private fun syncTile(activeOverride: Boolean? = null) {
++        val tile = qsTile ?: return
++        val running = activeOverride ?: (OverlayService.instance != null)
++        tile.state = if (running) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
++        tile.label = "Moodfish"
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
++            tile.subtitle = if (running) "Running" else "Off"
++        }
++        tile.updateTile()
++    }
++}
+diff --git a/overlay-reviewer/app/src/main/res/drawable/ic_qs_moodfish.xml b/overlay-reviewer/app/src/main/res/drawable/ic_qs_moodfish.xml
+new file mode 100644
+index 0000000..728c28a
+--- /dev/null
++++ b/overlay-reviewer/app/src/main/res/drawable/ic_qs_moodfish.xml
+@@ -0,0 +1,9 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="#FFFFFFFF"
++        android:pathData="M19,22H5v-2h14v2zM17,10c0,-3.31 -2.69,-6 -6,-6 -0.83,0 -1.62,0.17 -2.35,0.47L7.2,3.02 6.08,4.14l1.14,1.14C6.45,6.12 5.9,7.13 5.55,8.25L4,9.8V12h2.2l1.6,-1.6 1.2,1.2L7,13.6V19h10v-5l-1.5,-1.5c0.95,-0.62 1.5,-1.5 1.5,-2.5z" />
++</vector>

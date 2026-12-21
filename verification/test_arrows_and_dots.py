@@ -127,7 +127,7 @@ def main():
     print(f"[2] Arrow S1 self-interference (4 s idle): clean={s1_clean}")
     ok_all &= s1_clean
 
-    # 3a. Short mid-game blip (< 1.6 s) keeps the current game going, then 6 Chess.com-style 14% dots stay clean
+    # 3a. Short mid-game blip (< 3.2 s effective grace) keeps the current game going, then 6 Chess.com-style 14% dots stay clean
     l3a = len(read_log())
     open_url(f"{BASE}?mid=1&ts={int(time.time())}_blip", 0.9)
     open_url(f"{BASE}?tc=5+5&dots=e3,e4,d3,d4,c3,c4&ts={int(time.time())}_dots_blip", 2.0)
@@ -135,10 +135,10 @@ def main():
     c3a = read_log()[l3a:]
     blip_kept = ("NEEDS_NEW_GAME" not in c3a) and ("NEW_GAME" not in c3a)
     shot("xi_dots_startpos.png")
-    print(f"[3a] Short blip (<1.6 s) + 6 legal-move dots keeps game: ok={blip_kept} transient={'TRANSIENT_DIFF' in c3a} needs_new={'NEEDS_NEW_GAME' in c3a}")
+    print(f"[3a] Short blip (<3.2 s) + 6 legal-move dots keeps game: ok={blip_kept} transient={'TRANSIENT_DIFF' in c3a} needs_new={'NEEDS_NEW_GAME' in c3a}")
     ok_all &= blip_kept
 
-    # 3b. Longer mid-game board (3.5 s > grace window) still triggers "Needs a new game" (or stash recovery if plies > 0),
+    # 3b. Longer mid-game board (3.5 s; tight vs ~3.2 s effective grace + render) triggers "Needs a new game" (or stash recovery if plies > 0),
     # and returning to startpos with 6 legal-move dots starts a fresh NEW_GAME cleanly.
     l3b = len(read_log())
     open_url(f"{BASE}?mid=1&ts={int(time.time())}_mid_long", 3.5)

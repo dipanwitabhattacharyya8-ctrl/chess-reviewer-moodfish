@@ -30,6 +30,47 @@
             android:textColor="@color/text_secondary"
             android:textSize="13sp" />
 
+        <!-- Plain-word problem banner (hidden when no problem) -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardProblem"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:visibility="gone"
+            app:cardBackgroundColor="#2B1C1C"
+            app:cardCornerRadius="14dp"
+            app:cardElevation="0dp"
+            app:strokeColor="#EF5350"
+            app:strokeWidth="1.5dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="14dp">
+
+                <TextView
+                    android:id="@+id/tvProblemText"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvProblemAction"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:text="Tap to fix"
+                    android:textColor="#FFAB91"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
         <!-- Engine Status Card -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
@@ -231,8 +272,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:checked="false"
-                    android:text="AI chip (GPU acceleration for Maia)"
+                    android:checked="true"
+                    android:text="AI chip (Hexagon NPU for Maia-3 79M)"
                     android:textColor="@color/text_primary"
                     android:textOff=""
                     android:textOn=""
@@ -242,7 +283,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Uses Adreno GPU (ORT-QNN FP32, 500/500 match, ~9.6 ms). Off = CPU. Hexagon NPU failed gate (497/500, FP16)."
+                    android:text="ON by default: Hexagon NPU FP16 (~11.7 ms OnePlus 13, ~12.5 ms Xiaomi 17; 498/500 tie-rule pass, max_diff=0.0082). Off = 79M CPU fallback."
                     android:textColor="@color/text_secondary"
                     android:textSize="11sp" />
 
@@ -438,7 +479,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:lineSpacingExtra="2dp"
-                    android:text="• Stockfish 19: GPL-3.0\n• Maia-3 23M: AGPL-3.0\n• ONNX Runtime: MIT\n• CPython 3.13: PSF License"
+                    android:text="• Stockfish 19: GPL-3.0\n• Maia-3 79M: AGPL-3.0\n• ONNX Runtime: MIT\n• CPython 3.13: PSF License"
                     android:textColor="@color/text_primary"
                     android:textSize="12sp" />
 

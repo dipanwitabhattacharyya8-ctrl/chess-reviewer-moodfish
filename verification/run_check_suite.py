@@ -133,8 +133,11 @@ class Device:
                     pids.append(int(parts[0]))
         return pids
 
-    def reset_to_mid_then_url(self, url: str, wait: float = 2.0) -> None:
-        self.open_url(f"{BASE_URL}?mid=1&ts={int(time.time() * 1000)}", 1.2)
+    def reset_to_mid(self, mid_wait: float = 5.0) -> None:
+        self.open_url(f"{BASE_URL}?mid=1&ts={int(time.time() * 1000)}", mid_wait)
+
+    def reset_to_mid_then_url(self, url: str, wait: float = 2.0, mid_wait: float = 5.0) -> None:
+        self.reset_to_mid(mid_wait)
         self.open_url(url, wait)
 
     def find_button_center(self, label: str, max_swipes: int = 4) -> Optional[Tuple[int, int]]:
@@ -268,14 +271,16 @@ def test_static_contracts() -> Dict:
     details = []
     ok = True
 
-    # Offline manifest check
+    # Offline manifest check + no vibration + QS tile
     if MERGED_MANIFEST.exists():
         xml = MERGED_MANIFEST.read_text(encoding="utf-8", errors="replace")
         has_internet = "android.permission.INTERNET" in xml
         has_netstate = "android.permission.ACCESS_NETWORK_STATE" in xml
-        if has_internet or has_netstate:
+        has_vibrate = "android.permission.VIBRATE" in xml
+        has_qs_tile = "OverlayTileService" in xml and "BIND_QUICK_SETTINGS_TILE" in xml
+        if has_internet or has_netstate or has_vibrate or not has_qs_tile:
             ok = False
-        details.append(f"merged_manifest INTERNET={has_internet} ACCESS_NETWORK_STATE={has_netstate}")
+        details.append(f"merged_manifest INTERNET={has_internet} ACCESS_NETWORK_STATE={has_netstate} VIBRATE={has_vibrate} QS_TILE={has_qs_tile}")
     else:
         details.append("merged_manifest missing (build APK first)")
         ok = False
@@ -307,6 +312,25 @@ def test_static_contracts() -> Dict:
         ("A8_newgame_join", "waitForNewGameJob?.join()" in sbt),
         ("A9_no_moves_ge2_gate", "movesSoFar.size >= 2" not in sbt),
         ("B_main_comment", "Must stay off Dispatchers.Main" in sbt),
+        ("BUG1558_startpos_clock_guard", "STARTPOS_IGNORED_CLOCKS" in sbt and "STARTPOS_HOLDING_NO_CLOCK" in sbt),
+        ("BUG1558_stash_on_new_game", "STASHED_ON_NEW_GAME" in sbt),
+        ("BUG1558_arrow_hide_diff4", "ARROW_HIDDEN_DIFF" in sbt and "revDiffs >= 4" in sbt),
+        ("BUG1558_reject_bad_arrow", "REJECT_BAD_ARROW" in sbt),
+    ]:
+        details.append(f"{name}={passed}")
+        if not passed:
+            ok = False
+
+    fb_path = CHESS_GUIDE / "overlay-reviewer/app/src/main/java/com/chess/overlay/FloatingBubbleView.kt"
+    fb = fb_path.read_text(encoding="utf-8")
+    mq_path = CHESS_GUIDE / "overlay-reviewer/app/src/main/java/com/chess/overlay/MaiaQnnServer.kt"
+    mq = mq_path.read_text(encoding="utf-8")
+    pm_path = CHESS_GUIDE / "overlay-reviewer/app/src/main/java/com/chess/overlay/PreferencesManager.kt"
+    pm = pm_path.read_text(encoding="utf-8")
+    for name, passed in [
+        ("UX110_bubble_static_4colors", "enum class BubbleColorState" in fb and "ValueAnimator" not in fb and "ObjectAnimator" not in fb),
+        ("UX110_no_vibrator", "Vibrator" not in fb and "VibrationEffect" not in fb),
+        ("PKG110_79m_npu_default", "maia3-79m" in mq and "qnn-htp-fp16" in mq and "maia3-79m-split-nopow.graph" in mq and "getBoolean(KEY_AI_CHIP, true)" in pm),
     ]:
         details.append(f"{name}={passed}")
         if not passed:
@@ -467,7 +491,11 @@ def test_engine_low_clock_and_restarts(dev: Device, restarts: int) -> Tuple[Dict
             send(p, "setoption name UCI_Elo value 1500")
             send(p, "setoption name Mode value Persistent")
             send(p, "isready")
-            ok, _ = read_until(p, "readyok", 120.0)
+            ok, ready_lines = read_until(p, "readyok", 120.0)
+            maia_err = [l for l in ready_lines if "Maia model file not found" in l or "stand-in" in l]
+            if maia_err:
+                a6_ok = False
+                a6_details.append(f"maia_cpu_fallback_error={maia_err[0][:140]}")
             if not ok:
                 a6_ok = False
                 a6_details.append("initial readyok failed")
@@ -570,10 +598,13 @@ def test_app_flow(dev: Device) -> List[Dict]:
     idx_go = next((i for i, l in enumerate(ng_lines) if ">>> go " in l), -1)
     idx_rok = next((i for i, l in enumerate(ng_lines) if i > idx_ucn and "<<< readyok" in l), -1) if idx_ucn >= 0 else -1
     a8_ok = ok_ng and idx_ucn >= 0 and idx_rok > idx_ucn and (idx_go == -1 or idx_go > idx_rok)
+    npu_ok = ("AI_CHIP_INIT OK model=maia3-79m" in log_ng) and ("dev=qnn-htp-fp16" in log_ng)
+    no_standin = ("Maia model file not found" not in log_ng) and ("playing with the stand-in" not in log_ng)
+    a8_ok = a8_ok and npu_ok and no_standin
     results.append({
         "name": "A8_ucinewgame_before_first_go",
         "passed": a8_ok,
-        "details": [f"ok_ng={ok_ng} idx_ucn={idx_ucn} idx_rok={idx_rok} idx_go={idx_go}"],
+        "details": [f"ok_ng={ok_ng} idx_ucn={idx_ucn} idx_rok={idx_rok} idx_go={idx_go} npu_ok={npu_ok} no_standin={no_standin}"],
     })
 
     # --- A7: board change mid-search sends stop only while go in flight, discards, drains readyok ---
@@ -661,6 +692,8 @@ def test_app_flow(dev: Device) -> List[Dict]:
     dev.open_url(f"{BASE_URL}?tc=10+0&ts={int(time.time() * 1000)}_a4b_reset", 2.0)
     ok_cr, chunk_cr = dev.wait_for_log("NEW_GAME_CLOCK_RESET", l_cr, 15.0)
     reset_tag = "NEW_GAME_CLOCK_RESET" in chunk_cr
+    if not (ok_cr and reset_tag):
+        (ROOT / "verification/a4b_fail.log").write_text(dev.read_log(), encoding="utf-8", errors="replace")
     results.append({
         "name": "A4b_clock_reset_triggers_new_game",
         "passed": ok_cr and reset_tag,
@@ -671,11 +704,11 @@ def test_app_flow(dev: Device) -> List[Dict]:
     a6b_ok = True
     a6b_details = []
     for clk in ("0:01.5", "0:02.0", "0:02.8"):
-        dev.reset_to_mid_then_url(f"{BASE_URL}?tc=10+0&my={clk}&opp=0:30.0&ts={int(time.time() * 1000)}_{clk}", 1.2)
+        dev.reset_to_mid()
         l_lk = len(dev.read_log())
-        # Give up to 25 s for NEW_GAME + OCR + go wtime
-        ok_go, chunk_go = dev.wait_for_log(">>> go wtime ", max(0, l_lk - 2000), 25.0)
-        # Re-read strictly from just before the new url if possible; match last go wtime
+        dev.open_url(f"{BASE_URL}?tc=10+0&my={clk}&opp=0:30.0&ts={int(time.time() * 1000)}_{clk}", 1.2)
+        # Give up to 25 s for NEW_GAME + OCR + go wtime (no negative lookback into prior tests)
+        ok_go, chunk_go = dev.wait_for_log(">>> go wtime ", l_lk, 25.0)
         matches = re.findall(r">>> go wtime (\d+) btime (\d+)", chunk_go)
         if not ok_go or not matches:
             a6b_ok = False
@@ -683,7 +716,7 @@ def test_app_flow(dev: Device) -> List[Dict]:
             continue
         wtime = int(matches[-1][0])
         t_go = time.monotonic()
-        ok_mv, chunk_mv = dev.wait_for_log("SHOW_MOVE", max(0, l_lk - 2000), 15.0)
+        ok_mv, chunk_mv = dev.wait_for_log("SHOW_MOVE", l_lk, 15.0)
         m_mv = re.findall(r"SHOW_MOVE (\S+)", chunk_mv)
         dt = time.monotonic() - t_go
         ok_clk = wtime > 0 and ok_mv and dt < 3.0
@@ -876,6 +909,81 @@ def test_app_flow(dev: Device) -> List[Dict]:
         "passed": ok_g5b and ok_skip,
         "details": [f"ok_go={ok_g5b}", f"ok_skip={ok_skip}"],
     })
+
+    # --- Mid-game startpos guards (1 s, 6 s with clocks still running) + real new game ---
+    dev.clear_log()
+    dev.open_url(f"{BASE_URL}?tc=10+0&ts={int(time.time() * 1000)}_mg0", 1.8)
+    dev.start_overlay(wait_ready=True, reopen_firefox=True)
+    ok_mg0, _ = dev.wait_for_log("SHOW_MOVE", 0, 25.0)
+    dev.play("e2e4", 0.7)
+    dev.play("e7e5", 0.4)
+    dev.wait_for_log("plies=2", 0, 20.0)
+    dev.play("g1f3", 0.7)
+    dev.play("b8c6", 0.4)
+    ok_p4, _ = dev.wait_for_log("plies=4", 0, 20.0)
+
+    # 1 s startpos blip with running clocks (9:40 / 9:35)
+    l_1s = len(dev.read_log())
+    dev.open_url(f"{BASE_URL}?tc=10+0&my=9:40.0&opp=9:35.0&ts={int(time.time() * 1000)}_mg1s", 1.0)
+    dev.open_url(f"{BASE_URL}?tc=10+0&my=9:40.0&opp=9:35.0&moves=e2e4,e7e5,g1f3,b8c6&ts={int(time.time() * 1000)}_mg1sb", 2.0)
+    dev.play("d2d3", 0.8)
+    dev.play("d7d6", 0.6)
+    ok_p6, chunk_1s = dev.wait_for_log("plies=6", l_1s, 20.0)
+    mg1s_ok = ok_mg0 and ok_p4 and ok_p6 and ("NEW_GAME count=" not in chunk_1s) and ("SHOW_MOVE c2c4" not in chunk_1s)
+    results.append({
+        "name": "MG_startpos_1s_running_clocks_kept",
+        "passed": mg1s_ok,
+        "details": [
+            f"ok_p4={ok_p4}",
+            f"ok_p6={ok_p6}",
+            f"no_new_game={'NEW_GAME count=' not in chunk_1s}",
+            f"no_c2c4={'SHOW_MOVE c2c4' not in chunk_1s}",
+        ],
+    })
+
+    # 6 s startpos with running clocks (9:30 / 9:25)
+    l_6s = len(dev.read_log())
+    dev.open_url(f"{BASE_URL}?tc=10+0&my=9:30.0&opp=9:25.0&ts={int(time.time() * 1000)}_mg6s", 6.2)
+    dev.open_url(f"{BASE_URL}?tc=10+0&my=9:30.0&opp=9:25.0&moves=e2e4,e7e5,g1f3,b8c6,d2d3,d7d6&ts={int(time.time() * 1000)}_mg6sb", 2.0)
+    dev.play("b1c3", 0.8)
+    dev.play("f8e7", 0.6)
+    ok_p8, chunk_6s = dev.wait_for_log("plies=8", l_6s, 20.0)
+    saw_ignored = "STARTPOS_IGNORED_CLOCKS" in chunk_6s
+    saw_hidden = ("ARROW_HIDDEN_DIFF" in chunk_6s) or ("ARROW_HIDDEN_STARTPOS_MIDGAME" in chunk_6s)
+    mg6s_ok = ok_p6 and ok_p8 and saw_ignored and saw_hidden and ("NEW_GAME count=" not in chunk_6s) and ("SHOW_MOVE c2c4" not in chunk_6s)
+    results.append({
+        "name": "MG_startpos_6s_running_clocks_kept",
+        "passed": mg6s_ok,
+        "details": [
+            f"ok_p8={ok_p8}",
+            f"saw_ignored={saw_ignored}",
+            f"saw_arrow_hidden={saw_hidden}",
+            f"no_new_game={'NEW_GAME count=' not in chunk_6s}",
+            f"no_c2c4={'SHOW_MOVE c2c4' not in chunk_6s}",
+        ],
+    })
+
+    # Real new game (clocks back at full starting time 10:00 / 10:00)
+    l_real = len(dev.read_log())
+    dev.open_url(f"{BASE_URL}?tc=10+0&ts={int(time.time() * 1000)}_mgreal", 2.0)
+    ok_rng, chunk_real = dev.wait_for_log("SHOW_MOVE", l_real, 20.0)
+    saw_reset = "NEW_GAME_CLOCK_RESET" in chunk_real
+    saw_stash = "STASHED_ON_NEW_GAME" in chunk_real
+    saw_ply0 = bool(re.search(r"SHOW_MOVE \S+ plies=0", chunk_real))
+    mgreal_ok = ok_rng and saw_reset and saw_stash and saw_ply0
+    results.append({
+        "name": "MG_real_new_game_starts_normally",
+        "passed": mgreal_ok,
+        "details": [
+            f"ok_show={ok_rng}",
+            f"saw_clock_reset={saw_reset}",
+            f"saw_stashed={saw_stash}",
+            f"saw_ply0={saw_ply0}",
+        ],
+    })
+
+    dev.stop_overlay()
+    dev.wait_zero_engine_procs(6.0)
 
     return results
 

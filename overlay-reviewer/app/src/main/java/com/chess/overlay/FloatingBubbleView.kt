@@ -16,6 +16,14 @@ import android.view.ViewConfiguration
 import android.view.WindowManager
 import kotlin.math.hypot
 
+enum class BubbleColorState {
+    WAITING,
+    THINKING,
+    MOVE_READY,
+    PROBLEM,
+    PAUSED
+}
+
 class FloatingBubbleView(
     context: Context,
     private val windowManager: WindowManager,
@@ -78,6 +86,23 @@ class FloatingBubbleView(
     var hasMoveAvailable = false
         set(value) {
             field = value
+            updateVisuals()
+            invalidate()
+        }
+
+    var bubbleState: BubbleColorState = BubbleColorState.PROBLEM
+        set(value) {
+            if (field == value) return
+            field = value
+            updateVisuals()
+            invalidate()
+        }
+
+    var problemShortLabel: String? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            updateVisuals()
             invalidate()
         }
 
@@ -108,47 +133,56 @@ class FloatingBubbleView(
         updateVisuals()
     }
 
-    private fun stateLabel(): String = when {
-        !isAssistanceActive -> "paused"
-        engineState == EngineState.LOADING -> "loading…"
-        engineState == EngineState.READY -> "ready"
-        engineState == EngineState.THINKING -> "thinking"
-        engineState == EngineState.RESTARTING -> "restarting"
-        else -> "not running"
+    private fun effectiveState(): BubbleColorState = when {
+        !isAssistanceActive -> BubbleColorState.PAUSED
+        bubbleState == BubbleColorState.PROBLEM -> BubbleColorState.PROBLEM
+        engineState == EngineState.NOT_RUNNING -> BubbleColorState.PROBLEM
+        engineState == EngineState.LOADING || engineState == EngineState.THINKING || engineState == EngineState.RESTARTING -> BubbleColorState.THINKING
+        hasMoveAvailable -> BubbleColorState.MOVE_READY
+        else -> BubbleColorState.WAITING
     }
 
+    private fun stateLabel(): String = when (effectiveState()) {
+        BubbleColorState.PAUSED -> "paused"
+        BubbleColorState.PROBLEM -> problemShortLabel ?: if (engineState == EngineState.NOT_RUNNING) "problem" else "new game"
+        BubbleColorState.THINKING -> when (engineState) {
+            EngineState.LOADING -> "loading…"
+            EngineState.RESTARTING -> "restarting"
+            else -> "thinking"
+        }
+        BubbleColorState.MOVE_READY -> "move ready"
+        BubbleColorState.WAITING -> "waiting"
+    }
+
+    // Static colours only (no animation) to save battery.
     private fun updateVisuals() {
+        val st = effectiveState()
         val label = stateLabel()
         contentDescription = "Moodfish overlay: $label"
-        when {
-            !isAssistanceActive -> {
+        when (st) {
+            BubbleColorState.PAUSED -> {
                 ringPaint.color = 0xFF757575.toInt()
                 iconPaint.color = 0xFF9E9E9E.toInt()
                 stateTextPaint.color = 0xFFBDBDBD.toInt()
             }
-            engineState == EngineState.LOADING -> {
+            BubbleColorState.WAITING -> {
                 ringPaint.color = 0xFF42A5F5.toInt()
                 iconPaint.color = Color.WHITE
                 stateTextPaint.color = 0xFF90CAF9.toInt()
             }
-            engineState == EngineState.THINKING -> {
+            BubbleColorState.THINKING -> {
                 ringPaint.color = 0xFFFFB300.toInt()
                 iconPaint.color = Color.WHITE
                 stateTextPaint.color = 0xFFFFD54F.toInt()
             }
-            engineState == EngineState.RESTARTING -> {
-                ringPaint.color = 0xFFFF7043.toInt()
-                iconPaint.color = Color.WHITE
-                stateTextPaint.color = 0xFFFFAB91.toInt()
-            }
-            engineState == EngineState.READY -> {
-                ringPaint.color = 0xFF4CAF50.toInt()
+            BubbleColorState.MOVE_READY -> {
+                ringPaint.color = 0xFF00E676.toInt()
                 iconPaint.color = Color.WHITE
                 stateTextPaint.color = 0xFFA5D6A7.toInt()
             }
-            else -> {
-                ringPaint.color = 0xFF9E9E9E.toInt()
-                iconPaint.color = 0xFFCFD8DC.toInt()
+            BubbleColorState.PROBLEM -> {
+                ringPaint.color = 0xFFEF5350.toInt()
+                iconPaint.color = Color.WHITE
                 stateTextPaint.color = 0xFFEF9A9A.toInt()
             }
         }
@@ -222,7 +256,7 @@ class FloatingBubbleView(
         val iconY = cy - ((iconPaint.descent() + iconPaint.ascent()) / 2f)
         canvas.drawText("♞", cx, iconY, iconPaint)
 
-        if (hasMoveAvailable && isAssistanceActive && engineState == EngineState.READY) {
+        if (effectiveState() == BubbleColorState.MOVE_READY) {
             val badgeX = cx + radius * 0.65f
             val badgeY = cy - radius * 0.65f
             canvas.drawCircle(badgeX, badgeY, 4.5f * density, badgePaint)

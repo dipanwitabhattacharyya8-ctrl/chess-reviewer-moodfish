@@ -19,9 +19,11 @@ import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
+import android.view.View
 import android.widget.GridLayout
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -35,6 +37,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private val levelButtons = mutableListOf<Pair<Int, MaterialButton>>()
     private var suppressUiCallbacks = false
+    private var frozenBoardNotFound = false
 
     private val requestNotificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
@@ -71,13 +74,58 @@ class MainActivity : AppCompatActivity() {
         syncConfigViews(PreferencesManager.getPendingConfig(this))
         renderStatus(OverlayService.instance?.getCurrentStatus())
         renderGameLog()
+        handleTileLaunchIntent(intent)
         if (intent?.getBooleanExtra("bench_gpu_server", false) == true) {
+            val bModel = intent.getStringExtra("bench_model") ?: "maia3-23m"
+            val bDev = intent.getStringExtra("bench_dev") ?: "qnn-gpu"
+            val bCkpt = intent.getStringExtra("bench_ckpt")
+            val bGraph = intent.getStringExtra("bench_graph")
+            val bCache = intent.getStringExtra("bench_cache")?.takeIf { it != "none" } ?: "maia_gpu_ctx.onnx"
+            val bOpts = intent.getStringExtra("bench_opts") ?: ""
             UciLogger.init(applicationContext)
             Thread {
-                val sock = MaiaQnnServer.start(applicationContext)
-                UciLogger.log("BENCH_GPU_SERVER sock=${sock ?: "FAILED"}")
+                val sock = MaiaQnnServer.startEx(
+                    applicationContext,
+                    modelName = bModel,
+                    device = bDev,
+                    ckptOverride = bCkpt,
+                    graphOverride = bGraph,
+                    cacheName = bCache,
+                    extraOpts = bOpts
+                )
+                UciLogger.log("BENCH_GPU_SERVER model=$bModel dev=$bDev sock=${sock ?: "FAILED"}")
             }.start()
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleTileLaunchIntent(intent)
+    }
+
+    private fun handleTileLaunchIntent(launchIntent: Intent?) {
+        if (launchIntent?.getBooleanExtra(OverlayTileService.EXTRA_START_FROM_TILE, false) != true) return
+        launchIntent.removeExtra(OverlayTileService.EXTRA_START_FROM_TILE)
+        if (OverlayService.instance == null) {
+            if (!Settings.canDrawOverlays(this)) {
+                Toast.makeText(this, "Turn on Display over other apps first", Toast.LENGTH_LONG).show()
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            } else {
+                startOverlayCaptureFlow()
+            }
+        }
+    }
+
+    private fun startOverlayCaptureFlow() {
+        maybeRequestNotificationPermission()
+        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        val captureIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+        } else {
+            mpm.createScreenCaptureIntent()
+        }
+        requestScreenCapture.launch(captureIntent)
     }
 
     private fun applySystemBarInsets() {
@@ -119,6 +167,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        frozenBoardNotFound = OverlayService.instance?.getCurrentStatus()?.boardNotFound == true
         updatePermissionStates()
         syncConfigViews(PreferencesManager.getPendingConfig(this))
         renderStatus(OverlayService.instance?.getCurrentStatus())
@@ -214,14 +263,7 @@ class MainActivity : AppCompatActivity() {
                 renderStatus(null)
                 Toast.makeText(this, "Overlay stopped", Toast.LENGTH_SHORT).show()
             } else {
-                maybeRequestNotificationPermission()
-                val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                val captureIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
-                } else {
-                    mpm.createScreenCaptureIntent()
-                }
-                requestScreenCapture.launch(captureIntent)
+                startOverlayCaptureFlow()
             }
         }
     }
@@ -326,6 +368,7 @@ class MainActivity : AppCompatActivity() {
             binding.tvGameStatus.text = "Start the overlay to launch Moodfish (single process tree)."
             binding.tvLevelStatus.text = "Next game: ${pendingCfg.displayLabel()}, ${pendingCfg.mode.uciValue}"
             binding.tvClockStatus.text = "Clock: —"
+            updateProblemBanner(null)
             return
         }
 
@@ -345,6 +388,70 @@ class MainActivity : AppCompatActivity() {
                 "Next game: ${status.pendingConfig.displayLabel()}, ${status.pendingConfig.mode.uciValue}"
         }
         binding.tvClockStatus.text = "Clock: ${status.lastClockSummary}"
+        updateProblemBanner(status)
+    }
+
+    private fun updateProblemBanner(status: TrackerStatus? = OverlayService.instance?.getCurrentStatus()) {
+        val hasOverlay = Settings.canDrawOverlays(this)
+        val hasNotif = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        } else true
+        when {
+            !hasOverlay -> {
+                binding.cardProblem.visibility = View.VISIBLE
+                binding.tvProblemText.text = "Display over other apps is turned off."
+                binding.tvProblemAction.text = "Turn on"
+                binding.cardProblem.setOnClickListener {
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                }
+            }
+            !hasNotif -> {
+                binding.cardProblem.visibility = View.VISIBLE
+                binding.tvProblemText.text = "Notifications are turned off."
+                binding.tvProblemAction.text = "Allow"
+                binding.cardProblem.setOnClickListener {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
+            }
+            status?.needsNewGame == true -> {
+                binding.cardProblem.visibility = View.VISIBLE
+                binding.tvProblemText.text = "Needs a new game. Start from move 1 or try again."
+                binding.tvProblemAction.text = "Try again"
+                binding.cardProblem.setOnClickListener {
+                    OverlayService.instance?.let { svc ->
+                        AlertDialog.Builder(this)
+                            .setTitle("Needs a new game")
+                            .setMessage("Moodfish lost track of the board. Start a new game from move 1, or tap Try again if your game is still on screen.")
+                            .setPositiveButton("Try again") { _, _ ->
+                                svc.getCurrentStatus()?.let {
+                                    // Trigger retry by restarting tracker check cleanly
+                                    svc.retryNeedsNewGame()
+                                }
+                            }
+                            .setNegativeButton("Close", null)
+                            .show()
+                    }
+                }
+            }
+            frozenBoardNotFound -> {
+                binding.cardProblem.visibility = View.VISIBLE
+                binding.tvProblemText.text = "Board not found. Make sure all 64 squares are visible."
+                binding.tvProblemAction.text = "Fix"
+                binding.cardProblem.setOnClickListener {
+                    AlertDialog.Builder(this)
+                        .setTitle("Board not found")
+                        .setMessage("Open your chess app in portrait mode, make sure all 8×8 squares fit on screen, and close any popup covering the board.")
+                        .setPositiveButton("OK", null)
+                        .show()
+                }
+            }
+            else -> {
+                binding.cardProblem.visibility = View.GONE
+                binding.cardProblem.setOnClickListener(null)
+            }
+        }
     }
 
     private fun renderGameLog() {
@@ -383,6 +490,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnBatteryExempt.isEnabled = !exempt
 
         updateOverlayToggleButton(OverlayService.instance != null)
+        updateProblemBanner()
     }
 
     private fun updateOverlayToggleButton(running: Boolean) {

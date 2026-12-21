@@ -158,13 +158,13 @@ class ChessEngine(
                 val sockPath = MaiaQnnServer.start(context)
                 if (sockPath != null) {
                     pb.environment()["MOODFISH_MAIA_SOCK"] = sockPath
-                    UciLogger.log("AI_CHIP_ACTIVE sock=$sockPath backend=qnn-gpu")
+                    UciLogger.log("AI_CHIP_ACTIVE sock=$sockPath backend=qnn-htp-fp16 model=maia3-79m")
                 } else {
-                    UciLogger.log("AI_CHIP_FALLBACK_CPU")
+                    UciLogger.log("AI_CHIP_FALLBACK_CPU model=maia3-79m")
                 }
             } else {
                 MaiaQnnServer.stop()
-                UciLogger.log("AI_CHIP_OFF backend=cpu")
+                UciLogger.log("AI_CHIP_OFF backend=cpu model=maia3-79m")
             }
             pb.redirectErrorStream(true)
             val proc = pb.start()

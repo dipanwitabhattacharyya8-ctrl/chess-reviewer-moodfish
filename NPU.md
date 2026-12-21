@@ -183,8 +183,40 @@ All 8 human levels (`400..3000`) passed **`0 late`** on all 3 backends; GPU and 
 - Plus on-device QNN context cache in `filesDir`: `150.0 MiB` (79M HTP FP16) or `309.4 MiB` (79M GPU FP32).
 
 ### Remaining for Job 5c
-- Test **Xiaomi 17 (`SM8850`, Hexagon V81)** on `23M` and `79M` (check whether V81 still forces FP16 and verify `split-nopow` accuracy & speed).
-- Re-check `A4b` and `A6b` in `run_check_suite.py` (OnePlus 13 hit **`15/17 PASS`**: `A4b` and `A6b` `0:01.5`/`0:02.8` returned empty log chunks after `3.2 s` `?mid=1`; `0:02.0` passed).
-- Re-run `engine mode` `levels_game.py` over USB (`0 late` confirmation).
-- Re-measure energy with non-aliased `BatteryManager` sampling or longer `>= 3 min` cells on a charged battery.
-- Bump app version to `1.1.0` and drop `23M` fallback **only after** both phones pass.
+- **Done (see §9 below).**
+
+## 9. Xiaomi 17 (`25113PN0EI`, `SM8850`, Hexagon V81) Results & `v1.1.0` Decision (`MEAS`)
+
+### Maia-3 23M (500 positions, `bench_xi_23m_500.json`)
+| Backend | Compile / Cached Load | Median / p95 (ms) | PSS / RSS | Ctx Cache | Exact / 500 | Ties / Non-tie | `max_diff` | Gate |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| CPU `1t` (`orig`) | 252 ms | `13.42 / 14.69` | 182 MB / 313 MB | — | 500/500 | 0 / 0 | `0.0` | REF |
+| CPU `2t` (`noeinsum`) | 214 ms | `8.21 / 9.14` | 175 MB / 305 MB | — | 500/500 | 0 / 0 | `0.0` | STRICT PASS |
+| CPU `4t` (`noeinsum`) | 217 ms | `9.15 / 10.35` | 175 MB / 305 MB | — | 500/500 | 0 / 0 | `0.0` | STRICT PASS |
+| `qnn-gpu` (`noeinsum`) | 3015 / 275 ms | `9.86 / 11.83` | 114 MB / 245 MB | 101.4 MiB | 500/500 | 0 / 0 | `8e-06` | STRICT PASS |
+| `qnn-htp-fp16` (`split-nopow`, `strict`) | 2339 / 190 ms | `5.47 / 5.50` | 83.5 MB / 214 MB | 44.6 MiB | 499/500 | 1 / 0 | `0.005349` | **PASS (`tie_rule`)** |
+| `qnn-htp-fp32` (`split-nopow`, `strict`) | 2190 ms | `5.49 / 5.51` | 147 MB / 278 MB | 44.6 MiB | 499/500 | 1 / 0 | `0.005349` | PASS (V81 still forces FP16) |
+| `qnn-htp-bf16` (`split-nopow`, `strict`) | FAIL | — | — | — | — | — | — | Unsupported (CPU EP fallback disabled) |
+
+### Maia-3 79M (500 positions, `bench_xi_79m_500.json`)
+| Backend | Compile / Cached Load | Median / p95 (ms) | PSS / RSS | Ctx Cache | Exact / 500 | Ties / Non-tie | `max_diff` | Gate |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| CPU `1t` (`orig`) | 507 ms | `29.69 / 47.80` | 392 MB / 523 MB | — | 500/500 | 0 / 0 | `0.0` | REF |
+| CPU `2t` (`noeinsum`) | 474 ms | `38.54 / 39.11` | 385 MB / 516 MB | — | 500/500 | 0 / 0 | `0.0` | STRICT PASS |
+| CPU `4t` (`noeinsum`) | 462 ms | `36.92 / 37.41` | 385 MB / 516 MB | — | 500/500 | 0 / 0 | `0.0` | STRICT PASS |
+| `qnn-gpu` (`noeinsum`) | 6530 / 601 ms | `18.86 / 21.55` | 113 MB / 241 MB | 309.4 MiB | 500/500 | 0 / 0 | `9e-06` | STRICT PASS |
+| `qnn-htp-fp16` (`split`, `strict`) | 9382 ms | `13.50 / 13.55` | 151 MB / 280 MB | 150.2 MiB | 496/500 | 4 / 0 | `0.012382` | FAIL (`id=209`) |
+| `qnn-htp-fp16` (`split-nopow`, `strict`) | 10772 / 367 ms | `13.07 / 13.14` | 82.3 MB / 211 MB | 150.2 MiB | 498/500 | 2 / 0 | `0.008188` | **PASS (`tie_rule`)** |
+| **`qnn-htp-fp16` (`split-nopow`, tuned `burst`+`rpc100`+`vtcm=8`)** | 261 ms | **`12.52 / 12.65`** | **82.7 MB / 212 MB** | **150.2 MiB** | **498/500** | **2 / 0** | **`0.008188`** | **PASS (`tie_rule`)** |
+| `qnn-htp-fp16` (`split-nopow`, `sustained`) | 255 ms | `13.17 / 13.40` | 82.6 MB / 212 MB | 150.2 MiB | 498/500 | 2 / 0 | `0.008188` | PASS (`tie_rule`) |
+| `qnn-htp-fp16` (`split-nopow`, `balanced`) | 261 ms | `15.46 / 15.85` | 82.7 MB / 212 MB | 150.2 MiB | 498/500 | 2 / 0 | `0.008188` | PASS (`tie_rule`) |
+| `qnn-htp-fp32` (`split-nopow`, `strict`) | 9798 ms | `13.36 / 13.42` | 158 MB / 287 MB | 150.2 MiB | 498/500 | 2 / 0 | `0.008188` | PASS (V81 still forces FP16) |
+| `qnn-htp-bf16` (`split-nopow`, `strict`) | FAIL | — | — | — | — | — | — | Unsupported (CPU EP fallback disabled) |
+
+- Tie flips on Xiaomi `79M` `split-nopow` (identical positions to OnePlus 13): `id=395` (Elo 400, `b1c3` `0.155425` vs `h4f5` `0.155916`, gap `0.000023`), `id=476` (Elo 1200, `g5h4` `0.188412` vs `b6d4` `0.187924`, gap `0.000193`). Max diff: `id=209` (Elo 3000, `d8c7`, `0.640922` vs `0.649110`, diff `0.008188`).
+- **`levels_game.py` on Xiaomi 17 `v1.1.0` (`MEAS`, USB):**
+  - Bundled `79M HTP` (`levels_xi_79m_htp.json`): **`9/9 ALL OK, 0 late`** (`360/360` plies; human med `159–424 ms`, max `2325 ms`; `engine mode` med `2556 ms`, max `2563 ms`).
+  - Shipped `79M CPU` fallback (`levels_xi_79m_cpu_fallback.json`): **`9/9 ALL OK, 0 late`** (`360/360` plies; human med `224–466 ms`, max `2087 ms`; `engine mode` med `2555 ms`, max `2564 ms`).
+- **OnePlus 13 USB `engine mode` 3× (`levels_engine_usb_3x.json`):** **`3/3 ALL OK, 0 late`** (`120/120` plies; `med=2555 ms`, `max=2558–2560 ms`), confirming earlier `2573 ms / 2 late` runs were wireless-adb RTT jitter.
+- **Shipped decision (`v1.1.0`, `versionCode 4`, per autonomous owner gate):** **Maia-3 79M on Hexagon NPU (`qnn-htp-fp16`, `split-nopow`, `rpc_control_latency=100;qnn_context_priority=high;htp_performance_mode=burst`), AI chip ON by default, 79M on CPU as fallback**; dropped `23M` weights (31-byte placeholder `libmaia3_23m.so` + size-based redirect in `maia_shim.c` because `moodfish_engine.py:251` checks `exists(libmaia3_23m.so)` before spawning the sidecar) and dropped `libQnnGpu.so` / `maia3-23m-noeinsum.graph` (`469.48 MiB` APK).
+- **Both phones verified `20/20 PASS`** on `run_check_suite.py`: Xiaomi 17 USB (`check_suite_xi_v110_r2.json`, `A3 50/50 med=2.31 s`) and OnePlus 13 Wi-Fi (`check_suite_oneplus_v110_final.json`, `A3 50/50 med=2.70 s`).

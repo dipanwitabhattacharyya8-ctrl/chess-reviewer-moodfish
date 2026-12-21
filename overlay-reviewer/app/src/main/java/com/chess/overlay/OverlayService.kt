@@ -39,7 +39,9 @@ data class MoveReview(
     val fromSquare: String,
     val toSquare: String,
     val moveUci: String,
-    val resigned: Boolean = false
+    val resigned: Boolean = false,
+    val boardSnapshot: Map<String, Char>? = null,
+    val userIsWhite: Boolean = true
 )
 
 class OverlayService : Service() {
@@ -65,8 +67,12 @@ class OverlayService : Service() {
     private var resultBannerView: LinearLayout? = null
     private var resultBannerText: TextView? = null
     private var resultFixRow: LinearLayout? = null
+    private var problemBannerView: LinearLayout? = null
+    private var problemBannerText: TextView? = null
     private var boardTracker: ScreenBoardTracker? = null
     private var autoHideResultRunnable: Runnable? = null
+    @Volatile
+    private var arrowTemporarilyHidden = false
 
     @Volatile
     var isAssistanceActive = true
@@ -103,6 +109,7 @@ class OverlayService : Service() {
 
         instance = this
         onServiceStateChanged?.invoke(true)
+        OverlayTileService.requestRefresh(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -155,6 +162,12 @@ class OverlayService : Service() {
                 lastStatus = status
                 mainHandler.post {
                     bubbleView?.engineState = status.engineState
+                    syncBubbleVisualState(status)
+                    if (status.needsNewGame) {
+                        problemBannerView?.visibility = if (isBoardVisible && isAssistanceActive) View.VISIBLE else View.GONE
+                    } else {
+                        problemBannerView?.visibility = View.GONE
+                    }
                     if (status.engineState == EngineState.LOADING) {
                         if (!status.needsNewGame && !status.gameOver && !status.resigned) {
                             showLoadingMessage("Loading Moodfish…")
@@ -387,16 +400,69 @@ class OverlayService : Service() {
 
         isBoardVisible = false
 
+        val probBg = GradientDrawable().apply {
+            setColor(0xF51A2029.toInt())
+            cornerRadius = 16 * density
+            setStroke((1.5f * density).toInt().coerceAtLeast(1), 0xFFEF5350.toInt())
+        }
+        val pText = TextView(this).apply {
+            text = "Needs a new game"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            isSingleLine = true
+            setPadding((6 * density).toInt(), (1 * density).toInt(), (6 * density).toInt(), (3 * density).toInt())
+        }
+        val pBtnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            addView(makeFixChoice("Try again", 0xFF2E7D32.toInt()) {
+                problemBannerView?.visibility = View.GONE
+                boardTracker?.retryAfterNeedsNewGame()
+            })
+            addView(makeFixChoice("Open app", 0xFF1565C0.toInt()) {
+                startActivity(Intent(this@OverlayService, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                })
+            })
+            addView(makeFixChoice("×", 0xFF37474F.toInt()) {
+                problemBannerView?.visibility = View.GONE
+            })
+        }
+        val pBanner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = probBg
+            setPadding((10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
+            visibility = View.GONE
+            addView(pText)
+            addView(pBtnRow)
+        }
+        val pParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.START
+            x = (10 * density).toInt()
+            y = (16 * density).toInt()
+        }
+
         return try {
             windowManager.addView(hlView, hlParams)
             windowManager.addView(sPill, pillParams)
             windowManager.addView(rBanner, bannerParams)
+            windowManager.addView(pBanner, pParams)
             windowManager.addView(bView, bubbleParams)
             highlightView = hlView
             statusPillView = sPill
             resultBannerView = rBanner
             resultBannerText = bText
             resultFixRow = fixRow
+            problemBannerView = pBanner
+            problemBannerText = pText
             bubbleView = bView
             true
         } catch (e: Exception) {
@@ -404,6 +470,7 @@ class OverlayService : Service() {
             try { windowManager.removeView(hlView) } catch (_: Exception) {}
             try { windowManager.removeView(sPill) } catch (_: Exception) {}
             try { windowManager.removeView(rBanner) } catch (_: Exception) {}
+            try { windowManager.removeView(pBanner) } catch (_: Exception) {}
             false
         }
     }
@@ -484,7 +551,7 @@ class OverlayService : Service() {
             }
             status?.needsNewGame == true -> {
                 showStatusMessage("Needs a new game", StatusTone.WARNING)
-                Toast.makeText(this, "Needs a new game", Toast.LENGTH_SHORT).show()
+                problemBannerView?.visibility = View.VISIBLE
                 return
             }
             status?.resigned == true -> {
@@ -519,17 +586,85 @@ class OverlayService : Service() {
             highlightView?.dismiss()
             statusPillView?.visibility = View.GONE
             hideResultBanner()
+            problemBannerView?.visibility = View.GONE
             Toast.makeText(this, "Moodfish Overlay paused", Toast.LENGTH_SHORT).show()
         } else {
+            syncBubbleVisualState(lastStatus)
             Toast.makeText(this, "Moodfish Overlay active", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun retryNeedsNewGame() {
+        mainHandler.post {
+            problemBannerView?.visibility = View.GONE
+            boardTracker?.retryAfterNeedsNewGame()
+        }
+    }
+
+    private fun syncBubbleVisualState(status: TrackerStatus?) {
+        val bv = bubbleView ?: return
+        when {
+            !isAssistanceActive -> {
+                bv.bubbleState = BubbleColorState.PAUSED
+                bv.problemShortLabel = null
+            }
+            status?.needsNewGame == true -> {
+                bv.bubbleState = BubbleColorState.PROBLEM
+                bv.problemShortLabel = "new game"
+            }
+            status?.engineState == EngineState.NOT_RUNNING -> {
+                bv.bubbleState = BubbleColorState.PROBLEM
+                bv.problemShortLabel = "problem"
+            }
+            status?.engineState == EngineState.LOADING ||
+                status?.engineState == EngineState.THINKING ||
+                status?.engineState == EngineState.RESTARTING -> {
+                bv.bubbleState = BubbleColorState.THINKING
+                bv.problemShortLabel = null
+            }
+            currentReview != null -> {
+                bv.bubbleState = BubbleColorState.MOVE_READY
+                bv.problemShortLabel = null
+            }
+            else -> {
+                bv.bubbleState = BubbleColorState.WAITING
+                bv.problemShortLabel = null
+            }
+        }
+    }
+
+    fun isArrowHidden(): Boolean = arrowTemporarilyHidden
+
+    fun hideArrowTemporary(): Boolean {
+        val wasVisible = !arrowTemporarilyHidden && (highlightView?.isShowing == true)
+        if (!wasVisible && arrowTemporarilyHidden) return false
+        arrowTemporarilyHidden = true
+        mainHandler.post {
+            highlightView?.dismissImmediate()
+            if (lastStatus?.needsNewGame != true && lastStatus?.resigned != true && lastStatus?.gameOver != true) {
+                statusPillView?.visibility = View.GONE
+            }
+        }
+        return wasVisible
+    }
+
+    fun reshowCurrentReviewIfValid() {
+        val rev = currentReview ?: return
+        arrowTemporarilyHidden = false
+        mainHandler.post {
+            if (currentReview == rev && isAssistanceActive && isBoardVisible && !arrowTemporarilyHidden) {
+                showReview(rev)
+            }
         }
     }
 
     fun setLatestReview(review: MoveReview, autoShow: Boolean = true) {
         UciLogger.log("OVERLAY_REVIEW move=${review.moveUci} from=${review.fromSquare} to=${review.toSquare} resigned=${review.resigned} autoShow=$autoShow")
+        arrowTemporarilyHidden = false
         mainHandler.post {
             currentReview = review
             bubbleView?.hasMoveAvailable = true
+            syncBubbleVisualState(lastStatus)
             if (autoShow && isAssistanceActive && isBoardVisible) {
                 showReview(review)
             }
@@ -563,9 +698,11 @@ class OverlayService : Service() {
 
     fun clearReview() {
         currentReview = null
+        arrowTemporarilyHidden = false
         mainHandler.post {
             currentReview = null
             bubbleView?.hasMoveAvailable = false
+            syncBubbleVisualState(lastStatus)
             highlightView?.dismiss()
             val st = lastStatus
             if (st?.needsNewGame != true && st?.resigned != true && st?.gameOver != true && st?.engineState != EngineState.LOADING) {
@@ -584,11 +721,15 @@ class OverlayService : Service() {
                 when {
                     st?.engineState == EngineState.LOADING && isAssistanceActive -> showLoadingMessage("Loading Moodfish…")
                     st?.gameOver == true && isAssistanceActive -> showStatusMessage("Game over", StatusTone.WARNING)
-                    st?.needsNewGame == true && isAssistanceActive -> showStatusMessage("Needs a new game", StatusTone.WARNING)
+                    st?.needsNewGame == true && isAssistanceActive -> {
+                        showStatusMessage("Needs a new game", StatusTone.WARNING)
+                        problemBannerView?.visibility = View.VISIBLE
+                    }
                     st?.resigned == true && isAssistanceActive -> showStatusMessage("Moodfish resigns", StatusTone.RESIGN)
                 }
             } else {
                 bubbleView?.visibility = View.GONE
+                problemBannerView?.visibility = View.GONE
                 if (lastStatus?.engineState != EngineState.LOADING) {
                     statusPillView?.visibility = View.GONE
                     hideResultBanner()
@@ -600,6 +741,14 @@ class OverlayService : Service() {
 
     private fun showReview(review: MoveReview) {
         if (!isBoardVisible) return
+        val snap = review.boardSnapshot
+        if (snap != null) {
+            val fromPiece = snap[review.fromSquare]
+            if (fromPiece == null || fromPiece.isUpperCase() != review.userIsWhite) {
+                UciLogger.log("OVERLAY_SKIP_BAD_ARROW move=${review.moveUci} from=${review.fromSquare} piece=${fromPiece ?: "EMPTY"} userIsWhite=${review.userIsWhite}")
+                return
+            }
+        }
         val tracker = boardTracker ?: return
         val fromBounds = tracker.getSquareBounds(review.fromSquare)
         val toBounds = tracker.getSquareBounds(review.toSquare)
@@ -620,13 +769,17 @@ class OverlayService : Service() {
         if (instance == this) {
             instance = null
             onServiceStateChanged?.invoke(false)
+            OverlayTileService.requestRefresh(this)
         }
         mainHandler.removeCallbacksAndMessages(null)
         try { bubbleView?.let { windowManager.removeView(it) } } catch (_: Exception) {}
+        try { problemBannerView?.let { windowManager.removeView(it) } } catch (_: Exception) {}
         try { resultBannerView?.let { windowManager.removeView(it) } } catch (_: Exception) {}
         try { statusPillView?.let { windowManager.removeView(it) } } catch (_: Exception) {}
         try { highlightView?.let { windowManager.removeView(it) } } catch (_: Exception) {}
         bubbleView = null
+        problemBannerView = null
+        problemBannerText = null
         resultBannerView = null
         resultBannerText = null
         resultFixRow = null
