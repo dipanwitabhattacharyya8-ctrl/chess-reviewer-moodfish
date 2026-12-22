@@ -1,0 +1,13 @@
+{
+  "passed": true,
+  "r1_dbg": "info string moodfish normal phase opening elo 1498 window 1580 blunders_left 0 tilt 0 think 3208 wait 3208 ordinary guess wrong",
+  "r2_dbg": "info string moodfish normal phase opening elo 1498 window 1620 blunders_left 0 tilt 0 think 2850 wait 3212 opp guess wrong opp 8000",
+  "tree_count": 4,
+  "tree": [
+    "25888 libstockfish.so",
+    "25896 libmaia_sidecar.so --checkpoint /data/app/~~806S2TKIT1gi0J2PlsXlFQ==/com.chess.overlay-jpBbzXPM3iFGLNniohR4Fw==/lib/arm64/libmaia3_23m.so --model maia3-23m --device cpu --threads 1",
+    "25899 libsf19_dotprod.so",
+    "25904 libsf19_dotprod.so"
+  ],
+  "ponder_extra": []
+}

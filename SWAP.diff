@@ -1,5 +1,5 @@
 diff --git a/overlay-reviewer/app/build.gradle b/overlay-reviewer/app/build.gradle
-index 7e6e994..667510f 100644
+index 7e6e994..7fdfcd0 100644
 --- a/overlay-reviewer/app/build.gradle
 +++ b/overlay-reviewer/app/build.gradle
 @@ -24,8 +24,8 @@ android {
@@ -8,8 +8,8 @@ index 7e6e994..667510f 100644
          targetSdk 35
 -        versionCode 1
 -        versionName '1.0'
-+        versionCode 5
-+        versionName '1.2.0'
++        versionCode 6
++        versionName '1.3.0'
  
          ndk {
              abiFilters 'arm64-v8a'
@@ -8985,7 +8985,7 @@ index 41d43ab..803d0bc 100644
       * In a single legal chess move, at most 4 squares change (e.g., castling changes 4 squares).
       * If more than 4 squares differ between two positions (and it wasn't a 2-move pair),
 diff --git a/overlay-reviewer/app/src/main/java/com/chess/overlay/ChessEngine.kt b/overlay-reviewer/app/src/main/java/com/chess/overlay/ChessEngine.kt
-index bfdd952..a32f92b 100644
+index bfdd952..db2ee95 100644
 --- a/overlay-reviewer/app/src/main/java/com/chess/overlay/ChessEngine.kt
 +++ b/overlay-reviewer/app/src/main/java/com/chess/overlay/ChessEngine.kt
 @@ -1,28 +1,58 @@
@@ -9050,7 +9050,7 @@ index bfdd952..a32f92b 100644
  
      @Volatile
      private var process: Process? = null
-@@ -32,180 +62,795 @@ class ChessEngine(private val context: Context) {
+@@ -32,180 +62,800 @@ class ChessEngine(private val context: Context) {
      private var reader: BufferedReader? = null
      @Volatile
      private var isEngineReady = false
@@ -9165,9 +9165,14 @@ index bfdd952..a32f92b 100644
 +                } else {
 +                    UciLogger.log("AI_CHIP_FALLBACK_CPU model=maia3-79m")
 +                }
++                // Thinking-time Maia (maia3-23m-ponder) failed the Hexagon HTP FP16 accuracy gate
++                // (max |value diff|=0.139 > 0.05 on bimodal logits) and passes CPU 1t FP32 strictly
++                // (max |value diff|=0.000033), so keep MOODFISH_PONDER_SOCK unset -> CPU fallback.
++                MaiaQnnServer.stopPonder()
++                UciLogger.log("AI_CHIP_PONDER_CPU backend=cpu model=maia3-23m-ponder reason=htp_fp16_failed_gate")
 +            } else {
 +                MaiaQnnServer.stop()
-+                UciLogger.log("AI_CHIP_OFF backend=cpu model=maia3-79m")
++                UciLogger.log("AI_CHIP_OFF backend=cpu model=maia3-79m,maia3-23m-ponder")
 +            }
              pb.redirectErrorStream(true)
              val proc = pb.start()
@@ -10708,7 +10713,7 @@ index 0000000..577ebc0
 +    }
 +}
 diff --git a/overlay-reviewer/app/src/main/java/com/chess/overlay/MainActivity.kt b/overlay-reviewer/app/src/main/java/com/chess/overlay/MainActivity.kt
-index bd60729..6c3c2df 100644
+index bd60729..7330aeb 100644
 --- a/overlay-reviewer/app/src/main/java/com/chess/overlay/MainActivity.kt
 +++ b/overlay-reviewer/app/src/main/java/com/chess/overlay/MainActivity.kt
 @@ -1,29 +1,43 @@
@@ -10767,7 +10772,7 @@ index bd60729..6c3c2df 100644
              } else {
                  Toast.makeText(this, "Screen capture permission is required to read the board", Toast.LENGTH_SHORT).show()
              }
-@@ -54,11 +68,64 @@ class MainActivity : AppCompatActivity() {
+@@ -54,11 +68,84 @@ class MainActivity : AppCompatActivity() {
          setContentView(binding.root)
  
          applySystemBarInsets()
@@ -10782,25 +10787,45 @@ index bd60729..6c3c2df 100644
 +        renderStatus(OverlayService.instance?.getCurrentStatus())
 +        renderGameLog()
 +        handleTileLaunchIntent(intent)
-+        if (intent?.getBooleanExtra("bench_gpu_server", false) == true) {
++        val wantBenchGpu = intent?.getBooleanExtra("bench_gpu_server", false) == true
++        val wantBenchPonder = intent?.getBooleanExtra("bench_ponder_server", false) == true
++        if (wantBenchGpu || wantBenchPonder) {
 +            val bModel = intent.getStringExtra("bench_model") ?: "maia3-23m"
 +            val bDev = intent.getStringExtra("bench_dev") ?: "qnn-gpu"
 +            val bCkpt = intent.getStringExtra("bench_ckpt")
 +            val bGraph = intent.getStringExtra("bench_graph")
 +            val bCache = intent.getStringExtra("bench_cache")?.takeIf { it != "none" } ?: "maia_gpu_ctx.onnx"
 +            val bOpts = intent.getStringExtra("bench_opts") ?: ""
++            val bpDev = intent.getStringExtra("bench_ponder_dev") ?: "qnn-htp-fp16"
++            val bpGraph = intent.getStringExtra("bench_ponder_graph")
++            val bpCache = intent.getStringExtra("bench_ponder_cache")?.takeIf { it != "none" } ?: "maia23_ponder_snp_htp_fp16.onnx"
++            val bpOpts = intent.getStringExtra("bench_ponder_opts") ?: bOpts
 +            UciLogger.init(applicationContext)
 +            Thread {
-+                val sock = MaiaQnnServer.startEx(
-+                    applicationContext,
-+                    modelName = bModel,
-+                    device = bDev,
-+                    ckptOverride = bCkpt,
-+                    graphOverride = bGraph,
-+                    cacheName = bCache,
-+                    extraOpts = bOpts
-+                )
-+                UciLogger.log("BENCH_GPU_SERVER model=$bModel dev=$bDev sock=${sock ?: "FAILED"}")
++                if (wantBenchGpu) {
++                    val sock = MaiaQnnServer.startEx(
++                        applicationContext,
++                        modelName = bModel,
++                        device = bDev,
++                        ckptOverride = bCkpt,
++                        graphOverride = bGraph,
++                        cacheName = bCache,
++                        extraOpts = bOpts
++                    )
++                    UciLogger.log("BENCH_GPU_SERVER model=$bModel dev=$bDev sock=${sock ?: "FAILED"}")
++                }
++                if (wantBenchPonder) {
++                    val pSock = MaiaQnnServer.startPonderEx(
++                        applicationContext,
++                        modelName = "maia3-23m-ponder",
++                        device = bpDev,
++                        ckptOverride = null,
++                        graphOverride = bpGraph,
++                        cacheName = bpCache,
++                        extraOpts = bpOpts
++                    )
++                    UciLogger.log("BENCH_PONDER_SERVER model=maia3-23m-ponder dev=$bpDev sock=${pSock ?: "FAILED"}")
++                }
 +            }.start()
 +        }
 +    }
@@ -10836,7 +10861,7 @@ index bd60729..6c3c2df 100644
      }
  
      private fun applySystemBarInsets() {
-@@ -76,6 +143,17 @@ class MainActivity : AppCompatActivity() {
+@@ -76,6 +163,17 @@ class MainActivity : AppCompatActivity() {
          OverlayService.onServiceStateChanged = { running ->
              runOnUiThread {
                  updateOverlayToggleButton(running)
@@ -10854,7 +10879,7 @@ index bd60729..6c3c2df 100644
              }
          }
      }
-@@ -83,57 +161,194 @@ class MainActivity : AppCompatActivity() {
+@@ -83,57 +181,194 @@ class MainActivity : AppCompatActivity() {
      override fun onStop() {
          super.onStop()
          OverlayService.onServiceStateChanged = null
@@ -11067,7 +11092,7 @@ index bd60729..6c3c2df 100644
      private fun maybeRequestNotificationPermission() {
          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
              val granted = ContextCompat.checkSelfPermission(
-@@ -146,33 +361,116 @@ class MainActivity : AppCompatActivity() {
+@@ -146,33 +381,116 @@ class MainActivity : AppCompatActivity() {
          }
      }
  
@@ -11203,7 +11228,7 @@ index bd60729..6c3c2df 100644
      private fun updatePermissionStates() {
          val hasOverlay = Settings.canDrawOverlays(this)
          binding.tvOverlayStatus.text = if (hasOverlay) {
-@@ -182,7 +480,17 @@ class MainActivity : AppCompatActivity() {
+@@ -182,7 +500,17 @@ class MainActivity : AppCompatActivity() {
          }
          binding.btnGrantOverlay.isEnabled = !hasOverlay
  
@@ -11221,7 +11246,7 @@ index bd60729..6c3c2df 100644
      }
  
      private fun updateOverlayToggleButton(running: Boolean) {
-@@ -192,21 +500,4 @@ class MainActivity : AppCompatActivity() {
+@@ -192,21 +520,4 @@ class MainActivity : AppCompatActivity() {
              "Start Overlay Service"
          }
      }

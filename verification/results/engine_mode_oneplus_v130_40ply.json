@@ -1,0 +1,251 @@
+{
+  "plies": 40,
+  "sf_med": 2544,
+  "sf_max": 2549,
+  "late_sf": 0,
+  "host_med": 2576.1,
+  "host_max": 2608.8,
+  "late_host": 2,
+  "rows": [
+    {
+      "ply": 1,
+      "move": "e2e4",
+      "host_ms": 2579.5,
+      "sf_time_ms": 2503
+    },
+    {
+      "ply": 2,
+      "move": "e7e5",
+      "host_ms": 2575.7,
+      "sf_time_ms": 2546
+    },
+    {
+      "ply": 3,
+      "move": "g1f3",
+      "host_ms": 2571.4,
+      "sf_time_ms": 2547
+    },
+    {
+      "ply": 4,
+      "move": "b8c6",
+      "host_ms": 2570.6,
+      "sf_time_ms": 2547
+    },
+    {
+      "ply": 5,
+      "move": "f1c4",
+      "host_ms": 2579.5,
+      "sf_time_ms": 2548
+    },
+    {
+      "ply": 6,
+      "move": "g8f6",
+      "host_ms": 2576.0,
+      "sf_time_ms": 2546
+    },
+    {
+      "ply": 7,
+      "move": "d2d3",
+      "host_ms": 2564.0,
+      "sf_time_ms": 2546
+    },
+    {
+      "ply": 8,
+      "move": "f8c5",
+      "host_ms": 2574.9,
+      "sf_time_ms": 2549
+    },
+    {
+      "ply": 9,
+      "move": "e1g1",
+      "host_ms": 2572.7,
+      "sf_time_ms": 2546
+    },
+    {
+      "ply": 10,
+      "move": "d7d6",
+      "host_ms": 2572.4,
+      "sf_time_ms": 2545
+    },
+    {
+      "ply": 11,
+      "move": "c2c3",
+      "host_ms": 2571.2,
+      "sf_time_ms": 2545
+    },
+    {
+      "ply": 12,
+      "move": "a7a5",
+      "host_ms": 2587.0,
+      "sf_time_ms": 2546
+    },
+    {
+      "ply": 13,
+      "move": "f1e1",
+      "host_ms": 2574.3,
+      "sf_time_ms": 2544
+    },
+    {
+      "ply": 14,
+      "move": "e8g8",
+      "host_ms": 2573.6,
+      "sf_time_ms": 2544
+    },
+    {
+      "ply": 15,
+      "move": "h2h3",
+      "host_ms": 2576.1,
+      "sf_time_ms": 2544
+    },
+    {
+      "ply": 16,
+      "move": "h7h6",
+      "host_ms": 2578.3,
+      "sf_time_ms": 2544
+    },
+    {
+      "ply": 17,
+      "move": "b1d2",
+      "host_ms": 2576.1,
+      "sf_time_ms": 2545
+    },
+    {
+      "ply": 18,
+      "move": "c8e6",
+      "host_ms": 2579.6,
+      "sf_time_ms": 2545
+    },
+    {
+      "ply": 19,
+      "move": "c4b5",
+      "host_ms": 2567.5,
+      "sf_time_ms": 2544
+    },
+    {
+      "ply": 20,
+      "move": "c5b6",
+      "host_ms": 2599.1,
+      "sf_time_ms": 2544
+    },
+    {
+      "ply": 21,
+      "move": "d2c4",
+      "host_ms": 2574.5,
+      "sf_time_ms": 2541
+    },
+    {
+      "ply": 22,
+      "move": "b6c5",
+      "host_ms": 2576.8,
+      "sf_time_ms": 2544
+    },
+    {
+      "ply": 23,
+      "move": "c4d2",
+      "host_ms": 2583.3,
+      "sf_time_ms": 2544
+    },
+    {
+      "ply": 24,
+      "move": "c5b6",
+      "host_ms": 2564.1,
+      "sf_time_ms": 2543
+    },
+    {
+      "ply": 25,
+      "move": "d2c4",
+      "host_ms": 2563.2,
+      "sf_time_ms": 2547
+    },
+    {
+      "ply": 26,
+      "move": "b6c5",
+      "host_ms": 2575.8,
+      "sf_time_ms": 2546
+    },
+    {
+      "ply": 27,
+      "move": "c4e3",
+      "host_ms": 2601.9,
+      "sf_time_ms": 2544
+    },
+    {
+      "ply": 28,
+      "move": "c5b6",
+      "host_ms": 2564.4,
+      "sf_time_ms": 2542
+    },
+    {
+      "ply": 29,
+      "move": "e3f1",
+      "host_ms": 2571.9,
+      "sf_time_ms": 2547
+    },
+    {
+      "ply": 30,
+      "move": "c6e7",
+      "host_ms": 2579.8,
+      "sf_time_ms": 2543
+    },
+    {
+      "ply": 31,
+      "move": "d3d4",
+      "host_ms": 2579.8,
+      "sf_time_ms": 2543
+    },
+    {
+      "ply": 32,
+      "move": "e5d4",
+      "host_ms": 2572.3,
+      "sf_time_ms": 2542
+    },
+    {
+      "ply": 33,
+      "move": "f3d4",
+      "host_ms": 2577.5,
+      "sf_time_ms": 2543
+    },
+    {
+      "ply": 34,
+      "move": "e6d7",
+      "host_ms": 2597.8,
+      "sf_time_ms": 2542
+    },
+    {
+      "ply": 35,
+      "move": "b5d7",
+      "host_ms": 2608.8,
+      "sf_time_ms": 2543
+    },
+    {
+      "ply": 36,
+      "move": "d8d7",
+      "host_ms": 2591.8,
+      "sf_time_ms": 2542
+    },
+    {
+      "ply": 37,
+      "move": "f1g3",
+      "host_ms": 2578.1,
+      "sf_time_ms": 2542
+    },
+    {
+      "ply": 38,
+      "move": "e7g6",
+      "host_ms": 2572.1,
+      "sf_time_ms": 2542
+    },
+    {
+      "ply": 39,
+      "move": "c1e3",
+      "host_ms": 2578.1,
+      "sf_time_ms": 2539
+    },
+    {
+      "ply": 40,
+      "move": "a8e8",
+      "host_ms": 2576.8,
+      "sf_time_ms": 2547
+    }
+  ]
+}

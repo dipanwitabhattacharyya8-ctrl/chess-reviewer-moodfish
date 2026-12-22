@@ -1,0 +1,47 @@
+{
+  "serial": "adb-9ee21517-DowcK1._adb-tls-connect._tcp",
+  "timestamp": "2026-12-22T23:33:42+0530",
+  "results": {
+    "cpu": {
+      "mode": "cpu",
+      "positions": 500,
+      "ready": {
+        "event": "ready",
+        "model": "maia3-23m-ponder",
+        "device": "cpu",
+        "threads": 1,
+        "cache": "none",
+        "torch": "none (native, onnxruntime 1.32.0)",
+        "load_ms": 699
+      },
+      "wall_load_ms": 784.3,
+      "dual_htp_init": null,
+      "ms_median": 126.79,
+      "ms_p95": 138.23,
+      "ms_max": 144.88,
+      "wall_ms_median": 141.37,
+      "value_diff_max": 5.4e-05,
+      "value_diff_median": 5e-06,
+      "logit_diff_max": 8e-05,
+      "worst_pos": {
+        "id": 445,
+        "val_diff": 5.352991587592726e-05,
+        "got_val": 13.003244470084123,
+        "ref_val": 13.003298,
+        "max_logit_diff": 3.641510009799731e-05
+      },
+      "gate_passed": true,
+      "proc_mem": {
+        "pid": 12912,
+        "vmhwm_kb": 325200,
+        "vmrss_kb": 171520,
+        "rss_kb": 171520,
+        "pss_kb": 151151
+      },
+      "app_pss_before": null,
+      "app_pss_after": null,
+      "move_check_before": null,
+      "move_check_after": null
+    }
+  }
+}

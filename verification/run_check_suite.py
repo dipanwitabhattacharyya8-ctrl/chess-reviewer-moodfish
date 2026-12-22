@@ -265,6 +265,15 @@ class Device:
         if sq_override is not None:
             self.sq = sq_override
 
+    def expected_tree_size(self) -> int:
+        # 4 = launcher + 79M move sidecar + 2x sf19; 5 adds libmaia_ponder.so (maia3-23m-ponder CPU fallback).
+        p = self.sh("pm", "path", PKG).stdout.strip()
+        if not p:
+            return 4
+        native_dir = p.splitlines()[0].removeprefix("package:").rsplit("/", 1)[0] + "/lib/arm64"
+        chk = self.sh("test", "-f", f"{native_dir}/libmaia_ponder.so", "&&", "test", "-f", f"{native_dir}/libmaia3_23m_ponder.so", "&&", "echo", "YES").stdout
+        return 5 if "YES" in chk else 4
+
     def wait_zero_engine_procs(self, timeout: float = 8.0) -> Tuple[bool, List[Tuple[int, str]]]:
         t0 = time.monotonic()
         while time.monotonic() - t0 < timeout:
@@ -762,7 +771,8 @@ def test_app_flow(dev: Device) -> List[Dict]:
     retry_logged = "RESTART_RETRY" in chunk_rec
     # Note: external kill -9 immediately reparents children to init before destroyProcessTreeLocked() runs,
     # so children exit on pipe EOF rather than via KILL_ORPHAN_CHILD. A1b (SIGSTOP) separately asserts KILL_ORPHAN_CHILD.
-    a3b_ok = ok_go and bool(pids_before) and ok_rec and retry_logged and len(procs_after) == 4
+    expected_tree = dev.expected_tree_size()
+    a3b_ok = ok_go and bool(pids_before) and ok_rec and retry_logged and len(procs_after) == expected_tree
     results.append({
         "name": "A3b_app_kill9_launcher_midsearch",
         "passed": a3b_ok,
@@ -773,6 +783,7 @@ def test_app_flow(dev: Device) -> List[Dict]:
             f"kill_orphan_logged={kill_orphan_logged}",
             f"retry_logged={retry_logged}",
             f"engine_procs_after={len(procs_after)}",
+            f"expected_tree={expected_tree}",
         ],
     })
 
@@ -790,7 +801,7 @@ def test_app_flow(dev: Device) -> List[Dict]:
     kill_root_ss = "KILL_ROOT_SIGKILL" in chunk_ss
     time.sleep(0.8)
     procs_ss_after = dev.engine_pids()
-    a1b_ok = ok_go_ss and bool(pids_ss) and timed_out and kill_orphan_ss and ok_ss_rec and len(procs_ss_after) == 4
+    a1b_ok = ok_go_ss and bool(pids_ss) and timed_out and kill_orphan_ss and ok_ss_rec and len(procs_ss_after) == expected_tree
     results.append({
         "name": "A1b_app_sigstop_launcher_watchdog",
         "passed": a1b_ok,
@@ -802,6 +813,7 @@ def test_app_flow(dev: Device) -> List[Dict]:
             f"kill_orphan_logged={kill_orphan_ss}",
             f"ok_rec={ok_ss_rec}",
             f"engine_procs_after={len(procs_ss_after)}",
+            f"expected_tree={expected_tree}",
         ],
     })
 

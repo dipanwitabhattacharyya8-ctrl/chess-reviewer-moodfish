@@ -13,3 +13,4 @@ Mirror of workspace startup rules (`AGENTS.md`). Read `memory/` at the start of 
 9. **Play identity:** Only evaluate/show moves on user's side to move (M1). Track from move 1 (`position startpos moves ...`); `ucinewgame` once per real new game (never on resume/restart/repetition). Never send `wtime 0` / `btime 0` or `go movetime < 2600`. Send `stop` only mid-search, discard its `bestmove`, and drain `isready` -> `readyok` before the next `go`.
 10. **Honest reporting:** Never overstate partial fixes as "Fixed". Keep core pinning off unless cooler AND `0 late` in `levels_game.py`.
 11. **Tooling:** Use file tools (`read_file`) instead of shell `cat`/`grep`/`ls` where possible, and run one simple command at a time.
+12. **Intended use:** Moodfish is only used on my own site with friends who know it's Moodfish, in local games and against bots.

@@ -1,0 +1,108 @@
+{
+ "device": "31434eac",
+ "mode": "htp",
+ "movetime": 2600,
+ "plies": 40,
+ "games": [
+  {
+   "label": "UCI_Elo 400",
+   "ok": true,
+   "problems": [],
+   "plies": 40,
+   "late": 0,
+   "ms_median": 390,
+   "ms_max": 2325,
+   "result": "*",
+   "pgn": "[Event \"Moodfish v3 levels check: UCI_Elo 400\"]\n[Site \"?\"]\n[Date \"2026.12.22\"]\n[Round \"?\"]\n[White \"UCI_Elo 400\"]\n[Black \"UCI_Elo 400\"]\n[Result \"*\"]\n\n1. c4 e5 2. g3 c5 3. Bg2 Nc6 4. Nc3 d6 5. Nf3 Nf6 6. O-O g5 7. Nxe5 Nd7 8. Kh1 g4 9. Nxd7 Kxd7 10. Qa4 b5 11. Qxb5 Bh6 12. d4 f6 13. e4 Qf8 14. dxc5 a5 15. Bxh6 Qxh6 16. Rfc1 Rg8 17. Rf1 Rg6 18. Rg1 f5 19. Rgf1 Ba6 20. Rg1 Rh8 *"
+  },
+  {
+   "label": "UCI_Elo 800",
+   "ok": true,
+   "problems": [],
+   "plies": 40,
+   "late": 0,
+   "ms_median": 352,
+   "ms_max": 1946,
+   "result": "*",
+   "pgn": "[Event \"Moodfish v3 levels check: UCI_Elo 800\"]\n[Site \"?\"]\n[Date \"2026.12.22\"]\n[Round \"?\"]\n[White \"UCI_Elo 800\"]\n[Black \"UCI_Elo 800\"]\n[Result \"*\"]\n\n1. c4 e5 2. g3 c5 3. Bg2 Nc6 4. Nc3 d6 5. Nf3 Nf6 6. d3 Qe7 7. Bg5 h6 8. Bxf6 Qxf6 9. Nd5 Qf5 10. Nc7+ Kd8 11. Nxa8 Bd7 12. Nh4 Qh5 13. Bf3 Qg5 14. Qa4 Kc8 15. b3 Kb8 16. Nb6 axb6 17. Bxc6 Bxc6 18. Qa3 Bxh1 19. Qa4 Bc6 20. Qa3 Qd8 *"
+  },
+  {
+   "label": "UCI_Elo 1200",
+   "ok": true,
+   "problems": [],
+   "plies": 40,
+   "late": 0,
+   "ms_median": 350,
+   "ms_max": 2232,
+   "result": "*",
+   "pgn": "[Event \"Moodfish v3 levels check: UCI_Elo 1200\"]\n[Site \"?\"]\n[Date \"2026.12.22\"]\n[Round \"?\"]\n[White \"UCI_Elo 1200\"]\n[Black \"UCI_Elo 1200\"]\n[Result \"*\"]\n\n1. c4 e5 2. g3 c5 3. Bg2 Nc6 4. Nc3 d6 5. Nf3 Nf6 6. d3 Nd4 7. O-O g6 8. e3 Nxf3+ 9. Bxf3 a6 10. Qa4+ Bd7 11. Qb3 Bg7 12. Qxb7 O-O 13. Qb3 a5 14. Bxa8 Qxa8 15. Qd1 h5 16. h4 Ng4 17. d4 Re8 18. Ne2 Qf3 19. Nc3 g5 20. Qxf3 exd4 *"
+  },
+  {
+   "label": "UCI_Elo 1600",
+   "ok": true,
+   "problems": [],
+   "plies": 37,
+   "late": 0,
+   "ms_median": 279,
+   "ms_max": 1110,
+   "result": "1-0",
+   "pgn": "[Event \"Moodfish v3 levels check: UCI_Elo 1600\"]\n[Site \"?\"]\n[Date \"2026.12.22\"]\n[Round \"?\"]\n[White \"UCI_Elo 1600\"]\n[Black \"UCI_Elo 1600\"]\n[Result \"1-0\"]\n\n1. c4 e5 2. g3 c5 3. Bg2 Nc6 4. Nc3 d6 5. Nf3 Nf6 6. d3 Be7 7. h4 O-O 8. h5 h6 9. Be3 Nb4 10. Qd2 Bg4 11. O-O-O Bxh5 12. Bxh6 Kh7 13. Bxg7 Kxg7 14. Qg5+ Kh7 15. Ne4 Nxa2+ 16. Kc2 Nb4+ 17. Kb1 Qa5 18. Nxf6+ Bxf6 19. Rxh5# 1-0"
+  },
+  {
+   "label": "UCI_Elo 2000",
+   "ok": true,
+   "problems": [],
+   "plies": 40,
+   "late": 0,
+   "ms_median": 392,
+   "ms_max": 2156,
+   "result": "*",
+   "pgn": "[Event \"Moodfish v3 levels check: UCI_Elo 2000\"]\n[Site \"?\"]\n[Date \"2026.12.22\"]\n[Round \"?\"]\n[White \"UCI_Elo 2000\"]\n[Black \"UCI_Elo 2000\"]\n[Result \"*\"]\n\n1. c4 e5 2. g3 c5 3. Bg2 Nc6 4. Nc3 d6 5. Nf3 Nf6 6. O-O Be7 7. d3 O-O 8. a3 d5 9. cxd5 Nxd5 10. Qc2 Nxc3 11. b3 Nd5 12. Bb2 f6 13. Rac1 Be6 14. Nd2 Qd7 15. Ne4 b6 16. b4 Nd4 17. Bxd4 cxd4 18. Qc6 Rac8 19. Qxd7 Bxd7 20. Nxf6+ Nxf6 *"
+  },
+  {
+   "label": "UCI_Elo 2400",
+   "ok": true,
+   "problems": [],
+   "plies": 40,
+   "late": 0,
+   "ms_median": 422,
+   "ms_max": 1809,
+   "result": "*",
+   "pgn": "[Event \"Moodfish v3 levels check: UCI_Elo 2400\"]\n[Site \"?\"]\n[Date \"2026.12.22\"]\n[Round \"?\"]\n[White \"UCI_Elo 2400\"]\n[Black \"UCI_Elo 2400\"]\n[Result \"*\"]\n\n1. c4 e5 2. g3 c5 3. Bg2 Nc6 4. Nc3 d6 5. Nf3 Nf6 6. O-O h6 7. a3 Be7 8. Rb1 O-O 9. d3 Be6 10. b4 Rb8 11. b5 Nd4 12. Nxd4 cxd4 13. Na2 a5 14. e4 b6 15. Bd2 Qd7 16. Nc1 Nh7 17. Ne2 f5 18. exf5 Bxf5 19. Bc1 Bh3 20. Bb2 Bxg2 *"
+  },
+  {
+   "label": "UCI_Elo 2800",
+   "ok": true,
+   "problems": [],
+   "plies": 40,
+   "late": 0,
+   "ms_median": 359,
+   "ms_max": 2273,
+   "result": "*",
+   "pgn": "[Event \"Moodfish v3 levels check: UCI_Elo 2800\"]\n[Site \"?\"]\n[Date \"2026.12.22\"]\n[Round \"?\"]\n[White \"UCI_Elo 2800\"]\n[Black \"UCI_Elo 2800\"]\n[Result \"*\"]\n\n1. c4 e5 2. g3 c5 3. Bg2 Nc6 4. Nc3 g6 5. Nb5 a6 6. Nc3 d6 7. e3 Bg7 8. d3 Nge7 9. Nge2 b5 10. cxb5 axb5 11. Nxb5 Ba6 12. Nbc3 Nb4 13. O-O O-O 14. d4 exd4 15. exd4 cxd4 16. Nxd4 Bxf1 17. Bxf1 Qb6 18. Ndb5 Nf5 19. a4 d5 20. Nxd5 Nxd5 *"
+  },
+  {
+   "label": "UCI_Elo 3000",
+   "ok": true,
+   "problems": [],
+   "plies": 40,
+   "late": 0,
+   "ms_median": 449,
+   "ms_max": 1535,
+   "result": "*",
+   "pgn": "[Event \"Moodfish v3 levels check: UCI_Elo 3000\"]\n[Site \"?\"]\n[Date \"2026.12.22\"]\n[Round \"?\"]\n[White \"UCI_Elo 3000\"]\n[Black \"UCI_Elo 3000\"]\n[Result \"*\"]\n\n1. c4 e5 2. g3 c5 3. Bg2 Nc6 4. Nc3 d6 5. Nf3 Nf6 6. O-O g6 7. b3 Bg7 8. Bb2 O-O 9. d3 Ne8 10. Qd2 Nc7 11. Ne1 Be6 12. Nc2 d5 13. cxd5 Nxd5 14. Nxd5 Bxd5 15. Bxd5 Qxd5 16. b4 Rac8 17. Ne3 Qd6 18. bxc5 Qxc5 19. Rac1 Qb5 20. Nc4 Qd5 *"
+  },
+  {
+   "label": "engine mode",
+   "ok": true,
+   "problems": [],
+   "plies": 40,
+   "late": 0,
+   "ms_median": 2555,
+   "ms_max": 2559,
+   "result": "*",
+   "pgn": "[Event \"Moodfish v3 levels check: engine mode\"]\n[Site \"?\"]\n[Date \"2026.12.22\"]\n[Round \"?\"]\n[White \"engine mode\"]\n[Black \"engine mode\"]\n[Result \"*\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6 4. O-O Nxe4 5. d4 Nd6 6. Bxc6 dxc6 7. dxe5 Nf5 8. Qxd8+ Kxd8 9. h3 Be7 10. g4 Nh4 11. Rd1+ Bd7 12. Nxh4 Bxh4 13. Nd2 Kc8 14. Nf3 Bd8 15. Bg5 f6 16. exf6 gxf6 17. Bh6 a5 18. Rd2 c5 19. Nh4 Ra6 20. Rad1 Be6 *"
+  }
+ ],
+ "ok": true
+}

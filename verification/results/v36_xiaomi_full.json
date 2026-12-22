@@ -1,0 +1,334 @@
+{
+  "serial": "31434eac",
+  "board_delay": 2300,
+  "timestamp": "2026-12-22T22:31:30+0530",
+  "htp_init": {
+    "AI_CHIP_INIT": "2026-12-22 22:31:31.211 AI_CHIP_INIT OK model=maia3-79m load_ms=531 cache=loaded_cache dev=qnn-htp-fp16",
+    "BENCH_GPU_SERVER": "2026-12-22 22:31:31.212 BENCH_GPU_SERVER model=maia3-79m dev=qnn-htp-fp16 sock=/data/user/0/com.chess.overlay/files/moodfish_home/maia_qnn.sock"
+  },
+  "dual_htp_behavior": {
+    "passed": true,
+    "checks": {
+      "10+0_ponder": true,
+      "10+0_opp10s": true,
+      "5+0_ponder": true,
+      "mate_obvious": true,
+      "180+2_not_ponder": true,
+      "timetrouble_not_ponder": true
+    },
+    "cases": {
+      "10+0_1": {
+        "move": "g5h4",
+        "ms": 308.2341719418764,
+        "dbg": {
+          "kind": "normal",
+          "tags": [
+            "pmaia",
+            "9.7577"
+          ],
+          "think": 3208,
+          "wait": 95,
+          "source": "ponder",
+          "guess": "wrong",
+          "pmaia": 9.7577
+        },
+        "dbg_raw": "info string moodfish normal phase opening elo 1498 window 1580 blunders_left 0 tilt 0 think 3208 wait 95 ponder guess wrong pmaia 9.7577",
+        "stray": []
+      },
+      "10+0_2": {
+        "move": "c3d5",
+        "ms": 364.31465891655535,
+        "dbg": {
+          "kind": "normal",
+          "tags": [
+            "pmaia",
+            "16.0896"
+          ],
+          "think": 2826,
+          "wait": 1213,
+          "source": "ponder",
+          "guess": "wrong",
+          "opp": 10000,
+          "pmaia": 16.0896
+        },
+        "dbg_raw": "info string moodfish normal phase opening elo 1498 window 1620 blunders_left 0 tilt 0 think 2826 wait 1213 ponder guess wrong opp 10000 pmaia 16.0896",
+        "stray": []
+      },
+      "5+0": {
+        "move": "g5h4",
+        "ms": 304.1439290391281,
+        "dbg": {
+          "kind": "normal",
+          "tags": [
+            "pmaia",
+            "10.6043"
+          ],
+          "think": 3742,
+          "wait": 668,
+          "source": "ponder",
+          "guess": "wrong",
+          "pmaia": 10.6043
+        },
+        "dbg_raw": "info string moodfish normal phase opening elo 1539 window 1472 blunders_left 1 tilt 0 think 3742 wait 668 ponder guess wrong pmaia 10.6043",
+        "stray": []
+      },
+      "mate_in_one": {
+        "move": "e1e8",
+        "ms": 1067.414338933304,
+        "dbg": {
+          "kind": "mate",
+          "tags": [],
+          "think": 1781,
+          "wait": 1781,
+          "source": "obvious",
+          "wait_kind": "mate_in_one",
+          "guess": "wrong"
+        },
+        "dbg_raw": "info string moodfish mate phase endgame elo 2034 window 856 blunders_left 0 tilt 0 think 1781 wait 1781 obvious mate_in_one guess wrong",
+        "stray": []
+      },
+      "finishing_1": {
+        "move": "g1g6",
+        "ms": 120.64326601102948,
+        "dbg": {
+          "kind": "mate_miss",
+          "tags": [],
+          "think": 2014,
+          "wait": 2014,
+          "source": "ordinary",
+          "guess": "wrong"
+        },
+        "dbg_raw": "info string moodfish mate_miss phase endgame elo 2005 window 864 blunders_left 1 tilt 0 think 2014 wait 2014 ordinary guess wrong",
+        "stray": []
+      },
+      "finishing_2": null,
+      "180+2": {
+        "move": "g5h4",
+        "ms": 256.5514219459146,
+        "dbg": {
+          "kind": "normal",
+          "tags": [],
+          "think": 3344,
+          "wait": 3344,
+          "source": "ordinary",
+          "guess": "wrong"
+        },
+        "dbg_raw": "info string moodfish normal phase opening elo 1531 window 1512 blunders_left 0 tilt 0 think 3344 wait 3344 ordinary guess wrong",
+        "stray": []
+      },
+      "time_trouble": {
+        "move": "g5h4",
+        "ms": 188.47903609275818,
+        "dbg": {
+          "kind": "normal",
+          "tags": [],
+          "think": 240,
+          "wait": 240,
+          "source": "ordinary",
+          "guess": "wrong"
+        },
+        "dbg_raw": "info string moodfish normal phase opening elo 1564 window 1449 blunders_left 0 tilt 0 think 240 wait 240 ordinary guess wrong",
+        "stray": []
+      }
+    },
+    "mem": {
+      "procs": [
+        {
+          "pid": 16670,
+          "cmd": "libstockfish.so",
+          "pss_kb": 77763
+        },
+        {
+          "pid": 16680,
+          "cmd": "libmaia3_23m.so --model maia3-23m --devi",
+          "pss_kb": 626
+        },
+        {
+          "pid": 16695,
+          "cmd": "libsf19_dotprod.so",
+          "pss_kb": 160791
+        },
+        {
+          "pid": 16703,
+          "cmd": "libsf19_dotprod.so",
+          "pss_kb": 145413
+        },
+        {
+          "pid": 16711,
+          "cmd": "libmaia3_23m_ponder.so --model maia3-23m",
+          "pss_kb": 156725
+        }
+      ],
+      "engine_tree_pss_mb": 528.6,
+      "app_pss_mb": 253.5,
+      "combined_pss_mb": 782.1
+    },
+    "stray_total": 0,
+    "cpu_idle": {
+      "ok": true,
+      "avg_cpu_pct": 0.0,
+      "max_cpu_pct": 0.0,
+      "proc_count_start": 5,
+      "proc_count_end": 5
+    }
+  },
+  "broken_fallback": {
+    "passed": false,
+    "r1": {
+      "move": "g5h4",
+      "ms": 305.76350004412234,
+      "dbg": {
+        "kind": "normal",
+        "tags": [
+          "pmaia",
+          "9.7577"
+        ],
+        "think": 3208,
+        "wait": 95,
+        "source": "ponder",
+        "guess": "wrong",
+        "pmaia": 9.7577
+      },
+      "dbg_raw": "info string moodfish normal phase opening elo 1498 window 1580 blunders_left 0 tilt 0 think 3208 wait 95 ponder guess wrong pmaia 9.7577",
+      "stray": []
+    },
+    "r2": {
+      "move": "c3d5",
+      "ms": 392.5085460068658,
+      "dbg": {
+        "kind": "normal",
+        "tags": [
+          "pmaia",
+          "15.2825"
+        ],
+        "think": 2850,
+        "wait": 991,
+        "source": "ponder",
+        "guess": "wrong",
+        "opp": 8000,
+        "pmaia": 15.2825
+      },
+      "dbg_raw": "info string moodfish normal phase opening elo 1498 window 1620 blunders_left 0 tilt 0 think 2850 wait 991 ponder guess wrong opp 8000 pmaia 15.2825",
+      "stray": []
+    },
+    "ponder_procs": []
+  },
+  "pace": {
+    "passed": true,
+    "stray_total": 0,
+    "total_fallbacks": 0,
+    "runs": [
+      {
+        "tc": "600+0",
+        "level": 800,
+        "games": 2,
+        "sides_measured": 4,
+        "mean_pace_s": 8.67,
+        "median_move_s": 5.38,
+        "r24_range_s": [
+          4.5,
+          14.0
+        ],
+        "in_range": true,
+        "sources": {
+          "ordinary": 22,
+          "ponder": 102
+        },
+        "fallbacks": 0
+      },
+      {
+        "tc": "600+0",
+        "level": 1500,
+        "games": 2,
+        "sides_measured": 4,
+        "mean_pace_s": 6.21,
+        "median_move_s": 4.49,
+        "r24_range_s": [
+          4.5,
+          14.0
+        ],
+        "in_range": true,
+        "sources": {
+          "ordinary": 24,
+          "ponder": 97,
+          "obvious": 3
+        },
+        "fallbacks": 0
+      },
+      {
+        "tc": "600+0",
+        "level": 2300,
+        "games": 2,
+        "sides_measured": 4,
+        "mean_pace_s": 11.66,
+        "median_move_s": 6.54,
+        "r24_range_s": [
+          4.5,
+          14.0
+        ],
+        "in_range": true,
+        "sources": {
+          "ordinary": 22,
+          "ponder": 102
+        },
+        "fallbacks": 0
+      },
+      {
+        "tc": "300+0",
+        "level": 800,
+        "games": 2,
+        "sides_measured": 4,
+        "mean_pace_s": 6.38,
+        "median_move_s": 4.26,
+        "r24_range_s": [
+          3.3,
+          9.0
+        ],
+        "in_range": true,
+        "sources": {
+          "ordinary": 23,
+          "ponder": 88,
+          "obvious": 4
+        },
+        "fallbacks": 0
+      },
+      {
+        "tc": "300+0",
+        "level": 1500,
+        "games": 2,
+        "sides_measured": 4,
+        "mean_pace_s": 3.77,
+        "median_move_s": 2.81,
+        "r24_range_s": [
+          3.3,
+          9.0
+        ],
+        "in_range": true,
+        "sources": {
+          "ordinary": 23,
+          "ponder": 98,
+          "obvious": 3
+        },
+        "fallbacks": 0
+      },
+      {
+        "tc": "300+0",
+        "level": 2300,
+        "games": 2,
+        "sides_measured": 4,
+        "mean_pace_s": 4.92,
+        "median_move_s": 3.05,
+        "r24_range_s": [
+          3.3,
+          9.0
+        ],
+        "in_range": true,
+        "sources": {
+          "ordinary": 22,
+          "ponder": 102
+        },
+        "fallbacks": 0
+      }
+    ]
+  }
+}

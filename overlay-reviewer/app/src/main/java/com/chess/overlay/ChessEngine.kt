@@ -165,9 +165,14 @@ class ChessEngine(
                 } else {
                     UciLogger.log("AI_CHIP_FALLBACK_CPU model=maia3-79m")
                 }
+                // Thinking-time Maia (maia3-23m-ponder) failed the Hexagon HTP FP16 accuracy gate
+                // (max |value diff|=0.139 > 0.05 on bimodal logits) and passes CPU 1t FP32 strictly
+                // (max |value diff|=0.000033), so keep MOODFISH_PONDER_SOCK unset -> CPU fallback.
+                MaiaQnnServer.stopPonder()
+                UciLogger.log("AI_CHIP_PONDER_CPU backend=cpu model=maia3-23m-ponder reason=htp_fp16_failed_gate")
             } else {
                 MaiaQnnServer.stop()
-                UciLogger.log("AI_CHIP_OFF backend=cpu model=maia3-79m")
+                UciLogger.log("AI_CHIP_OFF backend=cpu model=maia3-79m,maia3-23m-ponder")
             }
             pb.redirectErrorStream(true)
             val proc = pb.start()

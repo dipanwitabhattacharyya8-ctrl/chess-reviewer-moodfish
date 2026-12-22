@@ -1,6 +1,6 @@
 # STATE.md — Moodfish / Chess Reviewer (One-Page Status)
 
-Updated: 2026-12-22 (`v1.2.0` shipped & tagged; Job 5d complete on both phones with engine v3.5; `20/20 PASS` + `9/9 0 late` + `6/6` pace cells on Xiaomi 17 USB and OnePlus 13 Wi-Fi).
+Updated: 2026-12-23 (`v1.3.0` shipped & tagged; Job 5e complete on both phones with engine v3.6 + thinking-time Maia on CPU `1t` FP32 and `maia3-79m` on Hexagon NPU `split-nopow`).
 
 ## Done
 - **Jobs 1–2 (`REPORT.md`, `REVIEW.md`, `FEASIBILITY.md`):** Verified `Harshvdev/chess-guide` `v1.0` (`82ce863`) claims/bugs; picked bundled native ARM64 (`android-engine-v3.3`).
@@ -32,13 +32,24 @@ Updated: 2026-12-22 (`v1.2.0` shipped & tagged; Job 5d complete on both phones w
     - Xiaomi 17 USB: `check_suite_xi_v120_r4.json` **`20/20 PASS`** (`A3 50/50 med=3.01 s`, `A8 npu_ok=True`), `v35_xiaomi_full.json` (**`0` stray**, **20 s idle CPU `0.0%`**, `opp_ms` OK, `obvious` PASS, **`6/6` pace cells in range**: `600+0` `10.42/10.46/12.22 s`, `300+0` `6.08/5.81/6.66 s`), `FRAME_STATS` verified, `levels_xi_v120_htp.json` **`9/9 0 late`** (`5m 06s`, engine `med=2556/max=2560 ms`).
   - **Harness updates (noted in `DECISIONS.md`):** `A7` deferred-drain scan, `A5`/`A5b` `wait_for_any_log`, `find_button_center` `10%–90%` safe band + gentle `30%` scroll.
   - **Cleanup:** Both phones clean (`0` leftover engine procs, `adb reverse` and `/sdcard/ui.xml` removed). Xiaomi `screen_off_timeout=60000`, `stayon false`, `SYSTEM_ALERT_WINDOW=allow`, `POST_NOTIFICATIONS=granted`, 5 original `game_log.json` entries intact (+ 4 `2026-12-22 01:08–01:13` `time out` test entries from `A5`/`A5b`). OnePlus `screen_off_timeout=1800000`. HTTP server stopped. `SWAP.diff` regenerated (`14,616` lines, `732,403 B`, zero binaries).
+- **Job 5e & `v1.3.0` (`versionCode 6`, tagged `v1.3.0` on `main`, `memory/jobs/job5e-engine-v3.6.md`):**
+  - **Engine merge & rebuild:** Branched local `v3.6-ponder` off `repo-v3.3` `npu-maia` (`a6d16cb`; `duet/v3.3-phone` untouched; never pushed `repo-v3.3`), merged `origin/duet/v3.6` (`7dc02a8`), committed native ponder support (`d3e6fcb`), rebuilt `libmfpy_engine.so` (`1,771,331` B, Python 3.13, `[tempo.ponder] enabled=True`).
+  - **Ponder backend decision (`MEAS`):** Hexagon HTP FP16 failed the 500-pos ponder accuracy gate on Xiaomi 17 (`SM8850`, V81) across all variants (`noeinsum` `88.48 ms` `val_max=0.168148` `over_0.05=8/500`; `split-nopow` `fp16`/`fp32`/`opt=1` `5.52–5.75 ms` `val_max=0.139325`, `val_med=0.010098`, `over_0.05=9/500`) because forced FP16 math drifts on bimodal time-class logits (`id=352`: `k=0` `17.2%` vs `k=10..25` `82.8%`). Shipped **`maia3-23m-ponder` on CPU `1t` FP32** (`ORT 1.32.0`, embedded in `libmaia_sidecar_cpu.so`, `MOODFISH_PONDER_SOCK` unset) + **`maia3-79m` on Hexagon NPU (`split-nopow`, default ON)**. OnePlus 13 ponder NPU test skipped per owner instruction.
+  - **Packaging (`531,377,087` B / `506.76 MiB` APK, `36e1f872...`, `INTERNET=False`, `ACCESS_NETWORK_STATE=False`, `VIBRATE=False`):** Added `libmaia3_23m_ponder.so` (`108,644,919` B raw / `38,901,631` B comp, SHA-256 `0ac9fb74256f9be7d74808404364b90130c4d193f999c45b01e9b5ef64281bd1`), `libmaia_ponder.so` (`7,672` B shim), updated 16 KB-aligned `libmaia_sidecar.so` (`8,904` B), `libmaia_sidecar_cpu.so` (`1,999,384` B), `libmaia_qnn_jni.so` (`2,677,248` B). Local private `libmf_{book,style,think_time}.so` kept.
+  - **Verification (`MEAS`):**
+    - Host `tests/test_v36.py`: `13 passed, 1 skipped in 0.81s`.
+    - Xiaomi 17 (`31434eac`, USB): CPU `1t` 500-pos **PASS** (`val_max=0.000033`, `val_med=0.000005`, `ms_med=24.03`, `ms_p95=26.67`, `load_ms=443`); `v36_xiaomi_full.json` **PASS** (`stray=0`, idle CPU `0.0%`, combined PSS `782.1 MB`: engine `528.6` incl. ponder `156.7` + app `253.5`, **`6/6` pace cells in range `0` fallbacks**: `600+0` `8.67/6.21/11.66 s` med `5.38/4.49/6.54 s`, `300+0` `6.38/3.77/4.92 s` med `4.26/2.81/3.05 s`); broken-sidecar + missing-`libmaia_ponder.so` fallbacks **PASS** (`tree_count=4`); `levels_xi_v130_htp.json` **`9/9 ALL OK, 0 late`** (`engine mode: med=2555, max=2559 ms`); `check_suite_xi_v130_r4.json` `19/20 PASS` (`A3b`/`A1b` PASS `5==5`, `A7` PASS `stop=1 discard=1 missing_drain=0`, `A3 50/50 med=2.35s`) + `MG_startpos_6s` standalone re-run **`PASS=True`** (all 20 checks passed; `f8e7` tap missed in `r4`).
+    - OnePlus 13 (`CPH2649`, Wi-Fi adb): CPU `1t` 500-pos **PASS** (`val_max=0.000054`, `val_med=0.000005`, `ms_med=56.6` first 200 / `126.8` overall 500-pos burst, `p95=138.2`, `load_ms=699`); `v36_oneplus_full.json` **PASS** (`stray=0`, idle CPU `0.0%`, combined PSS `797.7 MB`, broken-sidecar fallback **PASS**, **`6/6` pace cells in range `0` fallbacks**: `600+0` `6.96/6.17/11.71 s` med `4.61/4.21/6.42 s`, `300+0` `6.38/3.74/4.92 s` med `4.26/2.74/3.05 s`); missing-`libmaia_ponder.so` fallback **PASS** (`tree_count=4`); `levels_oneplus_v130_htp.json` `8/8` human **`0 late`** (`engine mode` Wi-Fi host `med=2575, max=2636, late=3`; **40-ply on-device `info time` `engine_mode_oneplus_v130_40ply.json`: `med=2544, max=2549, late_sf=0`** vs `host_med=2576.1, max=2608.8, late_host=2`); `check_suite_oneplus_v130.json` **`20/20 PASS`** (`expected_tree=5`, `A3 50/50 med=3.11s`, `A8 npu_ok=True`, `A5 RETRY_CLOCK_ADJUSTED elapsed=2013ms`).
+  - **Test change:** `run_check_suite.py` `A3b`/`A1b` changed hardcoded `== 4` to `dev.expected_tree_size()` (`5` when `libmaia_ponder.so` + `libmaia3_23m_ponder.so` present, `4` otherwise).
+  - **Cleanup:** Both phones clean (`0` leftover procs, `adb reverse` and `/sdcard/ui*.xml` removed, HTTP server stopped). Xiaomi `screen_off_timeout=60000`, `stayon=0`, `SYSTEM_ALERT_WINDOW=allow`. OnePlus `screen_off_timeout=1800000`, `stayon=0`, `base.apk` SHA-256 `36e1f872...` verified.
 
 ## Running
-- Nothing running. Installed `v1.2.0` (`versionCode 5`) on both phones (`verification/backup_v110.apk` kept locally).
+- Nothing running. Installed `v1.3.0` (`versionCode 6`, `36e1f872...`) on both phones (`verification/backup_v110.apk` and `verification/backup_libmfpy_engine_v120.so` kept locally).
 - *(Reminder: OnePlus 13 USB debugging was enabled with `settings put global adb_enabled 1`; undo: `adb shell settings put global adb_enabled 0`.)*
 
 ## Next
-1. **Job 6 (Efficiency, `HARDWARE-PLAN.md` / `SILICON-MAP.md`):** Energy runs (incl. v3.5 preparing on vs off) deferred here (`>= 5 min` per cell on a charged, unplugged phone, alternating repeats + idle/overlay-off control).
+1. **`1.4` (Battery):** Energy runs (incl. v3.5 preparing on vs off, `>= 5 min` per cell on a charged, unplugged phone, alternating repeats + idle/overlay-off control).
+2. **`1.5` (Final fixes):** Then stop.
 
 ## Open Questions
 - OnePlus 13 reboot persistence of `settings_enable_monitor_phantom_procs=false` still pending manual reboot check.

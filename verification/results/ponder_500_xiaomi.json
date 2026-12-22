@@ -1,0 +1,118 @@
+{
+  "serial": "31434eac",
+  "timestamp": "2026-12-22T22:25:13+0530",
+  "results": {
+    "cpu": {
+      "mode": "cpu",
+      "positions": 500,
+      "ready": {
+        "event": "ready",
+        "model": "maia3-23m-ponder",
+        "device": "cpu",
+        "threads": 1,
+        "cache": "none",
+        "torch": "none (native, onnxruntime 1.32.0)",
+        "load_ms": 443
+      },
+      "wall_load_ms": 505.7,
+      "dual_htp_init": null,
+      "ms_median": 24.03,
+      "ms_p95": 26.67,
+      "ms_max": 27.63,
+      "wall_ms_median": 25.94,
+      "value_diff_max": 3.3e-05,
+      "value_diff_median": 5e-06,
+      "logit_diff_max": 7.8e-05,
+      "worst_pos": {
+        "id": 227,
+        "val_diff": 3.3100840843403034e-05,
+        "got_val": 11.972188899159157,
+        "ref_val": 11.972222,
+        "max_logit_diff": 7.829156494132405e-05
+      },
+      "gate_passed": true,
+      "proc_mem": {
+        "pid": 14287
+      },
+      "app_pss_before": null,
+      "app_pss_after": null,
+      "move_check_before": null,
+      "move_check_after": null
+    },
+    "htp": {
+      "mode": "htp",
+      "positions": 500,
+      "ready": {
+        "event": "ready",
+        "model": "maia3-23m-ponder",
+        "device": "qnn-htp-fp16",
+        "threads": 1,
+        "torch": "none (native-qnn, onnxruntime 1.29.0)",
+        "load_ms": 2742
+      },
+      "wall_load_ms": 49.3,
+      "dual_htp_init": {
+        "AI_CHIP_INIT": "2026-12-22 22:25:28.699 AI_CHIP_INIT OK model=maia3-79m load_ms=723 cache=loaded_cache dev=qnn-htp-fp16",
+        "BENCH_GPU_SERVER": "2026-12-22 22:25:28.702 BENCH_GPU_SERVER model=maia3-79m dev=qnn-htp-fp16 sock=/data/user/0/com.chess.overlay/files/moodfish_home/maia_qnn.sock",
+        "AI_CHIP_PONDER_INIT": "2026-12-22 22:25:31.446 AI_CHIP_PONDER_INIT OK model=maia3-23m-ponder load_ms=2742 cache=compiled_cache dev=qnn-htp-fp16",
+        "BENCH_PONDER_SERVER": "2026-12-22 22:25:31.446 BENCH_PONDER_SERVER model=maia3-23m-ponder dev=qnn-htp-fp16 sock=/data/user/0/com.chess.overlay/files/moodfish_home/maia_ponder.sock"
+      },
+      "ms_median": 5.52,
+      "ms_p95": 5.55,
+      "ms_max": 6.26,
+      "wall_ms_median": 6.99,
+      "value_diff_max": 0.139325,
+      "value_diff_median": 0.010098,
+      "logit_diff_max": 0.121591,
+      "worst_pos": {
+        "id": 352,
+        "val_diff": 0.13932453951911228,
+        "got_val": 12.372771539519112,
+        "ref_val": 12.233447,
+        "max_logit_diff": 0.044407187500000056
+      },
+      "gate_passed": false,
+      "proc_mem": {
+        "pid": 14681
+      },
+      "app_pss_before": {
+        "total_pss_kb": 631542
+      },
+      "app_pss_after": {
+        "total_pss_kb": 616393
+      },
+      "move_check_before": {
+        "ready": {
+          "event": "ready",
+          "model": "maia3-79m",
+          "device": "qnn-htp-fp16",
+          "threads": 1,
+          "torch": "none (native-qnn, onnxruntime 1.29.0)",
+          "load_ms": 723
+        },
+        "ms": 13.25,
+        "top_move": [
+          "e2e4",
+          0.6450314521789551
+        ],
+        "n_probs": 20
+      },
+      "move_check_after": {
+        "ready": {
+          "event": "ready",
+          "model": "maia3-79m",
+          "device": "qnn-htp-fp16",
+          "threads": 1,
+          "torch": "none (native-qnn, onnxruntime 1.29.0)",
+          "load_ms": 723
+        },
+        "ms": 14.0,
+        "top_move": [
+          "e2e4",
+          0.6450314521789551
+        ],
+        "n_probs": 20
+      }
+    }
+  }
+}

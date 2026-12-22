@@ -1,0 +1,79 @@
+{
+  "broken_fallback": {
+    "passed": true,
+    "r1": {
+      "move": "g5h4",
+      "ms": 379.7847859095782,
+      "dbg": {
+        "kind": "normal",
+        "tags": [],
+        "think": 3208,
+        "wait": 3208,
+        "source": "ordinary",
+        "guess": "wrong"
+      },
+      "dbg_raw": "info string moodfish normal phase opening elo 1498 window 1580 blunders_left 0 tilt 0 think 3208 wait 3208 ordinary guess wrong",
+      "stray": []
+    },
+    "r2": {
+      "move": "c3d5",
+      "ms": 525.7533300900832,
+      "dbg": {
+        "kind": "normal",
+        "tags": [],
+        "think": 2850,
+        "wait": 3212,
+        "source": "opp",
+        "guess": "wrong",
+        "opp": 8000
+      },
+      "dbg_raw": "info string moodfish normal phase opening elo 1498 window 1620 blunders_left 0 tilt 0 think 2850 wait 3212 opp guess wrong opp 8000",
+      "stray": []
+    },
+    "ponder_procs": []
+  },
+  "mate_checks": [
+    {
+      "step": 1,
+      "move": "e3e8",
+      "dbg_raw": "info string moodfish mate phase endgame elo 2600 window 870 blunders_left 0 tilt 0 think 3026 wait 1000 obvious mate_in_one guess wrong",
+      "dbg": {
+        "kind": "mate",
+        "tags": [],
+        "think": 3026,
+        "wait": 1000,
+        "source": "obvious",
+        "wait_kind": "mate_in_one",
+        "guess": "wrong"
+      }
+    },
+    {
+      "step": "m2_1",
+      "move": "e2e8",
+      "dbg_raw": "info string moodfish normal phase endgame elo 2600 window 848 blunders_left 0 tilt 0 think 12345 wait 12345 ordinary guess wrong",
+      "dbg": {
+        "kind": "normal",
+        "tags": [],
+        "think": 12345,
+        "wait": 12345,
+        "source": "ordinary",
+        "guess": "wrong"
+      }
+    },
+    {
+      "step": "m2_2",
+      "move": "e8f8",
+      "dbg_raw": "info string moodfish mate phase endgame elo 2600 window 848 blunders_left 0 tilt 0 think 1219 wait 1219 obvious mate_in_one guess wrong opp 2000",
+      "dbg": {
+        "kind": "mate",
+        "tags": [],
+        "think": 1219,
+        "wait": 1219,
+        "source": "obvious",
+        "wait_kind": "mate_in_one",
+        "guess": "wrong",
+        "opp": 2000
+      }
+    }
+  ]
+}
