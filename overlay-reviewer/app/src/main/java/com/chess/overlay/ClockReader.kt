@@ -18,7 +18,11 @@ data class ClockReading(
     val myRawText: String,
     val oppRawText: String,
     val topStripRaw: String,
-    val bottomStripRaw: String
+    val bottomStripRaw: String,
+    /** Where the two clocks stood on the screen, and when that screen was captured (used by [ResultScanGate]). */
+    val topClockBox: Rect? = null,
+    val botClockBox: Rect? = null,
+    val capturedAtMs: Long = 0L
 ) {
     val bothFound: Boolean
         get() = myClockMs != null && oppClockMs != null
@@ -58,7 +62,8 @@ data class ClockStrips(
     val topBubbleLocal: Rect?,
     val botBubbleLocal: Rect?,
     val topRange: IntRange,
-    val botRange: IntRange
+    val botRange: IntRange,
+    val capturedAtMs: Long = System.currentTimeMillis()
 )
 
 class ClockReader {
@@ -79,8 +84,7 @@ class ClockReader {
     ): ClockStrips {
         val w = fullBitmap.width
         val h = fullBitmap.height
-        val sq = (boardBounds.width() / 8f).coerceAtLeast(40f)
-        val stripH = (sq * 1.15f).toInt().coerceIn(80, 260)
+        val stripH = stripHeight(boardBounds.width())
 
         val topY0 = max(0, boardBounds.top - stripH)
         val topY1 = max(topY0 + 1, boardBounds.top)
@@ -113,19 +117,26 @@ class ClockReader {
         )
     }
 
+    private class StripRead(val ms: Long?, val matched: String, val all: String, val box: Rect? = null) {
+        operator fun component1() = ms
+        operator fun component2() = matched
+        operator fun component3() = all
+        operator fun component4() = box
+    }
+
     suspend fun readStrips(strips: ClockStrips): ClockReading {
-        val (oppMs, oppMatched, topAll) = try {
+        val (oppMs, oppMatched, topAll, topBox) = try {
             if (strips.topStrip != null) {
                 ocrStrip(strips.topStrip, strips.topBubbleLocal, preferBottom = true)
-            } else Triple(null, "", "")
+            } else StripRead(null, "", "")
         } finally {
             strips.topStrip?.recycle()
         }
 
-        val (myMs, myMatched, botAll) = try {
+        val (myMs, myMatched, botAll, botBox) = try {
             if (strips.botStrip != null) {
                 ocrStrip(strips.botStrip, strips.botBubbleLocal, preferBottom = false)
-            } else Triple(null, "", "")
+            } else StripRead(null, "", "")
         } finally {
             strips.botStrip?.recycle()
         }
@@ -136,7 +147,10 @@ class ClockReader {
             myRawText = myMatched,
             oppRawText = oppMatched,
             topStripRaw = topAll,
-            bottomStripRaw = botAll
+            bottomStripRaw = botAll,
+            topClockBox = topBox?.let { Rect(it.left, it.top + strips.topRange.first, it.right, it.bottom + strips.topRange.first) },
+            botClockBox = botBox?.let { Rect(it.left, it.top + strips.botRange.first, it.right, it.bottom + strips.botRange.first) },
+            capturedAtMs = strips.capturedAtMs
         )
         UciLogger.log(
             "CLOCK_OCR top=[$topAll] -> opp=${oppMs}ms('$oppMatched') | " +
@@ -158,7 +172,7 @@ class ClockReader {
         strip: Bitmap,
         excludeRect: Rect?,
         preferBottom: Boolean
-    ): Triple<Long?, String, String> = suspendCancellableCoroutine { cont ->
+    ): StripRead = suspendCancellableCoroutine { cont ->
         val input = InputImage.fromBitmap(strip, 0)
         val recordCrc = if (ReplayRecorder.active) ReplayRecorder.bitmapCrc(strip) else 0L
         recognizer.process(input)
@@ -166,7 +180,7 @@ class ClockReader {
                 if (!cont.isActive) return@addOnSuccessListener
                 if (ReplayRecorder.active) ReplayRecorder.onOcr(recordCrc, strip.width, strip.height, result)
                 val rawAll = result.text.replace('\n', ' ').trim()
-                data class Candidate(val ms: Long, val text: String, val centerY: Int, val hasTenths: Boolean)
+                data class Candidate(val ms: Long, val text: String, val centerY: Int, val hasTenths: Boolean, val box: Rect?)
                 val cands = mutableListOf<Candidate>()
 
                 for (block in result.textBlocks) {
@@ -185,7 +199,7 @@ class ClockReader {
                             val ss = hms.groupValues[3].toLong()
                             if (hh <= 24 && mm < 60 && ss < 60) {
                                 val ms = ((hh * 3600L) + (mm * 60L) + ss) * 1000L
-                                cands.add(Candidate(ms, hms.value, cy, false))
+                                cands.add(Candidate(ms, hms.value, cy, false, box))
                                 continue
                             }
                         }
@@ -200,7 +214,7 @@ class ClockReader {
                             if (m != null) {
                                 val parsed = parseMsMatch(m)
                                 if (parsed != null) {
-                                    cands.add(Candidate(parsed.first, m.value, eBox?.centerY() ?: cy, parsed.second))
+                                    cands.add(Candidate(parsed.first, m.value, eBox?.centerY() ?: cy, parsed.second, eBox ?: box))
                                     lineMatched = true
                                 }
                             }
@@ -210,7 +224,7 @@ class ClockReader {
                             if (m != null) {
                                 val parsed = parseMsMatch(m)
                                 if (parsed != null) {
-                                    cands.add(Candidate(parsed.first, m.value, cy, parsed.second))
+                                    cands.add(Candidate(parsed.first, m.value, cy, parsed.second, box))
                                 }
                             }
                         }
@@ -223,12 +237,12 @@ class ClockReader {
                 } else {
                     cands.minByOrNull { it.centerY }
                 }
-                cont.resume(Triple(best?.ms, best?.text ?: "", rawAll))
+                cont.resume(StripRead(best?.ms, best?.text ?: "", rawAll, best?.box))
             }
             .addOnFailureListener { e ->
                 if (!cont.isActive) return@addOnFailureListener
                 UciLogger.log("CLOCK_OCR_ERROR ${e.message}")
-                cont.resume(Triple(null, "", "ERR:${e.message}"))
+                cont.resume(StripRead(null, "", "ERR:${e.message}"))
             }
     }
 
@@ -262,6 +276,11 @@ class ClockReader {
     }
 
     companion object {
+        fun stripHeight(boardWidth: Int): Int {
+            val sq = (boardWidth / 8f).coerceAtLeast(40f)
+            return (sq * 1.15f).toInt().coerceIn(80, 260)
+        }
+
         const val MY_CLOCK_BUFFER_MS = 2000L
         const val LOW_CLOCK_THRESHOLD_MS = 2500L
         const val MIN_RETRY_REMAINING_MS = 3000L

@@ -4,7 +4,7 @@ import java.io.File
 import kotlin.system.exitProcess
 
 /** The switch sets the check runs. "off" must equal 1.3.0 line for line; the others may only read text less often. */
-val SETS = linkedMapOf<String, List<String>>("off" to emptyList())
+val SETS = linkedMapOf("off" to emptyList(), "c1" to listOf("battery_c1"))
 
 object Main {
     @JvmStatic

@@ -1,0 +1,33 @@
+package com.chess.overlay
+
+import android.content.Context
+import java.io.File
+
+/**
+ * Hidden switches for the 1.4 battery work, all off unless a file with that name exists in the app's files folder when
+ * the overlay starts (same idea as `pin_slower_cores`):
+ *
+ *     adb shell run-as com.chess.overlay touch files/battery_c1
+ *     adb shell run-as com.chess.overlay rm files/battery_c1
+ *
+ * With every switch off the app runs 1.3.0's code paths. They never change during a session.
+ */
+data class BatterySwitches(
+    /** C1: read the whole screen for a game result only when something new is on it, not every 3 s. */
+    val resultTextOnlyWhenNew: Boolean = false
+) {
+    val anyOn: Boolean get() = this != BatterySwitches()
+
+    companion object {
+        const val C1_FILE = "battery_c1"
+
+        @Volatile
+        var current = BatterySwitches()
+            private set
+
+        fun load(context: Context): BatterySwitches {
+            fun on(name: String) = File(context.filesDir, name).exists()
+            return BatterySwitches(resultTextOnlyWhenNew = on(C1_FILE)).also { current = it }
+        }
+    }
+}

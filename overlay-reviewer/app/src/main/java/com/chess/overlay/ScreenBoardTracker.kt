@@ -65,9 +65,11 @@ class ScreenBoardTracker(
     private val scanMutex = Mutex()
     private val evaluationGeneration = AtomicLong(0L)
 
+    private val switches = BatterySwitches.current
     private val vision = BoardVisionEngine()
     private val clockReader = ClockReader()
     private val resultReader = GameResultReader(clockReader.recognizer)
+    private val resultGate: ResultScanGate? = if (switches.resultTextOnlyWhenNew) ResultScanGate(statusBarHeight()) else null
     private val engine = ChessEngine(context.applicationContext) { state ->
         emitStatus(engineStateOverride = state)
     }
@@ -160,6 +162,7 @@ class ScreenBoardTracker(
         Log.i(TAG, "Starting ScreenBoardTracker (${screenWidth}x$screenHeight @ $screenDensityDpi dpi)")
         pendingConfig = PreferencesManager.getPendingConfig(context)
         activeConfig = pendingConfig
+        if (switches.anyOn) UciLogger.log("BATTERY_SWITCHES $switches")
         ReplayRecorder.startIfRequested(context, screenWidth, screenHeight, screenDensityDpi, activeConfig)
 
         val saved = PreferencesManager.loadActiveGame(context)
@@ -238,6 +241,9 @@ class ScreenBoardTracker(
                 "hasBoard=$hasActiveBoard boardNotFound=$boardNotFound " +
                 "needsNewGame=$needsNewGame plies=${moveList.size} state=${engine.currentState}"
         )
+        resultGate?.let {
+            UciLogger.log("RESULT_SCAN_STATS since_start screen_reads=${it.textReads} screen_skipped=${it.textSkips} clock_reads=${it.clockReads} clock_skipped=${it.clockSkips}")
+        }
     }
 
     fun stop() {
@@ -364,18 +370,63 @@ class ScreenBoardTracker(
         emitStatus()
     }
 
-    private fun triggerScreenResultScan(bitmap: Bitmap, bubbleRect: Rect?, triggerReason: String) {
+    private fun statusBarHeight(): Int {
+        val id = context.resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (id > 0) context.resources.getDimensionPixelSize(id) else 0
+    }
+
+    /** Squares the last three plies touched: their moves and highlights explain every change on them. */
+    private fun recentlyMovedSquares(): List<Rect> {
+        val squares = LinkedHashSet<String>()
+        for (uci in moveList.takeLast(3)) {
+            val from = uci.substring(0, 2)
+            val to = uci.substring(2, 4)
+            squares.add(from)
+            squares.add(to)
+            when (uci) {
+                "e1g1" -> { squares.add("h1"); squares.add("f1") }
+                "e1c1" -> { squares.add("a1"); squares.add("d1") }
+                "e8g8" -> { squares.add("h8"); squares.add("f8") }
+                "e8c8" -> { squares.add("a8"); squares.add("d8") }
+            }
+            if (kotlin.math.abs(from[0] - to[0]) == 1 && kotlin.math.abs(from[1] - to[1]) == 1) squares.add("${to[0]}${from[1]}") // en passant
+        }
+        return squares.map { getSquareBounds(it) }
+    }
+
+    /** C1: what of this scan is worth reading. Null when the switch is off (read everything, as 1.3.0). */
+    private fun askResultGate(bubbleRect: Rect?, arrowMask: OverlayArrowMask?): ResultScanGate.Decision? {
+        val gate = resultGate ?: return null
+        val pixels = vision.framePixels ?: return null
+        val overlay = OverlayService.instance
+        val rev = overlay?.currentReview
+        return gate.check(
+            pixels = pixels,
+            w = screenWidth,
+            h = screenHeight,
+            board = boardBounds,
+            covered = listOfNotNull(bubbleRect, overlay?.getStatusPillScreenRect()),
+            arrow = arrowMask,
+            arrowSquares = if (rev != null) listOf(getSquareBounds(rev.fromSquare), getSquareBounds(rev.toSquare)) else emptyList(),
+            movedSquares = recentlyMovedSquares(),
+            nowMs = System.currentTimeMillis()
+        )
+    }
+
+    private fun triggerScreenResultScan(bitmap: Bitmap, bubbleRect: Rect?, arrowMask: OverlayArrowMask?, triggerReason: String) {
         if (resultScanInFlight || resultLoggedForCurrentGame || moveList.isEmpty() || !hasActiveBoard) return
         lastResultScanAtMs = System.currentTimeMillis()
+        val worth = askResultGate(bubbleRect, arrowMask)
+        if (worth != null && !worth.readText && !worth.readClocks) return
         resultScanInFlight = true
 
-        val copy = try {
+        val copy = if (worth != null && !worth.readText) null else try {
             bitmap.copy(Bitmap.Config.ARGB_8888, false)
         } catch (_: Exception) {
             resultScanInFlight = false
             return
         }
-        val strips = clockReader.captureStrips(bitmap, boardBounds, bubbleRect)
+        val strips = if (worth != null && !worth.readClocks) null else clockReader.captureStrips(bitmap, boardBounds, bubbleRect)
         val excludes = buildList {
             bubbleRect?.let { add(it) }
             OverlayService.instance?.getStatusPillScreenRect()?.let { add(it) }
@@ -386,7 +437,7 @@ class ScreenBoardTracker(
 
         trackerScope.launch {
             try {
-                val found = resultReader.scanFullScreen(copy, excludes, isWhite)
+                val found = if (copy != null) resultReader.scanFullScreen(copy, excludes, isWhite) else null
                 if (found != null && !resultLoggedForCurrentGame) {
                     UciLogger.log("RESULT_OCR_READ trigger=$triggerReason match='${found.matchedText}' label='${found.displayLabel}' raw='${found.rawText.replace('\n', ' ')}'")
                     gameOver = true
@@ -396,13 +447,16 @@ class ScreenBoardTracker(
                     OverlayService.instance?.clearReview()
                     logGameResult(found.resultLabel, found.endedBy, found.displayLabel)
                     emitStatus()
-                    strips.topStrip?.recycle()
-                    strips.botStrip?.recycle()
+                    strips?.topStrip?.recycle()
+                    strips?.botStrip?.recycle()
                     return@launch
                 }
+                if (copy != null && found == null && !resultReader.lastReadFailed) resultGate?.onNoResultText()
+                if (strips == null) return@launch
 
                 // 0:00 clock loss detection (fires even on ply 1 when both clocks are visible and one is 0:00 while the other is > 0)
                 val clk = clockReader.readStrips(strips)
+                resultGate?.onClocksRead(clk, ofCheckedFrame = true)
                 if (!resultLoggedForCurrentGame && clk.bothFound) {
                     val myZero = clk.myClockMs == 0L && clk.myRawText.contains("0:00")
                     val oppZero = clk.oppClockMs == 0L && clk.oppRawText.contains("0:00")
@@ -743,7 +797,7 @@ class ScreenBoardTracker(
                 if (!resultLoggedForCurrentGame && moveList.isNotEmpty() &&
                     System.currentTimeMillis() - lastResultScanAtMs >= RESULT_SCAN_INTERVAL_MS
                 ) {
-                    triggerScreenResultScan(bitmap, bubbleRect, "periodic_3s")
+                    triggerScreenResultScan(bitmap, bubbleRect, arrowMask, "periodic_3s")
                 }
                 return
             }
@@ -805,7 +859,7 @@ class ScreenBoardTracker(
                         if (!checkAndHandleTerminal(nextSnap)) {
                             lastGameStatus = "Waiting for opponent (ply ${moveList.size})"
                             emitStatus()
-                            triggerScreenResultScan(bitmap, bubbleRect, "after_user_move")
+                            triggerScreenResultScan(bitmap, bubbleRect, arrowMask, "after_user_move")
                         }
                         return
                     } else {
@@ -818,7 +872,7 @@ class ScreenBoardTracker(
                         if (!checkAndHandleTerminal(nextSnap)) {
                             lastGameStatus = "Opponent played ${move.uci}"
                             emitStatus()
-                            triggerScreenResultScan(bitmap, bubbleRect, "after_opp_move")
+                            triggerScreenResultScan(bitmap, bubbleRect, arrowMask, "after_opp_move")
                             val strips = clockReader.captureStrips(bitmap, boardBounds, bubbleRect)
                             evaluateCurrentTurnAsync(nextSnap, moveList.toList(), activeConfig, strips)
                         }
@@ -878,7 +932,7 @@ class ScreenBoardTracker(
                 OverlayService.instance?.clearReview()
 
                 if (!checkAndHandleTerminal(finalSnap)) {
-                    triggerScreenResultScan(bitmap, bubbleRect, "after_move_pair")
+                    triggerScreenResultScan(bitmap, bubbleRect, arrowMask, "after_move_pair")
                     if (finalSnap.sideToMoveIsWhite == userIsWhite) {
                         val strips = clockReader.captureStrips(bitmap, boardBounds, bubbleRect)
                         evaluateCurrentTurnAsync(finalSnap, moveList.toList(), activeConfig, strips)
@@ -1178,6 +1232,7 @@ class ScreenBoardTracker(
     }
 
     private fun resetClockState() {
+        resultGate?.forgetClocks()
         hasClock = false
         clockInitialMs = null
         clockIncMs = 0L
@@ -1316,6 +1371,7 @@ class ScreenBoardTracker(
             } else {
                 ClockReading(null, null, "", "", "", "")
             }
+            if (reading.capturedAtMs > 0L) resultGate?.onClocksRead(reading, ofCheckedFrame = false)
             if (gen != evaluationGeneration.get()) return@launch
 
             val clockArgs: ClockGoArgs?

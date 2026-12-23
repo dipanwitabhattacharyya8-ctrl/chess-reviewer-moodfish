@@ -77,6 +77,10 @@ class BoardVisionEngine {
     private val medBBuf = IntArray(32)
     private val bgSamplesBuf = IntArray(4)
 
+    /** The frame [detectBoard] last read, `0xAARRGGBB` row by row. Only valid until the next call. */
+    val framePixels: IntArray?
+        get() = reusablePixels
+
     val isCalibrated: Boolean
         get() = hasLiveStartCalibration
 

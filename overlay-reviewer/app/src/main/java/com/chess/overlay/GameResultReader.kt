@@ -19,11 +19,17 @@ data class DetectedGameResult(
 class GameResultReader(
     private val recognizer: TextRecognizer
 ) {
+    /** True when the last [scanFullScreen] gave no answer at all, as opposed to finding no result. */
+    @Volatile
+    var lastReadFailed = false
+        private set
+
     suspend fun scanFullScreen(
         bitmapCopy: Bitmap,
         excludeRects: List<Rect>,
         userIsWhite: Boolean
     ): DetectedGameResult? = try {
+        lastReadFailed = false
         val lines = suspendCancellableCoroutine<List<String>> { cont ->
             val input = InputImage.fromBitmap(bitmapCopy, 0)
             val recordCrc = if (ReplayRecorder.active) ReplayRecorder.bitmapCrc(bitmapCopy) else 0L
@@ -46,6 +52,7 @@ class GameResultReader(
                 }
                 .addOnFailureListener { e ->
                     if (!cont.isActive) return@addOnFailureListener
+                    lastReadFailed = true
                     UciLogger.log("RESULT_OCR_ERROR ${e.message}")
                     cont.resume(emptyList())
                 }

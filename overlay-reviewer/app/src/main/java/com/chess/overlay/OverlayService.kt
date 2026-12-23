@@ -95,6 +95,7 @@ class OverlayService : Service() {
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
         startForegroundServiceNotification()
+        BatterySwitches.load(this)
 
         if (!Settings.canDrawOverlays(this)) {
             Log.e(tag, "SYSTEM_ALERT_WINDOW permission not granted; stopping OverlayService")
