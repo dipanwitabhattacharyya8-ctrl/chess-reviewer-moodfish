@@ -2,6 +2,18 @@
 
 Updated: 2026-12-23 (`v1.3.0` shipped & tagged; Job 5e complete on both phones with engine v3.6 + thinking-time Maia on CPU `1t` FP32 and `maia3-79m` on Hexagon NPU `split-nopow`).
 
+## Where the work happens now (moved 2026-12-23)
+- **Workspace is on the Bazzite PC, in the Distrobox container `moodfish`** (Debian 13.8, Python 3.13.5, OpenJDK 21.0.13.1, same package versions as the Wyse). No virtual machine, no `rpm-ostree` layers.
+- **Start:** `distrobox enter moodfish`, then `cd ~/projects/moodfish-v3 && agy`. `agy` is 1.6.3 from the official installer (Wyse's 1.6.1 kept as `~/.local/bin/agy.from-wyse`). Its first start here needs a sign-in: login tokens were not copied.
+- **Paths are unchanged:** files live in `~/moodfish-home` of the PC user; `/home/amitava` is a symlink to it on the PC and a real mount in the container.
+- **Signing key:** `~/.android/debug.keystore` (certificate SHA-256 `812004c9...`). Distrobox sets `XDG_CONFIG_HOME`, which makes Gradle ignore `~/.android` and invent a new key, so `ANDROID_USER_HOME=/home/amitava/.android` is exported in `~/.profile` and `~/.bashrc`. **Check the certificate before every install.**
+- **Build:** `cd ~/projects/moodfish-v3/chess-guide/overlay-reviewer && ./gradlew --offline assembleDebug` (clean build `19 s`).
+- **adb runs here, not on the Wyse** (stopped there; only one machine may own the phones). Same `adbkey`, so both phones still trust it. The previous PC keys are in `~/.android.before-moodfish-2026-12-23` of the PC user.
+- **Wyse (`amitava@192.168.0.135`, key `~/.ssh/wyse` of the PC user):** runs Pi-hole; its workspace is the backup, unchanged. Not copied: `~/backups` (Pi-hole), Claude and Antigravity login tokens.
+- **Proof (`MEAS`):** checksums equal for all files except 2 that running programs were rewriting; 14/14 repos identical incl. local-only `npu-maia` (`a6d16cb`) and `v3.6-ponder` (`d3e6fcb`); clean rebuild of `722d203`: 99/99 `.so` and 42/42 assets identical, same certificate, only `classes3.dex` differs (`+8 B`, one extra Kotlin null check from a clean instead of incremental compile); `libmfpy_engine.so` rebuilt byte-identical (`1,771,331 B`); `tests/test_v36.py` `13 passed, 1 skipped`; OnePlus 13 Wi-Fi `check_suite_oneplus_v130_bazzite.json` **`20/20 PASS`** first run (`A3 50/50 med=2.79s`).
+- USB adb (`MEAS`): Xiaomi 17 `31434eac` listed as `device` (already trusted) in 10/10 polls over 30 s; it re-enumerated once on plug-in and dropped off USB about 1 min later (cause unknown). Nothing installed on it.
+- OnePlus 13 now has this rebuild (`0053fb17...`, `versionCode 6`); Xiaomi 17 still has `36e1f872...`.
+
 ## Done
 - **Jobs 1–2 (`REPORT.md`, `REVIEW.md`, `FEASIBILITY.md`):** Verified `Harshvdev/chess-guide` `v1.0` (`82ce863`) claims/bugs; picked bundled native ARM64 (`android-engine-v3.3`).
 - **Job 3 (`MOODFISH-SWAP.md`, pushed `3f2cc6d`):** Swapped `overlay-reviewer/` to Moodfish v3.3 (Hint mode only, 11 levels + Custom + Full power + Calm/Persistent, ML Kit clock/result OCR + Game Log, offline only, 16 KB aligned, A5 = `0 GC / 0 LOS`). Heat runs: CPU unpinned `+2.6 °C / -4%`, CPU pinned `3f` `+2.2 °C / -4%` (pinning kept OFF: `1 late` move `2612 ms`).
@@ -44,7 +56,7 @@ Updated: 2026-12-23 (`v1.3.0` shipped & tagged; Job 5e complete on both phones w
   - **Cleanup:** Both phones clean (`0` leftover procs, `adb reverse` and `/sdcard/ui*.xml` removed, HTTP server stopped). Xiaomi `screen_off_timeout=60000`, `stayon=0`, `SYSTEM_ALERT_WINDOW=allow`. OnePlus `screen_off_timeout=1800000`, `stayon=0`, `base.apk` SHA-256 `36e1f872...` verified.
 
 ## Running
-- Nothing running. Installed `v1.3.0` (`versionCode 6`, `36e1f872...`) on both phones (`verification/backup_v110.apk` and `verification/backup_libmfpy_engine_v120.so` kept locally).
+- Nothing running. Installed `v1.3.0` (`versionCode 6`) on both phones (OnePlus 13 `0053fb17...`, Xiaomi 17 `36e1f872...`) (`verification/backup_v110.apk` and `verification/backup_libmfpy_engine_v120.so` kept locally).
 - *(Reminder: OnePlus 13 USB debugging was enabled with `settings put global adb_enabled 1`; undo: `adb shell settings put global adb_enabled 0`.)*
 
 ## Next
@@ -52,6 +64,8 @@ Updated: 2026-12-23 (`v1.3.0` shipped & tagged; Job 5e complete on both phones w
 2. **`1.5` (Final fixes):** Then stop.
 
 ## Open Questions
+- **Review of 1.3.0 (2026-12-23), fixes on local branch `fix/review-1.3.0` (worktree `review-fixes/`), compiled only: NOT phone-tested, NOT merged, NOT pushed:** (1) stopping the overlay while Moodfish loads can leave an engine running (`ChessEngine.startEngineLocked`); (2) a stopped engine's late teardown can stop a newer engine's AI-chip server (`MaiaQnnServer.stop`); (3) the extracted `.graph` is never refreshed after an app update or cut-off copy, and a damaged context cache forces CPU on every start; (4) resuming from pause on your own turn never asks for a move until the opponent moves.
+- Not fixed, minor: `MainActivity` is exported and accepts `bench_*` extras from any app; old `maia_gpu_ctx.onnx` and `maia3-23m-noeinsum.graph` (~107 MB) stay in app storage; undoing a finished game does not log its second result.
 - OnePlus 13 reboot persistence of `settings_enable_monitor_phantom_procs=false` still pending manual reboot check.
 - Energy measurements deferred to Job 6 (`dumpsys battery` `Charge counter` aliased `35 s` cells on OnePlus 13).
 - Real game test on DroidFish with book arrows disabled still pending (live games against humans prohibited by `AGENTS.md`).
