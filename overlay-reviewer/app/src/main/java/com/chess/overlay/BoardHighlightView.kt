@@ -12,6 +12,7 @@ import android.graphics.RectF
 import android.util.Log
 import android.view.View
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.min
 
 /**
@@ -83,6 +84,19 @@ class BoardHighlightView(context: Context) : View(context) {
     private var dismissAnimator: ValueAnimator? = null
 
     var onDismissListener: (() -> Unit)? = null
+
+    /**
+     * C10: the window may be smaller than the screen and move. Its place is only known once it is laid out, so the arrow
+     * is placed when it is drawn. False: placed once in [showHighlight], as in 1.3.0.
+     */
+    var placeWhenDrawn = false
+    /** Called when the window doesn't cover the arrow after all. */
+    var onArrowOutsideWindow: (() -> Unit)? = null
+    private val screenFrom = Rect()
+    private val screenTo = Rect()
+    private val windowAt = IntArray(2)
+    private var placedX = 0
+    private var placedY = 0
 
     init {
         setBackgroundColor(0) // Transparent
@@ -201,6 +215,29 @@ class BoardHighlightView(context: Context) : View(context) {
         hasHighlight = true
         visibility = VISIBLE
         invalidate()
+        if (placeWhenDrawn) {
+            screenFrom.set(fromBounds)
+            screenTo.set(toBounds)
+            placedX = vx
+            placedY = vy
+        }
+    }
+
+    private fun placeInWindow() {
+        if (fromRectF.isEmpty) return
+        getLocationOnScreen(windowAt)
+        val dx = placedX - windowAt[0]
+        val dy = placedY - windowAt[1]
+        if (dx != 0 || dy != 0) {
+            placedX = windowAt[0]
+            placedY = windowAt[1]
+            fromRectF.set((screenFrom.left - placedX).toFloat(), (screenFrom.top - placedY).toFloat(), (screenFrom.right - placedX).toFloat(), (screenFrom.bottom - placedY).toFloat())
+            toRectF.set((screenTo.left - placedX).toFloat(), (screenTo.top - placedY).toFloat(), (screenTo.right - placedX).toFloat(), (screenTo.bottom - placedY).toFloat())
+            screenArrowMask?.let { rebuildArrowPath(it, placedX, placedY) }
+        }
+        val covered = min(fromRectF.left, toRectF.left) >= 0f && min(fromRectF.top, toRectF.top) >= 0f &&
+            max(fromRectF.right, toRectF.right) <= width && max(fromRectF.bottom, toRectF.bottom) <= height
+        if (!covered) onArrowOutsideWindow?.invoke()
     }
 
     fun dismissImmediate() {
@@ -252,6 +289,7 @@ class BoardHighlightView(context: Context) : View(context) {
         super.onDraw(canvas)
         if (!hasHighlight && alphaRatio <= 0f) return
         if (alphaRatio <= 0f) return
+        if (placeWhenDrawn) placeInWindow()
 
         strokePaint.alpha = (0xFF * alphaRatio).toInt()
         arrowFillPaint.alpha = (0xD9 * alphaRatio).toInt()

@@ -16,13 +16,16 @@ data class BatterySwitches(
     /** C1: read the whole screen for a game result only when something new is on it, not every 3 s. */
     val resultTextOnlyWhenNew: Boolean = false,
     /** C9: write the engine's thinking lines to the log file in batches, and leave them out of logcat. */
-    val bufferedLog: Boolean = false
+    val bufferedLog: Boolean = false,
+    /** C10: the arrow's window covers the board, not the whole screen. */
+    val boardSizedArrowWindow: Boolean = false
 ) {
     val anyOn: Boolean get() = this != BatterySwitches()
 
     companion object {
         const val C1_FILE = "battery_c1"
         const val C9_FILE = "battery_c9"
+        const val C10_FILE = "battery_c10"
 
         @Volatile
         var current = BatterySwitches()
@@ -32,7 +35,8 @@ data class BatterySwitches(
             fun on(name: String) = File(context.filesDir, name).exists()
             return BatterySwitches(
                 resultTextOnlyWhenNew = on(C1_FILE),
-                bufferedLog = on(C9_FILE)
+                bufferedLog = on(C9_FILE),
+                boardSizedArrowWindow = on(C10_FILE)
             ).also { current = it }
         }
     }

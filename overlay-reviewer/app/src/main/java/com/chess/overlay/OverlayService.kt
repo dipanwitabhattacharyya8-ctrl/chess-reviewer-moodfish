@@ -63,6 +63,7 @@ class OverlayService : Service() {
     private lateinit var windowManager: WindowManager
     private var bubbleView: FloatingBubbleView? = null
     private var highlightView: BoardHighlightView? = null
+    private var highlightParams: WindowManager.LayoutParams? = null // C10: set while the arrow's window follows the board
     private var statusPillView: TextView? = null
     private var resultBannerView: LinearLayout? = null
     private var resultBannerText: TextView? = null
@@ -260,6 +261,11 @@ class OverlayService : Service() {
         }
 
         val hlView = BoardHighlightView(this).apply { visibility = View.GONE }
+        if (BatterySwitches.current.boardSizedArrowWindow) {
+            highlightParams = hlParams
+            hlView.placeWhenDrawn = true
+            hlView.onArrowOutsideWindow = { mainHandler.post { useWholeScreenForArrow() } }
+        }
 
         val (screenW, screenH, _) = getScreenMetrics()
         val bubbleW = (78 * density).toInt()
@@ -753,6 +759,7 @@ class OverlayService : Service() {
         val tracker = boardTracker ?: return
         val fromBounds = tracker.getSquareBounds(review.fromSquare)
         val toBounds = tracker.getSquareBounds(review.toSquare)
+        fitArrowWindowToBoard(tracker)
         highlightView?.showHighlight(fromBounds, toBounds, resigned = review.resigned)
 
         val msg = if (review.resigned) {
@@ -761,6 +768,42 @@ class OverlayService : Service() {
             "Moodfish's move: ${review.moveUci}"
         }
         showStatusMessage(msg, if (review.resigned) StatusTone.RESIGN else StatusTone.INFO)
+    }
+
+    /** C10. The window is hidden while there is no arrow, and moves only when the board does. */
+    private fun fitArrowWindowToBoard(tracker: ScreenBoardTracker) {
+        val params = highlightParams ?: return
+        val view = highlightView ?: return
+        val (screenW, screenH, _) = getScreenMetrics()
+        val board = Rect(tracker.getSquareBounds("a1")).apply { union(tracker.getSquareBounds("h8")) }
+        val next = ArrowWindow.fit(board, screenW, screenH, resources.displayMetrics.density, ArrowWindow.of(params)) ?: return
+        try {
+            params.x = next.left
+            params.y = next.top
+            params.width = next.width()
+            params.height = next.height()
+            windowManager.updateViewLayout(view, params)
+        } catch (e: Exception) {
+            Log.w(tag, "Could not size the arrow's window", e)
+            useWholeScreenForArrow()
+        }
+    }
+
+    private fun useWholeScreenForArrow() {
+        val params = highlightParams ?: return
+        val view = highlightView ?: return
+        highlightParams = null
+        UciLogger.log("ARROW_WINDOW whole screen")
+        try {
+            params.x = 0
+            params.y = 0
+            params.width = WindowManager.LayoutParams.MATCH_PARENT
+            params.height = WindowManager.LayoutParams.MATCH_PARENT
+            windowManager.updateViewLayout(view, params)
+            view.invalidate()
+        } catch (e: Exception) {
+            Log.w(tag, "Could not reset the arrow's window", e)
+        }
     }
 
     override fun onDestroy() {
@@ -787,6 +830,7 @@ class OverlayService : Service() {
         resultFixRow = null
         statusPillView = null
         highlightView = null
+        highlightParams = null
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
