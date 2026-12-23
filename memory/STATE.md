@@ -60,11 +60,16 @@ Updated: 2026-12-23 (`v1.3.0` shipped & tagged; Job 5e complete on both phones w
 - *(Reminder: OnePlus 13 USB debugging was enabled with `settings put global adb_enabled 1`; undo: `adb shell settings put global adb_enabled 0`.)*
 
 ## Next
+- Bug list for `1.5`: `memory/reports/CHECK-1.3.md`. Test fault T1 from it is fixed on `main`.
 1. **`1.4` (Battery):** Energy runs (incl. v3.5 preparing on vs off, `>= 5 min` per cell on a charged, unplugged phone, alternating repeats + idle/overlay-off control).
 2. **`1.5` (Final fixes):** Then stop.
 
 ## Open Questions
-- **Review of 1.3.0 (2026-12-23), fixes on local branch `fix/review-1.3.0` (worktree `review-fixes/`), compiled only: NOT phone-tested, NOT merged, NOT pushed:** (1) stopping the overlay while Moodfish loads can leave an engine running (`ChessEngine.startEngineLocked`); (2) a stopped engine's late teardown can stop a newer engine's AI-chip server (`MaiaQnnServer.stop`); (3) the extracted `.graph` is never refreshed after an app update or cut-off copy, and a damaged context cache forces CPU on every start; (4) resuming from pause on your own turn never asks for a move until the opponent moves.
+- **Review fixes for 1.5: branch `fix/review-1.3.0` (`4119f5a`), pushed, NOT merged.** Phone-tested on OnePlus 13 (`MEAS`, 2026-12-23): fixed build `8287bbdf...` passed `run_check_suite.py` **`20/20`** with the T1 fix (`check_suite_oneplus_review_fixes.json`; the source checks read the fixed tree). Same steps on 1.3.0 and on the fixed build:
+  - (1) Engine left running after stop-while-loading: **could not be made to happen on 1.3.0** (`0/8`, stops `0-0.9 s` after `LAUNCH` and during a first-start compile). Cancelling the tracker job already aborts the start (`ERROR start failed: Job was cancelled`). The report was wrong; the extra guards are harmless and optional for 1.5.
+  - (2) Old engine's teardown stops the new AI-chip server (same as CHECK-1.3 F19): 1.3.0 lost the chip in `2/2` overlapping stop-starts and ran on CPU; fixed build kept it in `5/5`. Only overlapped with a frozen (`SIGSTOP`) engine and a restart within about `1 s`; a normal stop-start did not trigger it.
+  - (3) Damaged AI-chip files: with a cut-off cache or cut-off graph (files damaged on purpose), 1.3.0 used the CPU on `4/4` starts; fixed build repaired both on the first start (`11-12 s` once), then loaded normally. An older graph is replaced too.
+  - (4) Resume from pause on your turn (same as CHECK-1.3 F11): 1.3.0 gave no move in `40 s`; fixed build moved at once, with no extra search when a move was already there.
 - Not fixed, minor: `MainActivity` is exported and accepts `bench_*` extras from any app; old `maia_gpu_ctx.onnx` and `maia3-23m-noeinsum.graph` (~107 MB) stay in app storage; undoing a finished game does not log its second result.
 - OnePlus 13 reboot persistence of `settings_enable_monitor_phantom_procs=false` still pending manual reboot check.
 - Energy measurements deferred to Job 6 (`dumpsys battery` `Charge counter` aliased `35 s` cells on OnePlus 13).

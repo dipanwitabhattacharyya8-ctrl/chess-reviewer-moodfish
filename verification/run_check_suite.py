@@ -219,6 +219,31 @@ class Device:
             time.sleep(0.25)
         return False, self.read_log()[since_len:]
 
+    def play_opp_until_go(self, uci: str, moves: str, since_len: int) -> Dict[str, bool]:
+        """Play the opponent's move and pass once the app kept the game (CHECK-1.3.md T1).
+
+        Kept = `MOVE_OPP <uci>` within 5 s, then `position startpos moves <all moves>` and a `go` after it.
+        Moodfish's thinking time is random and can exceed 20 s, so the arrow is not part of this verdict.
+        A missing MOVE_OPP is reported as a missed tap and the move is played again once.
+        """
+        missed = False
+        self.play(uci, 0.6)
+        seen, _ = self.wait_for_log(f"MOVE_OPP {uci}", since_len, 5.0)
+        if not seen:
+            missed = True
+            self.play(uci, 0.6)
+            seen, _ = self.wait_for_log(f"MOVE_OPP {uci}", since_len, 5.0)
+        pat = re.compile(
+            rf"MOVE_OPP {uci}\b.*?>>> position startpos moves {re.escape(moves)}[ \t]*\r?\n.*?>>> go ", re.S
+        )
+        went = False
+        t0 = time.monotonic()
+        while seen and not went and time.monotonic() - t0 < 10.0:
+            went = pat.search(self.read_log()[since_len:]) is not None
+            if not went:
+                time.sleep(0.35)
+        return {"kept": seen and went, "move_opp": seen, "position_go": went, "missed_tap": missed}
+
     def dump_xml(self) -> str:
         self.sh("uiautomator", "dump", "/sdcard/ui.xml")
         return self.sh("cat", "/sdcard/ui.xml").stdout
@@ -957,15 +982,17 @@ def test_app_flow(dev: Device) -> List[Dict]:
     dev.open_url(f"{BASE_URL}?tc=10+0&my=9:40.0&opp=9:35.0&ts={int(time.time() * 1000)}_mg1s", 1.0)
     dev.open_url(f"{BASE_URL}?tc=10+0&my=9:40.0&opp=9:35.0&moves=e2e4,e7e5,g1f3,b8c6&ts={int(time.time() * 1000)}_mg1sb", 2.0)
     dev.play("d2d3", 0.8)
-    dev.play("d7d6", 0.6)
-    ok_p6, chunk_1s = dev.wait_for_log("plies=6", l_1s, 20.0)
+    res_6 = dev.play_opp_until_go("d7d6", "e2e4 e7e5 g1f3 b8c6 d2d3 d7d6", l_1s)
+    ok_p6 = res_6["kept"]
+    # Setup for the next step, not a verdict: it needs an arrow on screen to be hidden.
+    _, chunk_1s = dev.wait_for_log("plies=6 clock=", l_1s, 120.0)
     mg1s_ok = ok_mg0 and ok_p4 and ok_p6 and ("NEW_GAME count=" not in chunk_1s) and ("SHOW_MOVE c2c4" not in chunk_1s)
     results.append({
         "name": "MG_startpos_1s_running_clocks_kept",
         "passed": mg1s_ok,
         "details": [
             f"ok_p4={ok_p4}",
-            f"ok_p6={ok_p6}",
+            f"ok_p6={ok_p6} move_opp={res_6['move_opp']} position_go={res_6['position_go']} missed_tap={res_6['missed_tap']}",
             f"no_new_game={'NEW_GAME count=' not in chunk_1s}",
             f"no_c2c4={'SHOW_MOVE c2c4' not in chunk_1s}",
         ],
@@ -976,8 +1003,10 @@ def test_app_flow(dev: Device) -> List[Dict]:
     dev.open_url(f"{BASE_URL}?tc=10+0&my=9:30.0&opp=9:25.0&ts={int(time.time() * 1000)}_mg6s", 6.2)
     dev.open_url(f"{BASE_URL}?tc=10+0&my=9:30.0&opp=9:25.0&moves=e2e4,e7e5,g1f3,b8c6,d2d3,d7d6&ts={int(time.time() * 1000)}_mg6sb", 2.0)
     dev.play("b1c3", 0.8)
-    dev.play("f8e7", 0.6)
-    ok_p8, chunk_6s = dev.wait_for_log("plies=8", l_6s, 20.0)
+    res_8 = dev.play_opp_until_go("f8e7", "e2e4 e7e5 g1f3 b8c6 d2d3 d7d6 b1c3 f8e7", l_6s)
+    ok_p8 = res_8["kept"]
+    # Setup for the next step, not a verdict: this arrow must not land in the new game's log.
+    _, chunk_6s = dev.wait_for_log("plies=8 clock=", l_6s, 120.0)
     saw_ignored = "STARTPOS_IGNORED_CLOCKS" in chunk_6s
     saw_hidden = ("ARROW_HIDDEN_DIFF" in chunk_6s) or ("ARROW_HIDDEN_STARTPOS_MIDGAME" in chunk_6s)
     mg6s_ok = ok_p6 and ok_p8 and saw_ignored and saw_hidden and ("NEW_GAME count=" not in chunk_6s) and ("SHOW_MOVE c2c4" not in chunk_6s)
@@ -985,7 +1014,7 @@ def test_app_flow(dev: Device) -> List[Dict]:
         "name": "MG_startpos_6s_running_clocks_kept",
         "passed": mg6s_ok,
         "details": [
-            f"ok_p8={ok_p8}",
+            f"ok_p8={ok_p8} move_opp={res_8['move_opp']} position_go={res_8['position_go']} missed_tap={res_8['missed_tap']}",
             f"saw_ignored={saw_ignored}",
             f"saw_arrow_hidden={saw_hidden}",
             f"no_new_game={'NEW_GAME count=' not in chunk_6s}",
