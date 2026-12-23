@@ -767,6 +767,7 @@ class OverlayService : Service() {
         super.onDestroy()
         boardTracker?.stop()
         boardTracker = null
+        UciLogger.flush()
         if (instance == this) {
             instance = null
             onServiceStateChanged?.invoke(false)

@@ -130,6 +130,11 @@ class Variant(val name: String, classes: File, val filesDir: File, w: Int, h: In
             c.getMethod("stop", String::class.java).invoke(c.getField("INSTANCE").get(null), "replay finished")
         } catch (_: ClassNotFoundException) { // 1.3.0 has no recorder
         }
+        try {
+            val c = loader.loadClass("com.chess.overlay.UciLogger")
+            c.getMethod("flush").invoke(c.getField("INSTANCE").get(null))
+        } catch (_: NoSuchMethodException) { // 1.3.0 never holds lines back
+        }
     }
 
     companion object {
