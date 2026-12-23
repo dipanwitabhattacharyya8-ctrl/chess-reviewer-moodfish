@@ -129,7 +129,7 @@ class BoardVisionEngine {
                     comp.getPixels(pixels, 0, size, 0, 0, size, size)
                     comp.recycle()
 
-                    val patch = extractSquarePatch(pixels, size, size, 0f, 0f, size.toFloat(), bg, null) ?: continue
+                    val patch = patchAt(pixels, size, size, 0f, 0f, size.toFloat(), bg, null, null) ?: continue
                     list.add(PieceTemplate(patch.diffVec, patch.gradVec))
                     list.add(PieceTemplate(mirrorHorizontal(patch.diffVec), mirrorHorizontal(patch.gradVec)))
                 }
@@ -191,7 +191,34 @@ class BoardVisionEngine {
         }
         bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
 
-        val rect = findBoardBounds(pixels, w, h) ?: return null
+        return readBoard(
+            w, h,
+            findBounds(pixels, w, h) ?: return null,
+            { x0, y0, s -> backgroundAt(pixels, w, h, x0, y0, s, bubbleRect, arrowMask) },
+            { x0, y0, s, bg -> patchAt(pixels, w, h, x0, y0, s, bg, bubbleRect, arrowMask) }
+        )
+    }
+
+    /** C2: the same reading, straight from the captured picture. Check [DirectFrame.sawTransparent] before using it. */
+    fun detectBoard(frame: DirectFrame, bubbleRect: Rect?, arrowMask: OverlayArrowMask? = null): DetectedBoard? {
+        val w = frame.width
+        val h = frame.height
+        if (w < 240 || h < 240) return null
+        return readBoard(
+            w, h,
+            findBounds(frame, w, h) ?: return null,
+            { x0, y0, s -> backgroundAt(frame, w, h, x0, y0, s, bubbleRect, arrowMask) },
+            { x0, y0, s, bg -> patchAt(frame, w, h, x0, y0, s, bg, bubbleRect, arrowMask) }
+        )
+    }
+
+    private inline fun readBoard(
+        w: Int,
+        h: Int,
+        rect: Rect,
+        background: (x0: Float, y0: Float, s: Float) -> Int?,
+        patch: (x0: Float, y0: Float, s: Float, bg: Int) -> SquarePatch?
+    ): DetectedBoard? {
         val left = rect.left
         val top = rect.top
         val boardSize = rect.width()
@@ -214,7 +241,7 @@ class BoardVisionEngine {
                 val x0 = left + c * sqSize
                 val y0 = top + r * sqSize
 
-                val bg = sampleSquareBackground(pixels, w, h, x0, y0, sqSize, bubbleRect, arrowMask)
+                val bg = background(x0, y0, sqSize)
                 if (bg == null) {
                     occluded[r][c] = true
                     continue
@@ -222,7 +249,7 @@ class BoardVisionEngine {
                 squareBgs[r][c] = bg
                 if ((r + c) % 2 == 0) evenBgs.add(bg) else oddBgs.add(bg)
 
-                val extracted = extractSquarePatch(pixels, w, h, x0, y0, sqSize, bg, bubbleRect, arrowMask)
+                val extracted = patch(x0, y0, sqSize, bg)
                 if (extracted == null) {
                     occluded[r][c] = true
                     continue
@@ -809,78 +836,132 @@ class BoardVisionEngine {
         return "$file$rank"
     }
 
-    private fun findBoardBounds(pixels: IntArray, w: Int, h: Int): Rect? {
+    // The board reader below works on any picture it can ask for "pixel number i", counting `stride` a row. It is compiled
+    // twice: for 1.3.0's copy of the screen (an array), and for the captured picture itself (C2).
+
+    private fun findBounds(pixels: IntArray, w: Int, h: Int): Rect? = findBoardBounds(
+        w, h, w, { pixels[it] },
+        { left, top, bw -> scoreAt(pixels, w, h, left, top, bw) },
+        { left, approxTop, bw -> topAt(pixels, w, h, left, approxTop, bw) },
+        { approxLeft, top, bw -> leftAt(pixels, w, h, approxLeft, top, bw) }
+    )
+
+    private fun scoreAt(pixels: IntArray, w: Int, h: Int, left: Int, top: Int, bw: Int): Float =
+        scoreCandidate(w, h, w, left, top, bw) { pixels[it] }
+
+    private fun topAt(pixels: IntArray, w: Int, h: Int, left: Int, approxTop: Int, bw: Int): Int =
+        refineBoardTop(w, h, w, left, approxTop, bw) { pixels[it] }
+
+    private fun leftAt(pixels: IntArray, w: Int, h: Int, approxLeft: Int, top: Int, bw: Int): Int =
+        refineBoardLeft(w, h, w, approxLeft, top, bw) { pixels[it] }
+
+    private fun backgroundAt(pixels: IntArray, w: Int, h: Int, x0: Float, y0: Float, s: Float, bubbleRect: Rect?, arrowMask: OverlayArrowMask?): Int? =
+        sampleSquareBackground(w, h, w, x0, y0, s, bubbleRect, arrowMask) { pixels[it] }
+
+    private fun patchAt(pixels: IntArray, w: Int, h: Int, x0: Float, y0: Float, s: Float, bg: Int, bubbleRect: Rect?, arrowMask: OverlayArrowMask?): SquarePatch? =
+        extractSquarePatch(w, h, w, x0, y0, s, bg, bubbleRect, arrowMask) { pixels[it] }
+
+    private fun findBounds(frame: DirectFrame, w: Int, h: Int): Rect? = findBoardBounds(
+        w, h, frame.stride, { frame.at(it) },
+        { left, top, bw -> scoreAt(frame, w, h, left, top, bw) },
+        { left, approxTop, bw -> topAt(frame, w, h, left, approxTop, bw) },
+        { approxLeft, top, bw -> leftAt(frame, w, h, approxLeft, top, bw) }
+    )
+
+    private fun scoreAt(frame: DirectFrame, w: Int, h: Int, left: Int, top: Int, bw: Int): Float =
+        scoreCandidate(w, h, frame.stride, left, top, bw) { frame.at(it) }
+
+    private fun topAt(frame: DirectFrame, w: Int, h: Int, left: Int, approxTop: Int, bw: Int): Int =
+        refineBoardTop(w, h, frame.stride, left, approxTop, bw) { frame.at(it) }
+
+    private fun leftAt(frame: DirectFrame, w: Int, h: Int, approxLeft: Int, top: Int, bw: Int): Int =
+        refineBoardLeft(w, h, frame.stride, approxLeft, top, bw) { frame.at(it) }
+
+    private fun backgroundAt(frame: DirectFrame, w: Int, h: Int, x0: Float, y0: Float, s: Float, bubbleRect: Rect?, arrowMask: OverlayArrowMask?): Int? =
+        sampleSquareBackground(w, h, frame.stride, x0, y0, s, bubbleRect, arrowMask) { frame.at(it) }
+
+    private fun patchAt(frame: DirectFrame, w: Int, h: Int, x0: Float, y0: Float, s: Float, bg: Int, bubbleRect: Rect?, arrowMask: OverlayArrowMask?): SquarePatch? =
+        extractSquarePatch(w, h, frame.stride, x0, y0, s, bg, bubbleRect, arrowMask) { frame.at(it) }
+
+    private inline fun scoreCandidate(w: Int, h: Int, stride: Int, left: Int, top: Int, bw: Int, at: (Int) -> Int): Float {
+        val evenColors = evenColorsBuf
+        val oddColors = oddColorsBuf
+        val s = bw / 8f
+        if (s < 40f || left < -16 || top < 0 || left + 7.4f * s > w || top + 7.8f * s > h) return Float.NEGATIVE_INFINITY
+
+        var ei = 0
+        var oi = 0
+        for (r in 0..7) {
+            val sy = (top + (r + 0.08f) * s).toInt().coerceIn(0, h - 1)
+            val rowOff = sy * stride
+            for (c in 0..7) {
+                val sx = (left + (c + 0.08f) * s).toInt().coerceIn(0, w - 1)
+                val px = at(rowOff + sx)
+                if ((r + c) % 2 == 0) evenColors[ei++] = px else oddColors[oi++] = px
+            }
+        }
+
+        val medE = medianRgb(evenColors)
+        val medO = medianRgb(oddColors)
+        if (colorDist(medE, medO) < 38) return Float.NEGATIVE_INFINITY
+
+        var matchE = 0
+        var matchO = 0
+        for (i in 0..31) {
+            if (colorDist(evenColors[i], medE) < 45) matchE++
+            if (colorDist(oddColors[i], medO) < 45) matchO++
+        }
+        if (matchE < 24 || matchO < 24) return Float.NEGATIVE_INFINITY
+
+        var gridJumps = 0
+        for (r in 2..5) {
+            val sy = (top + (r + 0.10f) * s).toInt().coerceIn(0, h - 1)
+            val rowOff = sy * stride
+            for (c in 1..7) {
+                val bx = (left + c * s).toInt()
+                if (bx in 4 until (w - 4) && colorDist(at(rowOff + bx - 4), at(rowOff + bx + 4)) > 35) {
+                    gridJumps++
+                }
+            }
+        }
+        if (gridJumps < 18) return Float.NEGATIVE_INFINITY
+
+        var hJumps = 0
+        val cols = intArrayOf(0, 2, 4, 6)
+        for (c in cols) {
+            val sx = (left + (c + 0.10f) * s).toInt().coerceIn(0, w - 1)
+            for (r in 1..7) {
+                val by = (top + r * s).toInt()
+                if (by in 4 until (h - 4) && colorDist(at((by - 4) * stride + sx), at((by + 4) * stride + sx)) > 35) {
+                    hJumps++
+                }
+            }
+        }
+        if (hJumps < 18) return Float.NEGATIVE_INFINITY
+
+        return (matchE + matchO) * 10f + gridJumps * 5f + hJumps * 5f
+    }
+
+    private inline fun findBoardBounds(
+        w: Int,
+        h: Int,
+        stride: Int,
+        at: (Int) -> Int,
+        score: (left: Int, top: Int, bw: Int) -> Float,
+        refineTop: (left: Int, approxTop: Int, bw: Int) -> Int,
+        refineLeft: (approxLeft: Int, top: Int, bw: Int) -> Int
+    ): Rect? {
         var bestLeft = 0
         var bestTop = -1
         var bestSize = 0
         var bestScore = Float.NEGATIVE_INFINITY
-
-        val evenColors = evenColorsBuf
-        val oddColors = oddColorsBuf
-
-        fun scoreCandidate(left: Int, top: Int, bw: Int): Float {
-            val s = bw / 8f
-            if (s < 40f || left < -16 || top < 0 || left + 7.4f * s > w || top + 7.8f * s > h) return Float.NEGATIVE_INFINITY
-
-            var ei = 0
-            var oi = 0
-            for (r in 0..7) {
-                val sy = (top + (r + 0.08f) * s).toInt().coerceIn(0, h - 1)
-                val rowOff = sy * w
-                for (c in 0..7) {
-                    val sx = (left + (c + 0.08f) * s).toInt().coerceIn(0, w - 1)
-                    val px = pixels[rowOff + sx]
-                    if ((r + c) % 2 == 0) evenColors[ei++] = px else oddColors[oi++] = px
-                }
-            }
-
-            val medE = medianRgb(evenColors)
-            val medO = medianRgb(oddColors)
-            if (colorDist(medE, medO) < 38) return Float.NEGATIVE_INFINITY
-
-            var matchE = 0
-            var matchO = 0
-            for (i in 0..31) {
-                if (colorDist(evenColors[i], medE) < 45) matchE++
-                if (colorDist(oddColors[i], medO) < 45) matchO++
-            }
-            if (matchE < 24 || matchO < 24) return Float.NEGATIVE_INFINITY
-
-            var gridJumps = 0
-            for (r in 2..5) {
-                val sy = (top + (r + 0.10f) * s).toInt().coerceIn(0, h - 1)
-                val rowOff = sy * w
-                for (c in 1..7) {
-                    val bx = (left + c * s).toInt()
-                    if (bx in 4 until (w - 4) && colorDist(pixels[rowOff + bx - 4], pixels[rowOff + bx + 4]) > 35) {
-                        gridJumps++
-                    }
-                }
-            }
-            if (gridJumps < 18) return Float.NEGATIVE_INFINITY
-
-            var hJumps = 0
-            val cols = intArrayOf(0, 2, 4, 6)
-            for (c in cols) {
-                val sx = (left + (c + 0.10f) * s).toInt().coerceIn(0, w - 1)
-                for (r in 1..7) {
-                    val by = (top + r * s).toInt()
-                    if (by in 4 until (h - 4) && colorDist(pixels[(by - 4) * w + sx], pixels[(by + 4) * w + sx]) > 35) {
-                        hJumps++
-                    }
-                }
-            }
-            if (hJumps < 18) return Float.NEGATIVE_INFINITY
-
-            return (matchE + matchO) * 10f + gridJumps * 5f + hJumps * 5f
-        }
 
         // 1. Fast path: full-width board (left=0, size=w)
         val yMinFull = (h * 0.10f).toInt()
         val yMaxFull = (h * 0.90f - w).toInt()
         var top = yMinFull
         while (top <= yMaxFull) {
-            val sc = scoreCandidate(0, top, w)
+            val sc = score(0, top, w)
             if (sc > bestScore) {
                 bestScore = sc
                 bestLeft = 0
@@ -900,17 +981,17 @@ class BoardVisionEngine {
             var y = (h * 0.12f).toInt()
             val yEnd = (h * 0.88f).toInt()
             while (y < yEnd) {
-                val rowOff = y * w
+                val rowOff = y * stride
                 val runStarts = runStartsBuf
                 val runEnds = runEndsBuf
                 val runColors = runColorsBuf
                 var runCount = 0
 
                 var rx = 0
-                var startC = pixels[rowOff]
+                var startC = at(rowOff)
                 var x = 2
                 while (x < w && runCount < 63) {
-                    val c = pixels[rowOff + x]
+                    val c = at(rowOff + x)
                     if (colorDist(c, startC) > 32) {
                         if (x - rx >= 20) {
                             runStarts[runCount] = rx
@@ -984,7 +1065,7 @@ class BoardVisionEngine {
                 val yMax = (h * 0.90f - candSize * 0.9f).toInt()
                 var t = yMin
                 while (t <= yMax) {
-                    val sc = scoreCandidate(candLeft, t, candSize)
+                    val sc = score(candLeft, t, candSize)
                     if (sc > bestScore) {
                         bestScore = sc
                         bestLeft = candLeft
@@ -998,12 +1079,12 @@ class BoardVisionEngine {
 
         if (bestTop == -1 || bestSize <= 0) return null
 
-        val refinedTop = refineBoardTop(pixels, w, h, bestLeft, bestTop, bestSize)
-        val refinedLeft = if (bestLeft == 0 && bestSize == w) 0 else refineBoardLeft(pixels, w, h, bestLeft, refinedTop, bestSize)
+        val refinedTop = refineTop(bestLeft, bestTop, bestSize)
+        val refinedLeft = if (bestLeft == 0 && bestSize == w) 0 else refineLeft(bestLeft, refinedTop, bestSize)
         return Rect(refinedLeft, refinedTop, refinedLeft + bestSize, refinedTop + bestSize)
     }
 
-    private fun refineBoardTop(pixels: IntArray, w: Int, h: Int, left: Int, approxTop: Int, bw: Int): Int {
+    private inline fun refineBoardTop(w: Int, h: Int, stride: Int, left: Int, approxTop: Int, bw: Int, at: (Int) -> Int): Int {
         val s = bw / 8f
         val start = max(2, approxTop - 8)
         val end = min(h - bw - 1, approxTop + 8)
@@ -1012,11 +1093,11 @@ class BoardVisionEngine {
 
         for (t in start..end) {
             var jump = 0
-            val insideOff = t * w
-            val aboveOff = (t - 2) * w
+            val insideOff = t * stride
+            val aboveOff = (t - 2) * stride
             for (c in 0..7) {
                 val sx = (left + (c + 0.15f) * s).toInt().coerceIn(0, w - 1)
-                jump += colorDist(pixels[insideOff + sx], pixels[aboveOff + sx])
+                jump += colorDist(at(insideOff + sx), at(aboveOff + sx))
             }
             if (jump > bestJump) {
                 bestJump = jump
@@ -1026,7 +1107,7 @@ class BoardVisionEngine {
         return bestTop
     }
 
-    private fun refineBoardLeft(pixels: IntArray, w: Int, h: Int, approxLeft: Int, top: Int, bw: Int): Int {
+    private inline fun refineBoardLeft(w: Int, h: Int, stride: Int, approxLeft: Int, top: Int, bw: Int, at: (Int) -> Int): Int {
         val s = bw / 8f
         val start = max(2, approxLeft - 8)
         val end = min(w - bw - 1, approxLeft + 8)
@@ -1037,8 +1118,8 @@ class BoardVisionEngine {
             var jump = 0
             for (r in 0..7) {
                 val sy = (top + (r + 0.15f) * s).toInt().coerceIn(0, h - 1)
-                val rowOff = sy * w
-                jump += colorDist(pixels[rowOff + l], pixels[rowOff + l - 2])
+                val rowOff = sy * stride
+                jump += colorDist(at(rowOff + l), at(rowOff + l - 2))
             }
             if (jump > bestJump) {
                 bestJump = jump
@@ -1048,15 +1129,16 @@ class BoardVisionEngine {
         return bestLeft
     }
 
-    private fun sampleSquareBackground(
-        pixels: IntArray,
+    private inline fun sampleSquareBackground(
         w: Int,
         h: Int,
+        stride: Int,
         x0: Float,
         y0: Float,
         s: Float,
         bubbleRect: Rect?,
-        arrowMask: OverlayArrowMask? = null
+        arrowMask: OverlayArrowMask?,
+        at: (Int) -> Int
     ): Int? {
         val samples = bgSamplesBuf
         var count = 0
@@ -1064,29 +1146,30 @@ class BoardVisionEngine {
         for (oyIdx in 0..1) {
             val oy = if (oyIdx == 0) 0.08f else 0.92f
             val py = (y0 + oy * s).toInt().coerceIn(0, h - 1)
-            val rowOff = py * w
+            val rowOff = py * stride
             for (oxIdx in 0..1) {
                 val ox = if (oxIdx == 0) 0.08f else 0.92f
                 val px = (x0 + ox * s).toInt().coerceIn(0, w - 1)
                 if (bubbleRect != null && bubbleRect.contains(px, py)) continue
                 if (arrowMask != null && arrowMask.contains(px.toFloat(), py.toFloat())) continue
-                samples[count++] = pixels[rowOff + px]
+                samples[count++] = at(rowOff + px)
             }
         }
         if (count == 0) return null
         return medianRgb(samples, count)
     }
 
-    private fun extractSquarePatch(
-        pixels: IntArray,
+    private inline fun extractSquarePatch(
         w: Int,
         h: Int,
+        stride: Int,
         x0: Float,
         y0: Float,
         s: Float,
         bg: Int,
         bubbleRect: Rect?,
-        arrowMask: OverlayArrowMask? = null
+        arrowMask: OverlayArrowMask?,
+        at: (Int) -> Int
     ): SquarePatch? {
         val diffVec = FloatArray(PATCH_LEN)
         val lumaVec = FloatArray(PATCH_LEN)
@@ -1099,7 +1182,7 @@ class BoardVisionEngine {
 
         for (gy in 0 until PATCH_N) {
             val fy = (y0 + (0.20f + 0.60f * (gy + 0.5f) / PATCH_N) * s).toInt().coerceIn(0, h - 1)
-            val rowOff = fy * w
+            val rowOff = fy * stride
             for (gx in 0 until PATCH_N) {
                 val fx = (x0 + (0.20f + 0.60f * (gx + 0.5f) / PATCH_N) * s).toInt().coerceIn(0, w - 1)
                 val idx = gy * PATCH_N + gx
@@ -1110,7 +1193,7 @@ class BoardVisionEngine {
                     continue
                 }
                 validPixels++
-                val c = pixels[rowOff + fx]
+                val c = at(rowOff + fx)
                 val d = colorDist(c, bg)
                 val l = luma(c)
                 diffVec[idx] = if (d > PIXEL_SILHOUETTE_DIFF_THRESHOLD) 1f else 0f

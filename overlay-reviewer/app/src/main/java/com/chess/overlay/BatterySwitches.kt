@@ -18,7 +18,9 @@ data class BatterySwitches(
     /** C9: write the engine's thinking lines to the log file in batches, and leave them out of logcat. */
     val bufferedLog: Boolean = false,
     /** C10: the arrow's window covers the board, not the whole screen. */
-    val boardSizedArrowWindow: Boolean = false
+    val boardSizedArrowWindow: Boolean = false,
+    /** C2 and C3: read the board and cut the clock strips straight from the captured picture, without copying it. */
+    val readCaptureInPlace: Boolean = false
 ) {
     val anyOn: Boolean get() = this != BatterySwitches()
 
@@ -26,6 +28,7 @@ data class BatterySwitches(
         const val C1_FILE = "battery_c1"
         const val C9_FILE = "battery_c9"
         const val C10_FILE = "battery_c10"
+        const val C2C3_FILE = "battery_c2c3"
 
         @Volatile
         var current = BatterySwitches()
@@ -36,7 +39,8 @@ data class BatterySwitches(
             return BatterySwitches(
                 resultTextOnlyWhenNew = on(C1_FILE),
                 bufferedLog = on(C9_FILE),
-                boardSizedArrowWindow = on(C10_FILE)
+                boardSizedArrowWindow = on(C10_FILE),
+                readCaptureInPlace = on(C2C3_FILE)
             ).also { current = it }
         }
     }

@@ -77,45 +77,7 @@ class ClockReader {
      * Synchronously crops only the narrow top and bottom strips around the board so the caller
      * can release/reuse the full-screen bitmap immediately before async ML Kit OCR runs.
      */
-    fun captureStrips(
-        fullBitmap: Bitmap,
-        boardBounds: Rect,
-        bubbleRect: Rect?
-    ): ClockStrips {
-        val w = fullBitmap.width
-        val h = fullBitmap.height
-        val stripH = stripHeight(boardBounds.width())
-
-        val topY0 = max(0, boardBounds.top - stripH)
-        val topY1 = max(topY0 + 1, boardBounds.top)
-        val botY0 = min(h - 1, boardBounds.bottom)
-        val botY1 = min(h, boardBounds.bottom + stripH)
-
-        val topStrip = if (topY1 - topY0 >= 16) {
-            Bitmap.createBitmap(fullBitmap, 0, topY0, w, topY1 - topY0)
-        } else null
-        val botStrip = if (botY1 - botY0 >= 16) {
-            Bitmap.createBitmap(fullBitmap, 0, botY0, w, botY1 - botY0)
-        } else null
-
-        val topBubbleLocal = bubbleRect?.let {
-            val r = Rect(it.left, it.top - topY0, it.right, it.bottom - topY0)
-            if (r.intersects(0, 0, w, topY1 - topY0)) r else null
-        }
-        val botBubbleLocal = bubbleRect?.let {
-            val r = Rect(it.left, it.top - botY0, it.right, it.bottom - botY0)
-            if (r.intersects(0, 0, w, botY1 - botY0)) r else null
-        }
-
-        return ClockStrips(
-            topStrip = topStrip,
-            botStrip = botStrip,
-            topBubbleLocal = topBubbleLocal,
-            botBubbleLocal = botBubbleLocal,
-            topRange = topY0..topY1,
-            botRange = botY0..botY1
-        )
-    }
+    fun captureStrips(frame: ScreenFrame, boardBounds: Rect, bubbleRect: Rect?): ClockStrips = cutStrips(frame, boardBounds, bubbleRect)
 
     private class StripRead(val ms: Long?, val matched: String, val all: String, val box: Rect? = null) {
         operator fun component1() = ms
@@ -161,11 +123,11 @@ class ClockReader {
     }
 
     suspend fun readClocks(
-        fullBitmap: Bitmap,
+        frame: ScreenFrame,
         boardBounds: Rect,
         bubbleRect: Rect?
     ): ClockReading {
-        return readStrips(captureStrips(fullBitmap, boardBounds, bubbleRect))
+        return readStrips(captureStrips(frame, boardBounds, bubbleRect))
     }
 
     private suspend fun ocrStrip(
@@ -276,6 +238,46 @@ class ClockReader {
     }
 
     companion object {
+        fun cutStrips(
+            frame: ScreenFrame,
+            boardBounds: Rect,
+            bubbleRect: Rect?
+        ): ClockStrips {
+            val w = frame.width
+            val h = frame.height
+            val stripH = stripHeight(boardBounds.width())
+
+            val topY0 = max(0, boardBounds.top - stripH)
+            val topY1 = max(topY0 + 1, boardBounds.top)
+            val botY0 = min(h - 1, boardBounds.bottom)
+            val botY1 = min(h, boardBounds.bottom + stripH)
+
+            val topStrip = if (topY1 - topY0 >= 16) {
+                frame.cutRows(topY0, topY1 - topY0)
+            } else null
+            val botStrip = if (botY1 - botY0 >= 16) {
+                frame.cutRows(botY0, botY1 - botY0)
+            } else null
+
+            val topBubbleLocal = bubbleRect?.let {
+                val r = Rect(it.left, it.top - topY0, it.right, it.bottom - topY0)
+                if (r.intersects(0, 0, w, topY1 - topY0)) r else null
+            }
+            val botBubbleLocal = bubbleRect?.let {
+                val r = Rect(it.left, it.top - botY0, it.right, it.bottom - botY0)
+                if (r.intersects(0, 0, w, botY1 - botY0)) r else null
+            }
+
+            return ClockStrips(
+                topStrip = topStrip,
+                botStrip = botStrip,
+                topBubbleLocal = topBubbleLocal,
+                botBubbleLocal = botBubbleLocal,
+                topRange = topY0..topY1,
+                botRange = botY0..botY1
+            )
+        }
+
         fun stripHeight(boardWidth: Int): Int {
             val sq = (boardWidth / 8f).coerceAtLeast(40f)
             return (sq * 1.15f).toInt().coerceIn(80, 260)

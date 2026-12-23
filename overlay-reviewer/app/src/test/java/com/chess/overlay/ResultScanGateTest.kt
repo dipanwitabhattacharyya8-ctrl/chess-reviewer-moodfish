@@ -19,7 +19,7 @@ class ResultScanGateTest {
     }
 
     private fun check(covered: List<Rect> = emptyList(), moved: List<Rect> = emptyList(), arrowSquares: List<Rect> = emptyList(), arrow: OverlayArrowMask? = null) =
-        gate.check(px, w, h, board, covered, arrow, arrowSquares, moved, now)
+        gate.check({ x, y -> px[y * w + x] }, w, h, board, covered, arrow, arrowSquares, moved, now)
 
     private fun readNothing(covered: List<Rect> = emptyList()) {
         assertTrue(check(covered).readText)
@@ -158,6 +158,6 @@ class ResultScanGateTest {
 
     @Test fun aNewScreenSizeStartsAgain() {
         readNothing()
-        assertTrue(gate.check(IntArray(900 * 400), 900, 400, Rect(200, 0, 600, 400), emptyList(), null, emptyList(), emptyList(), now).readText)
+        assertTrue(gate.check({ _, _ -> 0 }, 900, 400, Rect(200, 0, 600, 400), emptyList(), null, emptyList(), emptyList(), now).readText)
     }
 }

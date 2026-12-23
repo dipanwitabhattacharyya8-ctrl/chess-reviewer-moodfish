@@ -16,6 +16,10 @@ import android.graphics.Rect
  */
 class ResultScanGate(private val statusBarPx: Int) {
 
+    fun interface PixelAt {
+        fun argb(x: Int, y: Int): Int
+    }
+
     class Decision(val readText: Boolean, val readClocks: Boolean)
 
     companion object {
@@ -59,14 +63,14 @@ class ResultScanGate(private val statusBarPx: Int) {
         private set
 
     /**
-     * @param pixels      the current frame, `0xAARRGGBB`, row by row
+     * @param pixel       the current frame's pixel at (x, y), `0xAARRGGBB`
      * @param covered     the app's own windows (bubble, message box), as left out by [GameResultReader]
      * @param arrow       the arrow on the board, and [arrowSquares] the two outlined squares
      * @param movedSquares squares the last moves changed
      */
     @Synchronized
     fun check(
-        pixels: IntArray,
+        pixel: PixelAt,
         w: Int,
         h: Int,
         board: Rect,
@@ -82,9 +86,9 @@ class ResultScanGate(private val statusBarPx: Int) {
         var news = false
         var i = 0
         for (r in 0 until rows) {
-            val off = (r * STEP_Y + STEP_Y / 2) * w
+            val y = r * STEP_Y + STEP_Y / 2
             for (c in 0 until cols) {
-                val v = pixels[off + c * STEP_X + STEP_X / 2]
+                val v = pixel.argb(c * STEP_X + STEP_X / 2, y)
                 now[i] = v
                 if (kind[i] == PLAIN && (!known[i] || seen[i] != v)) news = true
                 i++
