@@ -74,6 +74,9 @@ class ChessEngine(
     private var advertisedOptions: Set<String> = emptySet()
     @Volatile
     private var lastAppliedConfig: EngineConfig? = null
+    // Which MaiaQnnServer start belongs to this engine (null = none); teardown may only stop its own.
+    @Volatile
+    private var aiChipOwner: Long? = null
     @Volatile
     var currentState: EngineState = EngineState.NOT_RUNNING
         private set
@@ -158,7 +161,8 @@ class ChessEngine(
             pb.environment()["XDG_DATA_HOME"] = xdgDataDir.absolutePath
             val aiChipEnabled = PreferencesManager.isAiChipEnabled(context) || File(context.filesDir, "enable_ai_chip").exists()
             if (aiChipEnabled) {
-                val sockPath = MaiaQnnServer.start(context)
+                val (sockPath, owner) = MaiaQnnServer.startOwned(context)
+                aiChipOwner = owner
                 if (sockPath != null) {
                     pb.environment()["MOODFISH_MAIA_SOCK"] = sockPath
                     UciLogger.log("AI_CHIP_ACTIVE sock=$sockPath backend=qnn-htp-fp16 model=maia3-79m")
@@ -175,8 +179,12 @@ class ChessEngine(
                 UciLogger.log("AI_CHIP_OFF backend=cpu model=maia3-79m,maia3-23m-ponder")
             }
             pb.redirectErrorStream(true)
+            if (abortStartIfShuttingDown("before_launch")) return false
             val proc = pb.start()
             process = proc
+            // stopEngineAsync() sets isShuttingDown BEFORE it looks at `process`, so checking again after publishing
+            // `process` guarantees that one of the two sides kills an engine launched during a stop.
+            if (abortStartIfShuttingDown("after_launch")) return false
 
             val outWriter = OutputStreamWriter(proc.outputStream, Charsets.UTF_8)
             val inReader = BufferedReader(InputStreamReader(proc.inputStream, Charsets.UTF_8))
@@ -213,6 +221,7 @@ class ChessEngine(
             val readyOk = readUntilTokenLocked(inReader, INITIAL_READY_TIMEOUT_MS, "readyok")
 
             if (readyOk) {
+                if (abortStartIfShuttingDown("after_ready")) return false
                 isEngineReady = true
                 lastAppliedConfig = config
                 if (tasksetMask != null) {
@@ -234,6 +243,14 @@ class ChessEngine(
             setState(EngineState.NOT_RUNNING)
             return false
         }
+    }
+
+    private fun abortStartIfShuttingDown(stage: String): Boolean {
+        if (!isShuttingDown) return false
+        UciLogger.log("START_ABORTED_SHUTDOWN stage=$stage")
+        destroyProcessTreeLocked()
+        setState(EngineState.NOT_RUNNING)
+        return true
     }
 
     private fun getExecutableFile(): File {
@@ -793,7 +810,8 @@ class ChessEngine(
             try { out?.close() } catch (_: Exception) {}
         }
         try { inp?.close() } catch (_: Exception) {}
-        MaiaQnnServer.stop()
+        aiChipOwner?.let { MaiaQnnServer.stopIfOwner(it) }
+        aiChipOwner = null
     }
 
     private fun extractPid(proc: Process?): Int? {

@@ -37,6 +37,21 @@ object MaiaQnnServer {
     var activePonderSocketPath: String? = null
         private set
 
+    private var startCount = 0L // guarded by `this`
+
+    /** Starts the move server and returns its socket path with a token for [stopIfOwner]. */
+    fun startOwned(context: Context): Pair<String?, Long> = synchronized(this) {
+        val path = start(context)
+        path to startCount
+    }
+
+    /** Stops the servers only if nobody has started a newer one since [owner] was handed out. */
+    fun stopIfOwner(owner: Long) {
+        synchronized(this) {
+            if (owner == startCount) stop()
+        }
+    }
+
     private fun ensureLibraryLoaded() {
         if (!libLoaded) {
             synchronized(this) {
@@ -107,12 +122,24 @@ object MaiaQnnServer {
         extraOpts = DEFAULT_EXTRA_OPTS
     )
 
-    private fun extractGraphAsset(context: Context, assetName: String): String {
+    /**
+     * Keeps the extracted graph identical to the one in the APK (an app update or an interrupted copy must not leave
+     * an old or cut-off file behind). A changed graph also invalidates the compiled context cache made from it.
+     */
+    private fun extractGraphAsset(context: Context, assetName: String, cacheName: String?): String {
         val graphFile = File(context.filesDir, assetName)
-        if (!graphFile.exists() || graphFile.length() == 0L) {
-            context.assets.open(assetName).use { inp ->
-                graphFile.outputStream().use { out -> inp.copyTo(out) }
+        val wanted = context.assets.open(assetName).use { it.readBytes() }
+        if (!graphFile.exists() || !graphFile.readBytes().contentEquals(wanted)) {
+            if (graphFile.exists() && !cacheName.isNullOrEmpty()) {
+                File(context.filesDir, cacheName).delete()
             }
+            val tmp = File(context.filesDir, "$assetName.tmp")
+            tmp.writeBytes(wanted)
+            if (!tmp.renameTo(graphFile)) {
+                tmp.delete()
+                throw java.io.IOException("cannot replace $assetName")
+            }
+            UciLogger.log("AI_CHIP_GRAPH_REFRESHED $assetName bytes=${wanted.size}")
         }
         return graphFile.absolutePath
     }
@@ -127,17 +154,18 @@ object MaiaQnnServer {
         extraOpts: String = ""
     ): String? {
         synchronized(this) {
+            startCount++
             stopMoveLocked()
             return try {
                 ensureLibraryLoaded()
                 val nativeDir = context.applicationInfo.nativeLibraryDir
                 val ckpt = if (!ckptOverride.isNullOrEmpty()) ckptOverride else File(nativeDir, DEFAULT_CKPT).absolutePath
-                val graphPath = if (!graphOverride.isNullOrEmpty()) graphOverride else extractGraphAsset(context, GRAPH_ASSET)
+                val graphPath = if (!graphOverride.isNullOrEmpty()) graphOverride else extractGraphAsset(context, GRAPH_ASSET, cacheName)
                 val cachePath = if (!cacheName.isNullOrEmpty()) File(context.filesDir, cacheName).absolutePath else ""
                 val homeDir = File(context.filesDir, "moodfish_home").apply { mkdirs() }
                 val sockFile = File(homeDir, SOCK_NAME)
 
-                val res = nativeInitEx(
+                fun init() = nativeInitEx(
                     nativeDir,
                     ckpt,
                     modelName,
@@ -147,6 +175,14 @@ object MaiaQnnServer {
                     sockFile.absolutePath,
                     extraOpts
                 )
+                val hadCache = cachePath.isNotEmpty() && File(cachePath).exists()
+                var res = init()
+                if (!res.startsWith("OK ") && hadCache) {
+                    // A damaged cache would otherwise force the CPU fallback on every start: rebuild it once.
+                    UciLogger.log("AI_CHIP_CACHE_RETRY first=$res")
+                    File(cachePath).delete()
+                    res = init()
+                }
                 UciLogger.log("AI_CHIP_INIT $res")
                 Log.i(TAG, "nativeInitEx -> $res")
                 if (!res.startsWith("OK ")) {
@@ -183,7 +219,7 @@ object MaiaQnnServer {
                 ensureLibraryLoaded()
                 val nativeDir = context.applicationInfo.nativeLibraryDir
                 val ckpt = if (!ckptOverride.isNullOrEmpty()) ckptOverride else File(nativeDir, PONDER_CKPT).absolutePath
-                val graphPath = if (!graphOverride.isNullOrEmpty()) graphOverride else extractGraphAsset(context, PONDER_GRAPH_ASSET)
+                val graphPath = if (!graphOverride.isNullOrEmpty()) graphOverride else extractGraphAsset(context, PONDER_GRAPH_ASSET, cacheName)
                 val cachePath = if (!cacheName.isNullOrEmpty()) File(context.filesDir, cacheName).absolutePath else ""
                 val homeDir = File(context.filesDir, "moodfish_home").apply { mkdirs() }
                 val sockFile = File(homeDir, PONDER_SOCK_NAME)
