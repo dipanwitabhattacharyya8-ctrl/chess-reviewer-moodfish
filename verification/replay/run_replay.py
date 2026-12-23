@@ -142,10 +142,18 @@ def main():
         print(f"Recorded {rec[1]}: {size / 1e6:.1f} MB")
         a.recording = shutil.copytree(rec[1], build / "work/self-test", dirs_exist_ok=True)
         base = [x for x in base if x not in ("--only", a.only)] + ["--recording", a.recording]
-    n = 1 if a.recording else a.jobs
-    procs = [subprocess.Popen([str(c) for c in base + ["--what", a.what, "--part", f"{i}/{n}"]], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for i in range(n)]
-    with ThreadPoolExecutor(n) as ex:
-        outs = list(ex.map(lambda p: p.communicate()[0], procs))
+    # Every game leaves its app's blocked threads behind, with their pictures. So a Java process plays a few games only.
+    n = 1 if a.recording else {"all": 28, "random": 20, "quick": 8, "named": 5, "phones": 5}[a.what]
+
+    def part(i):
+        p = subprocess.run([str(c) for c in base + ["--what", a.what, "--part", f"{i}/{n}"]], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if not a.recording:
+            print("".join(l + "\n" for l in p.stdout.splitlines() if not re.match(r"Picked up|TOTAL |CASES ", l)), end="", flush=True)
+        return p
+
+    with ThreadPoolExecutor(1 if a.recording else a.jobs) as ex:
+        procs = list(ex.map(part, range(n)))
+    outs = [p.stdout for p in procs]
     totals, cases, bad = {}, 0, 0
     for o in outs:
         for l in o.splitlines():
@@ -161,17 +169,15 @@ def main():
                 print(l)
             elif c:
                 cases += int(c[1]); bad += int(c[2])
-            else:
-                print(l)
     if a.recording:
         print("\nPASS" if procs[0].returncode == 0 else "\nFAIL")
         sys.exit(procs[0].returncode)
     print()
     for k, t in totals.items():
         print(f"{k:8} " + "  ".join(f"{a}={b}" for a, b in t.items()))
-    crashed = [p.returncode for p in procs if p.returncode not in (0, 1)]
+    crashed = [i for i, p in enumerate(procs) if p.returncode not in (0, 1) or "\nCASES " not in p.stdout]
     ok = bad == 0 and not crashed and cases > 0
-    print(f"\n{'PASS' if ok else 'FAIL'}: {cases} games, {bad} differences" + (f", crashed {crashed}" if crashed else ""))
+    print(f"\n{'PASS' if ok else 'FAIL'}: {cases} games, {bad} differences" + (f", but parts {crashed} of {n} crashed" if crashed else ""))
     sys.exit(0 if ok else 1)
 
 

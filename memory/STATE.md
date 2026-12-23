@@ -43,12 +43,14 @@ Updated: 2026-12-23 (`v1.3.0` shipped & tagged; Job 5e complete on both phones w
   - **Test change:** `run_check_suite.py` `A3b`/`A1b` changed hardcoded `== 4` to `dev.expected_tree_size()` (`5` when `libmaia_ponder.so` + `libmaia3_23m_ponder.so` present, `4` otherwise).
   - **Cleanup:** Both phones clean (`0` leftover procs, `adb reverse` and `/sdcard/ui*.xml` removed, HTTP server stopped). Xiaomi `screen_off_timeout=60000`, `stayon=0`, `SYSTEM_ALERT_WINDOW=allow`. OnePlus `screen_off_timeout=1800000`, `stayon=0`, `base.apk` SHA-256 `36e1f872...` verified.
 
+- **Job 6 (1.4 battery), code only, on branch `duet/1.4-battery`, not on `main` (2026-12-23):** M6 replay check + recorder, C1, C9, C10, C2+C3, one commit and one hidden switch each, all off by default. Written on a cloud computer without a phone. With every switch off the new code gives the same positions, clocks, `go` lines, text reads, log and results as `v1.3.0` in the replay check; with switches on, the same except that C1 reads less. Not yet run on a phone. Steps for agy: `memory/jobs/job6-battery-1.4.md`. `SWAP.diff`, `versionCode` and the APK are unchanged.
+
 ## Running
 - Nothing running. Installed `v1.3.0` (`versionCode 6`, `36e1f872...`) on both phones (`verification/backup_v110.apk` and `verification/backup_libmfpy_engine_v120.so` kept locally).
 - *(Reminder: OnePlus 13 USB debugging was enabled with `settings put global adb_enabled 1`; undo: `adb shell settings put global adb_enabled 0`.)*
 
 ## Next
-1. **`1.4` (Battery):** Energy runs (incl. v3.5 preparing on vs off, `>= 5 min` per cell on a charged, unplugged phone, alternating repeats + idle/overlay-off control).
+1. **`1.4` (Battery):** agy runs `memory/jobs/job6-battery-1.4.md` on both phones (branch `duet/1.4-battery`), one switch at a time; then the owner decides which switches become the default. Energy runs (incl. v3.5 preparing on vs off, `>= 5 min` per cell on a charged, unplugged phone, alternating repeats + idle/overlay-off control).
 2. **`1.5` (Final fixes):** Then stop.
 
 ## Open Questions

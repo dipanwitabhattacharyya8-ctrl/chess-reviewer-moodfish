@@ -50,7 +50,7 @@ class FakeEngine : Process() {
 
     private fun end() {
         ended = true
-        waiter?.let { waiter = null; Sim.wake(it) }
+        waiter?.let { waiter = null; Sim.runNow(it) }
     }
 
     private val input = object : InputStream() {

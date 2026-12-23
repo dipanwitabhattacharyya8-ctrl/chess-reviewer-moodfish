@@ -69,8 +69,16 @@ object Scenarios {
         Spec("oneplus-13", 51, w = 1440, h = 3168, dpi = 560, rowPad = 0, plies = 10, clockMs = 300_000, ending = "White won by resignation", trouble = 0.1),
         Spec("oneplus-13-black", 52, w = 1440, h = 3168, dpi = 560, rowPad = 32, plies = 10, clockMs = 60_000, incMs = 2000, userWhite = false, theme = 1, ending = "0-1"),
         Spec("xiaomi-17", 53, w = 1220, h = 2656, dpi = 520, rowPad = 4, plies = 10, clockMs = 600_000, ending = "Draw by agreement", resultPlace = "strip"),
-        Spec("xiaomi-17-list-off", 54, w = 1220, h = 2656, dpi = 520, rowPad = 60, plies = 10, clockMs = 30_000, moveList = false, theme = 2, ending = "flag")
+        Spec("xiaomi-17-list-off", 54, w = 1220, h = 2656, dpi = 520, rowPad = 60, plies = 10, clockMs = 30_000, moveList = false, theme = 2, ending = "flag"),
+        // The game battery_run.py plays: a half-move every 12 s. Its totals say how much a switch saves in a calm game.
+        Spec("steady-game", 55, w = 1220, h = 2656, dpi = 520, rowPad = 4, clockMs = 600_000, script = {
+            pass(1000)
+            for (m in STEADY.split(" ")) { play(m); pass(12_000) }
+        })
     )
+
+    private const val STEADY = "e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 d7d6 c2c3 e8g8 h2h3 c6a5 b3c2 c7c5 " +
+        "d2d4 d8c7 b1d2 c5d4 c3d4 a5c6 d2b3 a6a5 c1e3 a5a4 b3d2 c8d7 a1c1 c7b7 d2f1 f8e8 f1g3 h7h6 d4d5 c6b4"
 
     fun pick(what: String): List<Spec> = when (what) {
         "named" -> named()

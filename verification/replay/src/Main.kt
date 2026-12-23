@@ -37,7 +37,7 @@ object Main {
             for ((name, flags) in sets) {
                 val r = one(new, flags, "new")
                 add(name, r)
-                val d = Compare.diff(old, r, strictLog = name == "off")
+                val d = Compare.diff(old, r, strictLog = name == "off", sameReads = "battery_c1" !in flags, arrowMayRound = "battery_c10" in flags)
                 if (d.isNotEmpty()) { bad++; notes.add("DIFFERENT with $name:"); d.forEach { notes.add("  $it") } }
             }
             println("${if (notes.isEmpty()) "same" else "DIFF"}  ${spec.name}: ${old.ticks} ticks, ${old.goLines} go lines, results [${old.games}], ${System.currentTimeMillis() - t0} ms")

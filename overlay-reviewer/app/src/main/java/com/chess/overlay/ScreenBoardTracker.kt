@@ -532,8 +532,8 @@ class ScreenBoardTracker(
             }
             framesAcquired.incrementAndGet()
             if (ReplayRecorder.active) ReplayRecorder.onImage(image)
+            if (switches.readCaptureInPlace) heldImage = image // read where it is; closed when this tick ends
             val direct = if (switches.readCaptureInPlace) DirectFrame.of(image, screenWidth, screenHeight, stripRows) else null
-            if (direct != null) heldImage = image // read where it is; closed when this tick ends
             val bitmap = if (direct != null) null else try {
                 imageToBitmap(image)
             } finally {

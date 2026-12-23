@@ -6,7 +6,8 @@ the same questions and log the same results as 1.3.0?
 It compiles 1.3.0's own source (from git, commit `722d203`) and the source in this checkout, and runs both through the same
 games on a stand-in phone. Coroutines, main-thread posts, text reads and engine replies run one at a time on a virtual
 clock, so two runs take the same path unless the code differs. After every 200 ms tick it compares the move list, position,
-clock values, increment, status, arrow and message; at the end every command sent to the engine, the log and the Game Log.
+clock values, increment, status, arrow and message; at the end every command sent to the engine, every picture sent to be
+read as text (by checksum; with C10 the arrow may round one shade differently), the log and the Game Log.
 
 ## On a computer, no phone
 

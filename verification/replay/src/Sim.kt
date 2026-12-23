@@ -1,6 +1,11 @@
 package replay
 
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Delay
+import kotlinx.coroutines.DisposableHandle
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.Runnable
 import java.util.PriorityQueue
 import java.util.concurrent.Semaphore
@@ -39,7 +44,7 @@ object Sim {
                     synchronized(failures) { failures.add(t) }
                 }
                 synchronized(lock) { idle.addLast(this) }
-                turn.release()
+                giveBack()
             }
         }
     }
@@ -68,12 +73,30 @@ object Sim {
     /** For a blocking read: gives the turn back until [wake] is called for this worker. */
     fun block(): Worker {
         val w = Thread.currentThread() as Worker
-        turn.release()
+        giveBack()
         w.resume.acquireUninterruptibly()
         return w
     }
 
     fun wake(w: Worker) = enqueue(Resume(w))
+
+    private var lender: Semaphore? = null
+
+    private fun giveBack() {
+        val l = lender
+        if (l != null) { lender = null; l.release() } else turn.release()
+    }
+
+    /**
+     * Lets [w] run now, before the caller goes on. For a killed engine: its reader has to leave readLine() before the app
+     * closes that reader, or the close waits for it. On a phone the two really run side by side.
+     */
+    fun runNow(w: Worker) {
+        val l = Semaphore(0)
+        lender = l
+        w.resume.release()
+        l.acquireUninterruptibly()
+    }
 
     /** Runs everything that is ready now. */
     fun drain() {
@@ -86,7 +109,11 @@ object Sim {
                 w.task = t
                 w.go.release()
             }
-            check(turn.tryAcquire(30, java.util.concurrent.TimeUnit.SECONDS)) { "a task is stuck" }
+            // Counted in short waits, so that a computer that was asleep for a while doesn't look like a stuck task.
+            if ((1..60).none { turn.tryAcquire(1, java.util.concurrent.TimeUnit.SECONDS) }) {
+                Thread.getAllStackTraces().filter { it.key is Worker }.forEach { (t, s) -> println("STUCK ${t.name} ${t.state} ${(t as Worker).resume.availablePermits()} ${s.filter { "java.util.concurrent" !in it.className && "Unsafe" !in it.className }.take(14).joinToString(" < ")}") }
+                error("a task is stuck")
+            }
         }
     }
 
@@ -109,6 +136,19 @@ object Sim {
     }
 }
 
-object SimDispatcher : CoroutineDispatcher() {
+/** Also keeps the app's delay() and withTimeout() on the virtual clock; without Delay they would run on real time. */
+@OptIn(InternalCoroutinesApi::class, ExperimentalCoroutinesApi::class)
+object SimDispatcher : CoroutineDispatcher(), Delay {
     override fun dispatch(context: CoroutineContext, block: Runnable) = Sim.enqueue(block)
+
+    override fun scheduleResumeAfterDelay(timeMillis: Long, continuation: CancellableContinuation<Unit>) {
+        val r = Runnable { with(continuation) { resumeUndispatched(Unit) } }
+        Sim.at(Sim.now + timeMillis, r)
+        continuation.invokeOnCancellation { Sim.remove(r) }
+    }
+
+    override fun invokeOnTimeout(timeMillis: Long, block: Runnable, context: CoroutineContext): DisposableHandle {
+        Sim.at(Sim.now + timeMillis, block)
+        return DisposableHandle { Sim.remove(block) }
+    }
 }

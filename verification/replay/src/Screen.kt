@@ -18,6 +18,24 @@ object Texts {
 }
 
 /** Stand-in for ML Kit: finds the marked text in a picture. Counts what it was asked to read. */
+/** A picture kept as its checksum, plus the sum of the colors in every 16x16 block. */
+class Picture(b: Bitmap, val crc: Long) {
+    val size = "${b.width}x${b.height}"
+    private val blocks = IntArray((b.width / 16 + 1) * (b.height / 16 + 1))
+    init {
+        val px = b.raw()
+        for (y in 0 until b.height) for (x in 0 until b.width) {
+            val v = px[y * b.width + x]
+            blocks[(y / 16) * (b.width / 16 + 1) + x / 16] += (v shr 16 and 255) + (v shr 8 and 255) + (v and 255)
+        }
+    }
+
+    fun same(o: Picture) = crc == o.crc && size == o.size
+    /** The same but for rounding: no block is off by more than one shade a pixel. */
+    fun nearly(o: Picture) = size == o.size && blocks.indices.all { kotlin.math.abs(blocks[it] - o.blocks[it]) <= 16 * 16 * 3 }
+    override fun toString() = "$size crc=$crc"
+}
+
 class FakeOcr : com.google.mlkit.vision.text.TextRecognizer {
     var delayMs = 0L
     var calls = 0
@@ -26,15 +44,18 @@ class FakeOcr : com.google.mlkit.vision.text.TextRecognizer {
     /** For recorded games: answers by the CRC of the picture. */
     var recorded: Map<Long, Text>? = null
     val unknown = mutableListOf<String>()
+    /** Every picture sent to be read. */
+    val seen = mutableListOf<Picture>()
 
     override fun process(i: com.google.mlkit.vision.common.InputImage): com.google.android.gms.tasks.Task<Text> {
         val b = i.bitmap
         calls++
         pixels += b.width.toLong() * b.height
         if (b.height > b.width) fullCalls++
+        val crc = bitmapCrc(b)
+        seen.add(Picture(b, crc))
         val rec = recorded
         if (rec != null) {
-            val crc = bitmapCrc(b)
             val t = rec[crc]
             if (t == null) unknown.add("${b.width}x${b.height} crc=$crc")
             return com.google.android.gms.tasks.Task(t ?: Text("", emptyList()), null, delayMs)

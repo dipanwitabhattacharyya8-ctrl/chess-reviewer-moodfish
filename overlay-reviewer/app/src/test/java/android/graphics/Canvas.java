@@ -40,9 +40,11 @@ public class Canvas {
     }
     public void drawCircle(float cx, float cy, float r, Paint p) { paint(cx - r, cy - r, cx + r, cy + r, p, (x, y) -> Math.hypot(x - cx, y - cy) - r); }
     public void drawPath(Path path, Paint p) {
-        final float[][] q = path.pts.toArray(new float[0][]);
+        // Snapped to 1/64 px on the screen, about what real drawing engines keep, so float noise doesn't show.
+        final double[][] q = new double[path.pts.size()][];
+        for (int i = 0; i < q.length; i++) { final float[] a = path.pts.get(i); q[i] = new double[] { Math.rint((a[0] + (double) tx) * 64) / 64 - tx, Math.rint((a[1] + (double) ty) * 64) / 64 - ty }; }
         double l = 1e9, t = 1e9, r = -1e9, b = -1e9;
-        for (float[] a : q) { l = Math.min(l, a[0]); r = Math.max(r, a[0]); t = Math.min(t, a[1]); b = Math.max(b, a[1]); }
+        for (double[] a : q) { l = Math.min(l, a[0]); r = Math.max(r, a[0]); t = Math.min(t, a[1]); b = Math.max(b, a[1]); }
         paint(l, t, r, b, p, (x, y) -> {
             double best = 1e18; boolean in = false;
             for (int i = 0, j = q.length - 1; i < q.length; j = i++) {
