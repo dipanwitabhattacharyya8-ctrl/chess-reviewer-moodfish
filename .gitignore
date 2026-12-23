@@ -25,3 +25,6 @@ local.properties
 *.jks
 keystore.properties
 .DS_Store
+
+# Replay recordings (pictures of the phone's screen)
+recordings/

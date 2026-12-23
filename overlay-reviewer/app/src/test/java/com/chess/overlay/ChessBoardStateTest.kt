@@ -1,0 +1,36 @@
+package com.chess.overlay
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class ChessBoardStateTest {
+    private fun after(vararg m: String) = ChessBoardState.replayMoves(m.toList())
+
+    @Test fun checkmateAndStalemate() {
+        assertEquals(GameOutcome.BLACK_CHECKMATE, ChessBoardState.getTerminalOutcome(after("f2f3", "e7e5", "g2g4", "d8h4")!!))
+        assertEquals(GameOutcome.WHITE_CHECKMATE, ChessBoardState.getTerminalOutcome(after("e2e4", "e7e5", "f1c4", "b8c6", "d1h5", "g8f6", "h5f7")!!))
+        assertEquals(GameOutcome.STALEMATE, ChessBoardState.getTerminalOutcome(after(
+            "e2e3", "a7a5", "d1h5", "a8a6", "h5a5", "h7h5", "h2h4", "a6h6", "a5c7", "f7f6", "c7d7", "e8f7", "d7b7", "d8d3", "b7b8", "d3h7", "b8c8", "f7g6", "c8e6")!!))
+        assertEquals(GameOutcome.NONE, ChessBoardState.getTerminalOutcome(after("e2e4")!!))
+    }
+
+    @Test fun castlingEnPassantPromotion() {
+        val b = after("e2e4", "a7a6", "e4e5", "d7d5", "e5d6", "g8f6", "d6c7", "e7e6", "c7b8q", "f8e7", "g1f3", "e8g8")!!.board
+        assertEquals('Q', b["b8"]); assertNull(b["d5"]); assertEquals('k', b["g8"]); assertEquals('r', b["f8"])
+    }
+
+    @Test fun replayRejectsNonsense() {
+        assertNull(after("e3e4")) // nothing stands on e3
+        assertNotNull(after())
+    }
+
+    @Test fun squareRectsCoverTheBoard() {
+        val a1 = ChessBoardState.getSquareRect("a1", 0, 1000, 1440, 2440, true)
+        val h8 = ChessBoardState.getSquareRect("h8", 0, 1000, 1440, 2440, true)
+        assertEquals(listOf(0, 2260, 180, 2440), listOf(a1.left, a1.top, a1.right, a1.bottom))
+        assertEquals(listOf(1260, 1000, 1440, 1180), listOf(h8.left, h8.top, h8.right, h8.bottom))
+        assertEquals(h8, ChessBoardState.getSquareRect("a1", 0, 1000, 1440, 2440, false))
+    }
+}

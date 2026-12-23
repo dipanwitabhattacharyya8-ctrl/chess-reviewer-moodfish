@@ -1,0 +1,6 @@
+// Test stand-in, not the real Android class. See app/src/test/README.md.
+package android.util;
+public class TypedValue {
+    public static final int COMPLEX_UNIT_SP = 2;
+    public static float applyDimension(int unit, float v, DisplayMetrics m) { return v * m.density; }
+}

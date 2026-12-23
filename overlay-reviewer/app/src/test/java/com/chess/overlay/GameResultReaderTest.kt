@@ -1,0 +1,25 @@
+package com.chess.overlay
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class GameResultReaderTest {
+    private fun read(vararg lines: String, white: Boolean = true) = GameResultReader.parseResultLines(lines.toList(), white)?.let { "${it.resultLabel}/${it.endedBy}" }
+
+    @Test fun commonResults() {
+        assertEquals("Moodfish won/resignation", read("White won by resignation"))
+        assertEquals("Opponent won/resignation", read("White won by resignation", white = false))
+        assertEquals("Moodfish won/time out", read("Opponent timed out"))
+        assertEquals("Draw/agreement", read("Draw by agreement"))
+        assertEquals("Draw/repetition", read("Friend 1480", "Draw by repetition", "10:00"))
+        assertEquals("Opponent won/result", read("0-1"))
+        assertEquals("Aborted/aborted", read("Game aborted"))
+    }
+
+    @Test fun ordinaryScreensHaveNoResult() {
+        assertNull(read("Friend 1480", "9:58", "Me 1510", "10:00", "1. e4 e5 2. Nf3"))
+        assertNull(read("Draw offered"))
+        assertNull(read("Settings", "Chat with Friend"))
+    }
+}

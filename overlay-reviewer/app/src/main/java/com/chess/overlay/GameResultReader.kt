@@ -26,9 +26,11 @@ class GameResultReader(
     ): DetectedGameResult? = try {
         val lines = suspendCancellableCoroutine<List<String>> { cont ->
             val input = InputImage.fromBitmap(bitmapCopy, 0)
+            val recordCrc = if (ReplayRecorder.active) ReplayRecorder.bitmapCrc(bitmapCopy) else 0L
             recognizer.process(input)
                 .addOnSuccessListener { result ->
                     if (!cont.isActive) return@addOnSuccessListener
+                    if (ReplayRecorder.active) ReplayRecorder.onOcr(recordCrc, bitmapCopy.width, bitmapCopy.height, result)
                     val kept = mutableListOf<String>()
                     for (block in result.textBlocks) {
                         for (line in block.lines) {

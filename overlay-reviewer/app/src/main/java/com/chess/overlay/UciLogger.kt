@@ -23,6 +23,7 @@ object UciLogger {
 
     fun log(msg: String) {
         Log.i(TAG, msg)
+        if (ReplayRecorder.active) ReplayRecorder.onLog(msg)
         val file = logFile ?: return
         val line = "${fmt.format(Date())} $msg\n"
         synchronized(lock) {

@@ -91,4 +91,5 @@ dependencies {
     implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.8.7'
     // Bundled on-device Latin text recognition (16 KB page-size aligned, works offline)
     implementation 'com.google.mlkit:text-recognition:16.0.1'
+    testImplementation 'junit:junit:4.13.2'
 }

@@ -160,6 +160,7 @@ class ScreenBoardTracker(
         Log.i(TAG, "Starting ScreenBoardTracker (${screenWidth}x$screenHeight @ $screenDensityDpi dpi)")
         pendingConfig = PreferencesManager.getPendingConfig(context)
         activeConfig = pendingConfig
+        ReplayRecorder.startIfRequested(context, screenWidth, screenHeight, screenDensityDpi, activeConfig)
 
         val saved = PreferencesManager.loadActiveGame(context)
         if (saved != null && saved.moves.isNotEmpty()) {
@@ -273,6 +274,7 @@ class ScreenBoardTracker(
         } catch (_: Exception) {}
 
         clockReader.close()
+        ReplayRecorder.stop()
         // Run process teardown off the main thread to avoid blocking/ANR in OverlayService.onDestroy() (CHECK.md A1)
         engine.stopEngineAsync()
         emitStatus(engineStateOverride = EngineState.NOT_RUNNING)
@@ -280,6 +282,7 @@ class ScreenBoardTracker(
 
     fun onPendingConfigChanged() {
         pendingConfig = PreferencesManager.getPendingConfig(context)
+        if (ReplayRecorder.active) ReplayRecorder.onPendingConfig(pendingConfig)
         UciLogger.log("PENDING_CONFIG_SET config=${pendingConfig.displayLabel()} mode=${pendingConfig.mode.uciValue} (applies next game; active=${activeConfig.displayLabel()})")
         emitStatus()
     }
@@ -473,6 +476,7 @@ class ScreenBoardTracker(
                 return
             }
             framesAcquired.incrementAndGet()
+            if (ReplayRecorder.active) ReplayRecorder.onImage(image)
             val bitmap = try {
                 imageToBitmap(image)
             } finally {
@@ -484,7 +488,16 @@ class ScreenBoardTracker(
 
             val bubbleRect = OverlayService.instance?.getBubbleScreenRect()
             val arrowMask = OverlayService.instance?.getArrowMask()
+            if (ReplayRecorder.active) {
+                ReplayRecorder.onTick(
+                    bubbleRect,
+                    arrowMask,
+                    OverlayService.instance?.getStatusPillScreenRect(),
+                    OverlayService.instance?.isAssistanceActive == true
+                )
+            }
             val detected = vision.detectBoard(bitmap, bubbleRect, arrowMask)
+            if (ReplayRecorder.active) ReplayRecorder.onDetected(detected, detected?.let { colorSignature(it) } ?: "")
             if (detected == null) {
                 framesNoBoard.incrementAndGet()
                 onNoBoardDetected()

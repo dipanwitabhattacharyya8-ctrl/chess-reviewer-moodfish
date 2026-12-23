@@ -160,9 +160,11 @@ class ClockReader {
         preferBottom: Boolean
     ): Triple<Long?, String, String> = suspendCancellableCoroutine { cont ->
         val input = InputImage.fromBitmap(strip, 0)
+        val recordCrc = if (ReplayRecorder.active) ReplayRecorder.bitmapCrc(strip) else 0L
         recognizer.process(input)
             .addOnSuccessListener { result ->
                 if (!cont.isActive) return@addOnSuccessListener
+                if (ReplayRecorder.active) ReplayRecorder.onOcr(recordCrc, strip.width, strip.height, result)
                 val rawAll = result.text.replace('\n', ' ').trim()
                 data class Candidate(val ms: Long, val text: String, val centerY: Int, val hasTenths: Boolean)
                 val cands = mutableListOf<Candidate>()

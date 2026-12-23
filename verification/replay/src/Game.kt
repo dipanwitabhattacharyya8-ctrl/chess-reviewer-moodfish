@@ -1,0 +1,252 @@
+package replay
+
+import java.io.File
+import java.util.Random
+
+/** What one drawn game looks like and what happens in it. Everything random comes from the seed. */
+class Spec(
+    val name: String,
+    val seed: Long,
+    val w: Int = 544,
+    val h: Int = 1170,
+    val dpi: Int = if (w < 600) 200 else 240,
+    val rowPad: Int = 0,
+    val theme: Int = 0,
+    val userWhite: Boolean = true,
+    val clockMs: Long? = 600_000,
+    val incMs: Long = 0,
+    val plies: Int = 40,
+    val moveList: Boolean = true,
+    /** Chance per ply of something that is not a plain move. */
+    val trouble: Double = 0.0,
+    val ending: String = "none",
+    val resultPlace: String = "below",
+    val followMoodfish: Double = 0.8,
+    val quick: Boolean = true,
+    val margin: Int = 0,
+    val ocrDelayMs: Long = 0,
+    /** Named steps run instead of the random game. */
+    val script: (Game.() -> Unit)? = null,
+    val prefs: Map<String, Any> = emptyMap()
+)
+
+/** Runs one [Spec] against one [Variant] and writes down everything that must be equal between versions. */
+class Game(val spec: Spec, private val classes: File, private val dir: File, private val flags: List<String>, private val assets: File) {
+    val rnd = Random(spec.seed)
+    val boardSize = spec.w - 2 * spec.margin
+    val top = (spec.h * 0.33).toInt()
+    val page = Screen(spec.w, spec.h, top, Theme.ALL[spec.theme], spec.margin, boardSize)
+    private val sq = page.sq
+    private val stride = (spec.w + spec.rowPad) * 4
+    private val buf = SimImage.alloc(spec.w, spec.h, stride)
+    private val comp = IntArray(spec.w * spec.h)
+    lateinit var v: Variant
+    val trace = mutableListOf<String>()
+    var ticks = 0
+    var frames = 0
+
+    // The game on the page
+    var pos = Chess.start()
+    var moves = listOf<String>()
+    var myMs = spec.clockMs ?: 0L
+    var oppMs = spec.clockMs ?: 0L
+    var running = false
+    var clockHidden = false
+    private var turnStart = 0L
+    var popup: Triple<String, String, Int>? = null // text, place, id
+    var boardGone = false
+    /** Something small that keeps changing, so frames keep coming after both clocks stop. */
+    var blink = false
+    var drag: String? = null
+    var dots = listOf<Int>()
+    var userWhite = spec.userWhite
+    private var lastKey = ""
+    private var lastState = ""
+    private val drawn = HashMap<String, String>()
+
+    private fun region(key: String, content: String, draw: () -> Unit) { if (drawn.put(key, content) != content) draw() }
+
+    fun left(mine: Boolean): Long {
+        val base = if (mine) myMs else oppMs
+        val myTurn = pos.white == userWhite
+        return (if (running && myTurn == mine) base - (Sim.now - turnStart) else base).coerceAtLeast(0)
+    }
+
+    private fun clockText(ms: Long): String {
+        val s = ms / 1000
+        return if (s < 20) "0:%02d.%d".format(s, ms % 1000 / 100) else "%d:%02d".format(s / 60, s % 60)
+    }
+
+    private fun drawPage() {
+        val th = page.theme
+        val shape = "$boardGone|$popup"
+        if (drawn["shape"] != shape) { drawn.clear(); drawn["shape"] = shape; page.fill(0, 0, spec.w, spec.h, th.page) }
+        val small = maxOf(12, (sq * 0.3).toInt())
+        val white = if (spec.theme == 2) 0xFF202020.toInt() else 0xFFE8E8E8.toInt()
+        val minute = (Sim.now / 60_000 % 60).toString()
+        region("status", minute) { page.text(8, 4, small, "14:%02d".format(minute.toInt()), white, th.page) }
+        if (blink) region("blink", (Sim.now / 700 % 2).toString()) { page.fill(spec.w - 30, 6, spec.w - 22, 14, if (Sim.now / 700 % 2 == 0L) white else th.page) }
+        if (boardGone) { region("home", "x") { page.text(40, 400, small, "Home screen", white, th.page) }; return }
+        val last = moves.lastOrNull()?.let { listOf(Chess.sq(it.substring(0, 2)), Chess.sq(it.substring(2, 4))) } ?: emptyList()
+        val held = drag?.let { Chess.sq(it.substring(0, 2)) }
+        for (r in 0..7) for (c in 0..7) {
+            val i = if (userWhite) (7 - r) * 8 + c else r * 8 + (7 - c)
+            val even = (r + c) % 2 == 0
+            val hl = i in last || i == held
+            val bg = if (even) (if (hl) th.hlLight else th.light) else (if (hl) th.hlDark else th.dark)
+            val p = if (i == held) '.' else pos.b[i]
+            val dot = i in dots
+            region("sq$i", "$bg$p$dot$drag") { page.square(c, r, bg, p, dot) }
+        }
+        drag?.let { d ->
+            val t = Chess.sq(d.substring(2, 4)); val tc = if (userWhite) t % 8 else 7 - t % 8; val tr = if (userWhite) 7 - t / 8 else t / 8
+            region("drag", d) { page.pieceAt((spec.margin + tc * sq + sq * 0.2f).toInt(), (top + tr * sq + sq * 0.3f).toInt(), pos.b[held!!]) }
+        }
+        val size = (sq * 0.42).toInt().coerceAtLeast(20)
+        val yTop = top - (sq * 0.8).toInt()
+        val yBot = top + boardSize + (sq * 0.35).toInt()
+        region("names", "x") {
+            page.text(12, yTop, small, "Friend 1480", white, th.page)
+            page.text(12, yBot, small, "Me 1510", white, th.page)
+        }
+        if (spec.clockMs != null && !clockHidden) for (mine in listOf(false, true)) {
+            val t = clockText(left(mine)); val y = if (mine) yBot else yTop
+            val on = running && (pos.white == userWhite) == mine
+            region("clock$mine", "$t$on") {
+                val bg = if (on) 0xFFF5F5F5.toInt() else 0xFF9A9A9A.toInt()
+                val bx = spec.w - (sq * 1.9).toInt()
+                page.fill(bx, y - size / 4, spec.w - 8, y + size + size / 4, bg)
+                page.text(spec.w - (sq * 1.75).toInt(), y, size, t, 0xFF101010.toInt(), bg)
+            }
+        }
+        val yList = yBot + (sq * 1.1).toInt()
+        if (spec.moveList) region("list", moves.size.toString()) {
+            page.fill(0, yList, spec.w, yList + small + 4, th.page)
+            page.text(12, yList, small, moves.takeLast(4).joinToString(" ").ifEmpty { "Good luck" }, white, th.page)
+        }
+        popup?.let { (text, place, _) ->
+            region("popup", text + place) {
+                val s = (sq * 0.4).toInt().coerceAtLeast(18)
+                when (place) {
+                    "below" -> page.text(12, yList + (sq * 0.8).toInt(), s, text, white, th.page)
+                    "strip" -> page.text(12, top + boardSize + 4, small, text, white, th.page)
+                    "board" -> { // over the four empty-ish middle ranks, like a result box
+                        page.fill((sq * 1.2).toInt(), top + (sq * 2.6).toInt(), (sq * 6.8).toInt(), top + (sq * 5.2).toInt(), 0xFF2B2B2B.toInt())
+                        page.text((sq * 1.4).toInt(), top + (sq * 3.6).toInt(), s, text, white, 0xFF2B2B2B.toInt())
+                    }
+                    "top" -> page.text(12, (spec.h * 0.12).toInt(), s, text, white, th.page)
+                }
+            }
+        }
+    }
+
+    /** One 200 ms step of the capture loop. */
+    fun tick() {
+        ticks++
+        val shown = if (spec.clockMs != null && !clockHidden) clockText(left(true)) + clockText(left(false)) else ""
+        Sim.advanceTo(Sim.now + 200 + ticks * 7 % 23)
+        drawPage()
+        val key = "${page.version}|$shown|${v.overlayKey()}"
+        var img: SimImage? = null
+        if (key != lastKey) {
+            lastKey = key
+            frames++
+            System.arraycopy(page.px, 0, comp, 0, comp.size)
+            v.drawOverlays(comp, spec.w, spec.h)
+            SimImage.put(comp, spec.w, spec.h, stride, buf)
+            img = SimImage(buf, spec.w, spec.h, stride, poison = spec.w < 800)
+            onFrame?.invoke(this)
+        }
+        v.tick(img)
+        val s = v.state()
+        if (s != lastState) { trace.add("tick $ticks t=${Sim.now} $s"); lastState = s }
+        onTick?.invoke(this)
+    }
+
+    var onFrame: ((Game) -> Unit)? = null
+    var onTick: ((Game) -> Unit)? = null
+
+    fun pass(ms: Long) { val end = Sim.now + ms; while (Sim.now < end) tick() }
+
+    /** Waits for Moodfish's arrow, at most [max] ms. */
+    fun waitMove(max: Long = 12_000): String? {
+        val end = Sim.now + max
+        while (Sim.now < end) { tick(); shownMove()?.let { return it } }
+        return null
+    }
+
+    fun shownMove(): String? = v.call(v.service, "getCurrentReview")?.let { v.get(it, "moveUci") as String }
+
+    fun play(m: String) {
+        if (running) { if (pos.white == userWhite) myMs = left(true) + spec.incMs else oppMs = left(false) + spec.incMs }
+        pos = pos.play(m)
+        moves = moves + m
+        turnStart = Sim.now
+        if (spec.clockMs != null && moves.size >= 1) running = true
+    }
+
+    fun setPosition(ms: List<String>) { pos = Chess.replay(ms); moves = ms; turnStart = Sim.now }
+    fun newGame() { setPosition(emptyList()); myMs = spec.clockMs ?: 0; oppMs = spec.clockMs ?: 0; running = false; popup = null }
+
+    fun run(): Game {
+        Sim.reset(1_766_000_000_000L + spec.seed * 1000)
+        dir.deleteRecursively()
+        FakeEngine.script = ThinkingEngine(spec.seed, spec.quick)
+        v = Variant(spec.name, classes, dir, spec.w, spec.h, spec.dpi, flags, assets, spec.prefs)
+        v.ocr.delayMs = spec.ocrDelayMs
+        val s = spec.script
+        if (s != null) s() else randomGame()
+        v.finish()
+        return this
+    }
+
+    private fun randomGame() {
+        pass(1200)
+        while (moves.size < spec.plies) {
+            val legal = pos.legalMoves()
+            if (legal.isEmpty()) break
+            if (rnd.nextDouble() < spec.trouble) trouble()
+            if (pos.white == userWhite) {
+                if (rnd.nextInt(5) != 0) pass(600) // else act on what is still on screen, like a hasty player
+                val shown = waitMove(9000)
+                pass(300L + rnd.nextInt(2500))
+                if (spec.clockMs != null && left(true) == 0L) break
+                val m = if (shown != null && shown in legal && rnd.nextDouble() < spec.followMoodfish) shown else legal[rnd.nextInt(legal.size)]
+                if (rnd.nextInt(4) == 0) { dots = legal.filter { it.startsWith(m.take(2)) }.map { Chess.sq(it.substring(2, 4)) }; pass(500); dots = emptyList() }
+                play(m)
+                // now and then the reply is already on the board at the next look
+                if (rnd.nextInt(12) == 0) { val r = pos.legalMoves(); if (r.isNotEmpty()) play(r[rnd.nextInt(r.size)]) }
+            } else {
+                pass(200L + rnd.nextInt(3500))
+                if (spec.clockMs != null && left(false) == 0L) break
+                val best = legal.firstOrNull { pos.play(it).let { n -> n.legalMoves().isEmpty() } }
+                play(best ?: legal[rnd.nextInt(legal.size)])
+            }
+        }
+        blink = rnd.nextInt(3) != 0
+        if (spec.ending == "flag") { running = true; pass(minOf(left(true).coerceAtLeast(1), 60_000) + 1500); running = false; pass(5000) }
+        if (spec.ending != "none" && spec.ending != "flag") {
+            running = false
+            popup = Triple(spec.ending, spec.resultPlace, 1)
+            pass(9000)
+            popup = null
+            pass(2000)
+        }
+        pass(1500)
+        if (spec.ending != "none") { newGame(); pass(4000); waitMove(3000)?.let { if (it in pos.legalMoves()) play(it) }; pass(2500) }
+    }
+
+    private fun trouble() {
+        when (rnd.nextInt(9)) {
+            0 -> { popup = Triple("Settings", "board", 2); pass(600L + rnd.nextInt(1500)); popup = null; pass(600) }
+            1 -> { popup = Triple("Chat with Friend", "board", 3); pass(4500); popup = null; pass(1500) }
+            2 -> { boardGone = true; pass(500L + rnd.nextInt(3000)); boardGone = false; pass(700) }
+            3 -> { val l = pos.legalMoves(); drag = l[rnd.nextInt(l.size)].take(4); pass(1200); drag = null; pass(300) }
+            4 -> if (moves.size > 3) { setPosition(moves.dropLast(1 + rnd.nextInt(2))); pass(1500) }
+            5 -> { popup = Triple("Friend says hello", "below", 4); pass(2500); popup = null }
+            6 -> { popup = Triple("Draw offered", "top", 5); pass(2500); popup = null }
+            7 -> { val keep = moves; val p = pos; setPosition(emptyList()); pass(700); pos = p; moves = keep; pass(800) }
+            8 -> { clockHidden = true; pass(1500); clockHidden = false }
+        }
+    }
+}
