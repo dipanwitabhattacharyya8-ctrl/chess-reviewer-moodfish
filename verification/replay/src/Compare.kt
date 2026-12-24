@@ -33,10 +33,13 @@ object Markers {
         "F6" to listOf("STILL_SCREEN_RECHECK "),
         "F2" to listOf("STARTPOS_SEEN_ONCE ", "STARTPOS_GUARD ", "STASHED_ON_NEW_GAME_AFTER_RESULT ", "RESIGNATION_PLAYED_ON "),
         "F3" to listOf("MOVE_PAIR_RECAPTURE "),
-        "F4" to listOf("LOOKBACK_KEPT ", "LOOKBACK_FORWARD ", "LOOKBACK_ARROW_HELD ")
+        "F4" to listOf("LOOKBACK_KEPT ", "LOOKBACK_FORWARD ", "LOOKBACK_ARROW_HELD "),
+        "F5" to listOf("NEW_GAME_STARTPOS_CLOCKS_HELD ", "STILL_SCREEN_RECHECK why=startpos_clocks")
     )
 
-    fun fixOf(line: String): String? = BY_FIX.entries.firstOrNull { (_, ms) -> ms.any { line.startsWith(it) } }?.key
+    /** The fix whose marker matches the line, the longest marker winning (a fix may give F6's recheck its own reason). */
+    fun fixOf(line: String): String? =
+        BY_FIX.flatMap { (fix, ms) -> ms.filter { line.startsWith(it) }.map { it.length to fix } }.maxByOrNull { it.first }?.second
 }
 
 /** One difference, with the virtual time it first shows. */

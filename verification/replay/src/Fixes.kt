@@ -122,6 +122,17 @@ object Fixes {
                 shownMove() == null -> "no arrow for the live position"
                 else -> null
             }
+        }),
+        // F5: a game stops after a move each (aborted, no result shown), and the next 10+0 game starts.
+        s("F5", "after-short-game", script = {
+            pass(1000); line("e2e4", "e7e5"); running = false; pass(1000)
+            markNow(); newGame(); pass(5000)
+        }, check = {
+            when {
+                newGames() == mark -> "no new game 5 s after the new start position (log: ${log().drop(markLog).filter { !it.startsWith("CLOCK_OCR") }.takeLast(3)})"
+                shownMove() == null -> "no arrow for White's first move"
+                else -> null
+            }
         })
     )
 }

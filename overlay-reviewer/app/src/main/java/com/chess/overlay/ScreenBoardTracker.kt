@@ -55,6 +55,7 @@ class ScreenBoardTracker(
         private const val MAX_UNRECOGNIZED_SCANS = 8 // ~3.2 s effective grace (pendingBoardSignature resets each even frame, so 8 counts ≈ 16 scans)
         private const val STARTPOS_NO_CLOCK_HOLD_MS = 5_000L
         private const val LOOKBACK_CONFIRM_MS = 3_000L
+        private const val STARTPOS_CLOCKS_HOLD_MS = 3_000L
         private const val BOARD_NOT_FOUND_SCANS = 10
         private const val FRAME_STATS_INTERVAL_MS = 60_000L
         private val STANDARD_STARTING_SECS = longArrayOf(15, 30, 45, 60, 120, 180, 240, 300, 420, 480, 600, 900, 1200, 1800, 2700, 3600)
@@ -142,6 +143,8 @@ class ScreenBoardTracker(
     private var startposWaitsSecondLook = false
     private var startposLookedTwice = false
     private var startposGuardLogged = false
+    private var startposClocksSince = 0L
+    private var startposClocksSeen: Pair<Long, Long>? = null
     private var pendingBoardSignature: String? = null
     private var lastFrameBoardBounds: Rect? = null
     /** F4: moves taken off by a look back (or a takeback), with their positions, until another move is played. */
@@ -688,15 +691,18 @@ class ScreenBoardTracker(
                     val clk = clockReader.readStrips(strips)
                     if (clk.bothFound) {
                         if (!isClockResetForNewGame(clk, guard.moverIsWhite, guard)) {
-                            midGameStartposFirstSeenMs = 0L
-                            midGameStartposLogged = false
-                            if (OverlayService.instance?.hideArrowTemporary() == true) {
-                                UciLogger.log("ARROW_HIDDEN_STARTPOS_MIDGAME")
+                            if (!startposClocksHeld(clk, guard.initMs)) {
+                                midGameStartposFirstSeenMs = 0L
+                                midGameStartposLogged = false
+                                if (OverlayService.instance?.hideArrowTemporary() == true) {
+                                    UciLogger.log("ARROW_HIDDEN_STARTPOS_MIDGAME")
+                                }
+                                UciLogger.log("STARTPOS_IGNORED_CLOCKS my=${clk.myClockMs} opp=${clk.oppClockMs} init=${guard.initMs} plies=${moveList.size} guard=${guard.why}")
+                                return
                             }
-                            UciLogger.log("STARTPOS_IGNORED_CLOCKS my=${clk.myClockMs} opp=${clk.oppClockMs} init=${guard.initMs} plies=${moveList.size} guard=${guard.why}")
-                            return
+                        } else {
+                            UciLogger.log("NEW_GAME_CLOCK_RESET guard=${guard.why} prevMy=${guard.myLastMs} currMy=${clk.myClockMs} prevOpp=${guard.oppLastMs} currOpp=${clk.oppClockMs} init=${guard.initMs}")
                         }
-                        UciLogger.log("NEW_GAME_CLOCK_RESET guard=${guard.why} prevMy=${guard.myLastMs} currMy=${clk.myClockMs} prevOpp=${guard.oppLastMs} currOpp=${clk.oppClockMs} init=${guard.initMs}")
                     } else if (holdingStartposWithoutClock()) {
                         return
                     }
@@ -760,15 +766,18 @@ class ScreenBoardTracker(
                         // Not 1 legal move away from prev.board (e.g. endgame or mid-game false startpos)
                         if (clkReading.bothFound) {
                             if (!clockReset) {
-                                midGameStartposFirstSeenMs = 0L
-                                midGameStartposLogged = false
-                                if (OverlayService.instance?.hideArrowTemporary() == true) {
-                                    UciLogger.log("ARROW_HIDDEN_STARTPOS_MIDGAME")
+                                if (!startposClocksHeld(clkReading, clockInitialMs)) {
+                                    midGameStartposFirstSeenMs = 0L
+                                    midGameStartposLogged = false
+                                    if (OverlayService.instance?.hideArrowTemporary() == true) {
+                                        UciLogger.log("ARROW_HIDDEN_STARTPOS_MIDGAME")
+                                    }
+                                    UciLogger.log("STARTPOS_IGNORED_CLOCKS my=${clkReading.myClockMs} opp=${clkReading.oppClockMs} init=$clockInitialMs plies=${moveList.size}")
+                                    return
                                 }
-                                UciLogger.log("STARTPOS_IGNORED_CLOCKS my=${clkReading.myClockMs} opp=${clkReading.oppClockMs} init=$clockInitialMs plies=${moveList.size}")
-                                return
+                            } else {
+                                UciLogger.log("NEW_GAME_CLOCK_RESET prevMy=${myLastClockMs} currMy=${clkReading.myClockMs} prevOpp=${oppLastClockMs} currOpp=${clkReading.oppClockMs} init=$clockInitialMs")
                             }
-                            UciLogger.log("NEW_GAME_CLOCK_RESET prevMy=${myLastClockMs} currMy=${clkReading.myClockMs} prevOpp=${oppLastClockMs} currOpp=${clkReading.oppClockMs} init=$clockInitialMs")
                         } else if (holdingStartposWithoutClock()) {
                             return
                         }
@@ -1303,6 +1312,7 @@ class ScreenBoardTracker(
             pendingBoardSignature != null && (snap == null || snap.sideToMoveIsWhite != userIsWhite) -> "first_match"
             startposWaitsSecondLook -> "startpos"
             midGameStartposFirstSeenMs != 0L -> "startpos_hold"
+            startposClocksSince != 0L -> "startpos_clocks"
             else -> null
         }
     }
@@ -1410,6 +1420,34 @@ class ScreenBoardTracker(
         startposWaitsSecondLook = false
         startposLookedTwice = false
         startposGuardLogged = false
+        startposClocksSince = 0L
+        startposClocksSeen = null
+    }
+
+    /**
+     * F5: after a game of a move or two, both clocks are still within 3 s of the start, so a clock reset can't show. A start
+     * position that stays for 3 s with both clocks within 1 s of the start and neither running is a new game.
+     */
+    private fun startposClocksHeld(clk: ClockReading, initMs: Long?): Boolean {
+        val my = clk.myClockMs ?: return false
+        val opp = clk.oppClockMs ?: return false
+        val start = initMs ?: maxOf(my, opp)
+        val nowMs = System.currentTimeMillis()
+        if (kotlin.math.abs(my - start) > 1_000L || kotlin.math.abs(opp - start) > 1_000L) {
+            startposClocksSince = 0L
+            startposClocksSeen = null
+            return false
+        }
+        val seen = startposClocksSeen
+        if (seen == null || seen.first != my || seen.second != opp) {
+            startposClocksSince = nowMs
+            startposClocksSeen = my to opp
+            return false
+        }
+        val heldMs = nowMs - startposClocksSince
+        if (heldMs < STARTPOS_CLOCKS_HOLD_MS) return false
+        UciLogger.log("NEW_GAME_STARTPOS_CLOCKS_HELD my=$my opp=$opp init=$initMs heldMs=$heldMs plies=${moveList.size}")
+        return true
     }
 
     /** With no clocks to read, a start position counts as a new game only after it stays for 5 s. */
