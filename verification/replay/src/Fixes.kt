@@ -112,6 +112,7 @@ object Fixes {
 
     private var mark = 0
     private var launched: FakeEngine? = null
+    private var benchResults = listOf<Boolean>()
     private var markLog = 0
     private fun Game.markNow() { mark = newGames(); markLog = log().size }
 
@@ -283,6 +284,25 @@ object Fixes {
             if (trackerMoves().size != 3) error("the user's move was not seen")
             v.service.javaClass.methods.first { it.name == "setLatestReview" }.invoke(v.service, rev, true)
             Sim.drain(); pass(600)
-        }, check = { v.call(v.service, "getArrowMask")?.let { "an arrow for the move just played (${shownMove()}) is drawn after the move" } })
+        }, check = { v.call(v.service, "getArrowMask")?.let { "an arrow for the move just played (${shownMove()}) is drawn after the move" } }),
+        // F18: another app opens the main screen with the bench extras. 1.3.0 starts the server for anyone, by reading:
+        // MainActivity.onCreate() calls MaiaQnnServer.startEx() for bench_gpu_server with no check.
+        s("F18", "bench-hook-needs-switch", noBase = "1.3.0 runs these hooks inside its main screen, which can't run on this computer", script = {
+            pass(500)
+            val hooks = v.loader.loadClass("com.chess.overlay.BenchHooks").let { it.getField("INSTANCE").get(null) }
+            val handle = hooks.javaClass.methods.first { it.name == "handle" }
+            val intent = android.content.Intent().putExtra("bench_gpu_server", true).putExtra("bench_dev", "qnn-gpu" as Any)
+            benchResults = listOf(handle.invoke(hooks, android.content.Context(), intent) as Boolean)
+            File(v.filesDir, "bench_hooks").writeText("")
+            benchResults = benchResults + (handle.invoke(hooks, android.content.Context(), intent) as Boolean)
+            Thread.sleep(300)
+        }, check = {
+            when {
+                benchResults[0] -> "the hook ran without the switch file"
+                !log().any { it.startsWith("BENCH_HOOK_REFUSED ") } -> "no BENCH_HOOK_REFUSED line"
+                !benchResults[1] -> "the hook did not run with the switch file"
+                else -> null
+            }
+        })
     )
 }

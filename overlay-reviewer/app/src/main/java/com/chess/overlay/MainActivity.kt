@@ -75,47 +75,8 @@ class MainActivity : AppCompatActivity() {
         renderStatus(OverlayService.instance?.getCurrentStatus())
         renderGameLog()
         handleTileLaunchIntent(intent)
-        val wantBenchGpu = intent?.getBooleanExtra("bench_gpu_server", false) == true
-        val wantBenchPonder = intent?.getBooleanExtra("bench_ponder_server", false) == true
-        if (wantBenchGpu || wantBenchPonder) {
-            val bModel = intent.getStringExtra("bench_model") ?: "maia3-23m"
-            val bDev = intent.getStringExtra("bench_dev") ?: "qnn-gpu"
-            val bCkpt = intent.getStringExtra("bench_ckpt")
-            val bGraph = intent.getStringExtra("bench_graph")
-            val bCache = intent.getStringExtra("bench_cache")?.takeIf { it != "none" } ?: "maia_gpu_ctx.onnx"
-            val bOpts = intent.getStringExtra("bench_opts") ?: ""
-            val bpDev = intent.getStringExtra("bench_ponder_dev") ?: "qnn-htp-fp16"
-            val bpGraph = intent.getStringExtra("bench_ponder_graph")
-            val bpCache = intent.getStringExtra("bench_ponder_cache")?.takeIf { it != "none" } ?: "maia23_ponder_snp_htp_fp16.onnx"
-            val bpOpts = intent.getStringExtra("bench_ponder_opts") ?: bOpts
-            UciLogger.init(applicationContext)
-            Thread {
-                if (wantBenchGpu) {
-                    val sock = MaiaQnnServer.startEx(
-                        applicationContext,
-                        modelName = bModel,
-                        device = bDev,
-                        ckptOverride = bCkpt,
-                        graphOverride = bGraph,
-                        cacheName = bCache,
-                        extraOpts = bOpts
-                    )
-                    UciLogger.log("BENCH_GPU_SERVER model=$bModel dev=$bDev sock=${sock ?: "FAILED"}")
-                }
-                if (wantBenchPonder) {
-                    val pSock = MaiaQnnServer.startPonderEx(
-                        applicationContext,
-                        modelName = "maia3-23m-ponder",
-                        device = bpDev,
-                        ckptOverride = null,
-                        graphOverride = bpGraph,
-                        cacheName = bpCache,
-                        extraOpts = bpOpts
-                    )
-                    UciLogger.log("BENCH_PONDER_SERVER model=maia3-23m-ponder dev=$bpDev sock=${pSock ?: "FAILED"}")
-                }
-            }.start()
-        }
+        // F18: test hooks only with the hidden switch file files/bench_hooks.
+        BenchHooks.handle(applicationContext, intent)
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -11,6 +11,7 @@ public class Intent {
     public Intent putExtra(String k, Object v) { x.put(k, v); return this; }
     public int getIntExtra(String k, int d) { Object v = x.get(k); return v == null ? d : (Integer) v; }
     public boolean getBooleanExtra(String k, boolean d) { Object v = x.get(k); return v == null ? d : (Boolean) v; }
+    public String getStringExtra(String k) { Object v = x.get(k); return v == null ? null : v.toString(); }
     @SuppressWarnings("unchecked") public <T> T getParcelableExtra(String k) { return (T) x.get(k); }
     @SuppressWarnings("unchecked") public <T> T getParcelableExtra(String k, Class<T> c) { return (T) x.get(k); }
 }
