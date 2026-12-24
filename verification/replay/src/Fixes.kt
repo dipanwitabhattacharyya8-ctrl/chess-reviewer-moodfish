@@ -1,6 +1,7 @@
 package replay
 
 import java.io.File
+import kotlinx.coroutines.launch
 
 /**
  * One test game for each 1.5 fix (memory/reports/CHECK-1.3.md). Each must fail on 1.3.0 and pass on the new code:
@@ -71,7 +72,26 @@ object Fixes {
         Sim.drain()
     }
 
+    /** Runs a suspend function of an app object on the replay's clock and returns its result. */
+    private fun Game.callSuspend(target: Any, name: String, vararg args: Any?): Any? {
+        val m = target.javaClass.declaredMethods.first { it.name == name && it.parameterCount == args.size + 1 }.apply { isAccessible = true }
+        var out: Any? = null
+        kotlinx.coroutines.CoroutineScope(SimDispatcher).launch {
+            out = kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn<Any?> { c -> m.invoke(target, *args, c) }
+        }
+        Sim.drain()
+        return out
+    }
+
+    /** A second engine object in the app's own classes, like the one a restarted overlay makes. */
+    private fun Game.newEngine(): Any {
+        val c = v.loader.loadClass("com.chess.overlay.ChessEngine")
+        val k = c.constructors.first { it.parameterCount == 2 }
+        return k.newInstance(android.content.Context(), null)
+    }
+
     private var mark = 0
+    private var launched: FakeEngine? = null
     private var markLog = 0
     private fun Game.markNow() { mark = newGames(); markLog = log().size }
 
@@ -197,6 +217,18 @@ object Fixes {
                 shownMove() == null -> "no move 2.5 s after resuming on the user's turn"
                 else -> null
             }
-        })
+        }),
+        // Claude Code's fix 1: a stop arrives at the moment the engine process is launched. The app always cancels the
+        // start along with the stop, which already ends such an engine in 1.3.0; this test uses a start that is not
+        // cancelled, to check the new guard itself.
+        s("CC1", "stop-during-launch", script = {
+            pass(1000)
+            val e = newEngine()
+            val cfg = v.get(v.tracker, "activeConfig")
+            SimProcessBuilder.onStart = Runnable { e.javaClass.getMethod("stopEngine").invoke(e) }
+            callSuspend(e, "startEngine", cfg)
+            pass(500)
+            launched = SimProcessBuilder.last
+        }, check = { if (launched?.isAlive == true) "an engine launched during the stop is still running" else null })
     )
 }
