@@ -22,5 +22,22 @@ object Fixes {
     private fun Game.log(): List<String> = synchronized(v.timedLog) { v.timedLog.map { it.second } }
     private fun Game.newGames(): Int = FakeEngine.trace.count { it.endsWith(" ucinewgame") }
 
-    fun all(): List<Spec> = listOf<Spec>()
+    /** Where the arrow starts, against the middle of the square it should start from, at the board's place now. */
+    private fun Game.arrowOffSquare(): String? {
+        val mask = v.call(v.service, "getArrowMask") ?: return "no arrow"
+        val move = shownMove() ?: return "no move"
+        val sq = v.tracker.javaClass.getMethod("getSquareBounds", String::class.java).invoke(v.tracker, move.take(2)) as android.graphics.Rect
+        val x0 = v.get(mask, "x0") as Float
+        val y0 = v.get(mask, "y0") as Float
+        val off = maxOf(kotlin.math.abs(x0 - sq.exactCenterX()), kotlin.math.abs(y0 - sq.exactCenterY()))
+        return if (off > sq.width() / 4f) "arrow for $move starts at (${x0.toInt()},${y0.toInt()}), its square's middle is (${sq.exactCenterX().toInt()},${sq.exactCenterY().toInt()})" else null
+    }
+
+    fun all(): List<Spec> = listOf(
+        // F1: the page scrolls one square while the arrow shows.
+        s("F1", "page-scrolls", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(300)
+            scroll(page.sq.toInt()); pass(1500)
+        }, check = { arrowOffSquare() })
+    )
 }

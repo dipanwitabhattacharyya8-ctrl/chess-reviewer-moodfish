@@ -642,6 +642,19 @@ class OverlayService : Service() {
 
     fun isArrowHidden(): Boolean = arrowTemporarilyHidden
 
+    /** The board's place on the screen when the arrow was last drawn (F1). Null when no arrow is drawn. */
+    @Volatile
+    var arrowDrawnForBoard: Rect? = null
+        private set
+
+    fun isArrowShowing(): Boolean = !arrowTemporarilyHidden && highlightView?.isShowing == true
+
+    /** F1: the board moved under the arrow; draw the arrow again where the board is now. */
+    fun redrawArrowForBoard(board: Rect) {
+        arrowDrawnForBoard = Rect(board)
+        reshowCurrentReviewIfValid()
+    }
+
     fun hideArrowTemporary(): Boolean {
         val wasVisible = !arrowTemporarilyHidden && (highlightView?.isShowing == true)
         if (!wasVisible && arrowTemporarilyHidden) return false
@@ -706,6 +719,7 @@ class OverlayService : Service() {
     fun clearReview() {
         currentReview = null
         arrowTemporarilyHidden = false
+        arrowDrawnForBoard = null
         mainHandler.post {
             currentReview = null
             bubbleView?.hasMoveAvailable = false
@@ -759,6 +773,7 @@ class OverlayService : Service() {
         val tracker = boardTracker ?: return
         val fromBounds = tracker.getSquareBounds(review.fromSquare)
         val toBounds = tracker.getSquareBounds(review.toSquare)
+        arrowDrawnForBoard = tracker.currentBoardBounds()
         fitArrowWindowToBoard(tracker)
         highlightView?.showHighlight(fromBounds, toBounds, resigned = review.resigned)
 

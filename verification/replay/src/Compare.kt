@@ -28,7 +28,9 @@ class Result(g: Game) {
  * that differs is one of these lines and nothing else differs before it was written.
  */
 object Markers {
-    val BY_FIX: Map<String, List<String>> = linkedMapOf()
+    val BY_FIX: Map<String, List<String>> = linkedMapOf(
+        "F1" to listOf("ARROW_HIDDEN_BOARD_MOVED ", "ARROW_MOVED_WITH_BOARD ")
+    )
 
     fun fixOf(line: String): String? = BY_FIX.entries.firstOrNull { (_, ms) -> ms.any { line.startsWith(it) } }?.key
 }

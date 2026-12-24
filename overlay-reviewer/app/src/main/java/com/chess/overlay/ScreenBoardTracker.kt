@@ -135,6 +135,7 @@ class ScreenBoardTracker(
     private var midGameStartposFirstSeenMs = 0L
     private var midGameStartposLogged = false
     private var pendingBoardSignature: String? = null
+    private var lastFrameBoardBounds: Rect? = null
     private var pollJob: Job? = null
     private var frameStatsJob: Job? = null
     private val framesAcquired = AtomicLong(0L)
@@ -293,6 +294,8 @@ class ScreenBoardTracker(
         UciLogger.log("PENDING_CONFIG_SET config=${pendingConfig.displayLabel()} mode=${pendingConfig.mode.uciValue} (applies next game; active=${activeConfig.displayLabel()})")
         emitStatus()
     }
+
+    fun currentBoardBounds(): Rect = Rect(boardBounds)
 
     fun getSquareBounds(sq: String): Rect {
         val bb = boardBounds
@@ -567,6 +570,8 @@ class ScreenBoardTracker(
             framesWithBoard.incrementAndGet()
 
             boardBounds = detected.bounds
+            val boundsSteady = sameRect(lastFrameBoardBounds, detected.bounds)
+            lastFrameBoardBounds = Rect(detected.bounds)
             consecutiveNoBoardScans = 0
             if (boardNotFound) {
                 boardNotFound = false
@@ -582,9 +587,20 @@ class ScreenBoardTracker(
             val activeRev = OverlayService.instance?.currentReview
             if (activeRev?.boardSnapshot != null) {
                 val revDiffs = vision.countColorDiffs(activeRev.boardSnapshot, detected, activeRev.userIsWhite)
+                val drawnFor = OverlayService.instance?.arrowDrawnForBoard
                 if (revDiffs >= 4) {
                     if (OverlayService.instance?.hideArrowTemporary() == true) {
                         UciLogger.log("ARROW_HIDDEN_DIFF diffs=$revDiffs move=${activeRev.moveUci}")
+                    }
+                } else if (drawnFor != null && boardMovedFrom(drawnFor, detected.bounds) && OverlayService.instance?.isArrowShowing() == true) {
+                    // F1: the page scrolled under the arrow. Hide it while the board moves; draw it again where the board
+                    // is once two frames agree on the new place.
+                    if (!boundsSteady) {
+                        UciLogger.log("ARROW_HIDDEN_BOARD_MOVED from=$drawnFor to=${detected.bounds} move=${activeRev.moveUci}")
+                        OverlayService.instance?.hideArrowTemporary()
+                    } else if (revDiffs == 0 && OverlayService.instance?.isAssistanceActive == true && currentSnapshot?.board == activeRev.boardSnapshot) {
+                        UciLogger.log("ARROW_MOVED_WITH_BOARD from=$drawnFor to=${detected.bounds} move=${activeRev.moveUci}")
+                        OverlayService.instance?.redrawArrowForBoard(detected.bounds)
                     }
                 } else if (revDiffs == 0 && OverlayService.instance?.isArrowHidden() == true &&
                     OverlayService.instance?.isAssistanceActive == true &&
@@ -1155,6 +1171,14 @@ class ScreenBoardTracker(
             OverlayService.instance?.clearReview()
         }
     }
+
+    private fun sameRect(a: Rect?, b: Rect): Boolean =
+        a != null && a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom
+
+    /** F1: more than 4 px on any side counts as the board having moved (finding the board can wobble by a pixel or two). */
+    private fun boardMovedFrom(drawnFor: Rect, now: Rect): Boolean =
+        kotlin.math.abs(drawnFor.left - now.left) > 4 || kotlin.math.abs(drawnFor.top - now.top) > 4 ||
+            kotlin.math.abs(drawnFor.right - now.right) > 4 || kotlin.math.abs(drawnFor.bottom - now.bottom) > 4
 
     private fun colorSignature(detected: DetectedBoard): String {
         val sb = StringBuilder(64)
