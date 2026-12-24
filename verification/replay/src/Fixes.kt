@@ -303,6 +303,13 @@ object Fixes {
                 !benchResults[1] -> "the hook did not run with the switch file"
                 else -> null
             }
-        })
+        }),
+        // Old AI files from 1.0/1.1 left in the app's storage after the update.
+        s("OLD", "old-ai-files", prepare = { File(it, "maia_gpu_ctx.onnx").writeBytes(ByteArray(3000)); File(it, "maia3-23m-noeinsum.graph").writeBytes(ByteArray(5000)) },
+            script = { pass(1000) },
+            check = {
+                val left = listOf("maia_gpu_ctx.onnx", "maia3-23m-noeinsum.graph").filter { File(v.filesDir, it).exists() }
+                if (left.isNotEmpty()) "still in the app's files: $left" else null
+            })
     )
 }

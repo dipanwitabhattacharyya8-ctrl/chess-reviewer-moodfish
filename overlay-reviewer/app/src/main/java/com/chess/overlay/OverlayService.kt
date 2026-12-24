@@ -99,6 +99,7 @@ class OverlayService : Service() {
 
         startForegroundServiceNotification()
         BatterySwitches.load(this)
+        OldAiFiles.remove(this)
 
         if (!Settings.canDrawOverlays(this)) {
             Log.e(tag, "SYSTEM_ALERT_WINDOW permission not granted; stopping OverlayService")
