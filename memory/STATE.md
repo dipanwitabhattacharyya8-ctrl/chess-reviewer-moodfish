@@ -44,6 +44,7 @@ Updated: 2026-12-23 (`v1.3.0` shipped & tagged; Job 5e complete on both phones w
   - **Cleanup:** Both phones clean (`0` leftover procs, `adb reverse` and `/sdcard/ui*.xml` removed, HTTP server stopped). Xiaomi `screen_off_timeout=60000`, `stayon=0`, `SYSTEM_ALERT_WINDOW=allow`. OnePlus `screen_off_timeout=1800000`, `stayon=0`, `base.apk` SHA-256 `36e1f872...` verified.
 
 - **Job 6 (1.4 battery), code only, on branch `duet/1.4-battery`, not on `main` (2026-12-23):** M6 replay check + recorder, C1, C9, C10, C2+C3, one commit and one hidden switch each, all off by default. Written on a cloud computer without a phone. With every switch off the new code gives the same positions, clocks, `go` lines, text reads, log and results as `v1.3.0` in the replay check; with switches on, the same except that C1 reads less. Not yet run on a phone. Steps for agy: `memory/jobs/job6-battery-1.4.md`. `SWAP.diff`, `versionCode` and the APK are unchanged.
+- **Job 7 (1.5 fixes), code only, on branch `duet/1.5-fixes` from `duet/1.4-battery`, not on `main` (2026-12-24):** F1-F8, F10, F11, F17, Claude Code's four fixes from `fix/review-1.3.0`, F18 behind `files/bench_hooks`, old AI files deleted, and one follow-up so F6/F8 work with C2+C3 on (17 fix commits with one test or more each, plus the replay tool commit). F9 and F16 left out by the owner; T1 is Claude Code's on `main`. Written on a cloud computer without a phone. Checks run there: 24 fix tests pass (22 fail on 1.3.0, 2 can't run on it), 49 unit tests OK (`GameResultReaderTest` changed for F8), each fix against the commit before it with 0 unexplained differences, each battery switch set against the same branch with switches off 0 differences, debug APK builds without `INTERNET`. Replay against `v1.3.0`, 153 drawn games, switches off: lost games 32 -> 21, results 56 -> 61, arrows 1,671 -> 1,828, `go` lines 1,685 -> 1,859, new games 257 -> 256; every game differs from 1.3.0 because F2 looks at the start position twice. Not yet run on a phone. Steps for agy: `memory/jobs/job7-fixes-1.5.md`. `versionCode` and `SWAP.diff` unchanged.
 
 ## Running
 - Nothing running. Installed `v1.3.0` (`versionCode 6`, `36e1f872...`) on both phones (`verification/backup_v110.apk` and `verification/backup_libmfpy_engine_v120.so` kept locally).
@@ -51,7 +52,7 @@ Updated: 2026-12-23 (`v1.3.0` shipped & tagged; Job 5e complete on both phones w
 
 ## Next
 1. **`1.4` (Battery):** agy runs `memory/jobs/job6-battery-1.4.md` on both phones (branch `duet/1.4-battery`), one switch at a time; then the owner decides which switches become the default. Energy runs (incl. v3.5 preparing on vs off, `>= 5 min` per cell on a charged, unplugged phone, alternating repeats + idle/overlay-off control).
-2. **`1.5` (Final fixes):** Then stop.
+2. **`1.5` (Final fixes):** agy runs `memory/jobs/job7-fixes-1.5.md` on both phones (branch `duet/1.5-fixes`); then the owner decides on merging to `main` and the release. Then stop.
 
 ## Open Questions
 - OnePlus 13 reboot persistence of `settings_enable_monitor_phantom_procs=false` still pending manual reboot check.
