@@ -1015,6 +1015,7 @@ class ScreenBoardTracker(
         // 5. Simultaneous two-move interval
         val twoMoves = vision.inferNextBoardForTwoMoves(prev.board, detected, userIsWhite, prev.sideToMoveIsWhite)
         if (twoMoves != null) {
+            if (vision.lastPairWasRecapture) UciLogger.log("MOVE_PAIR_RECAPTURE ${twoMoves.first.uci} ${twoMoves.second.uci} (plies=${moveList.size + 2})")
             unrecognizedTransitionCount = 0
             val (firstMove, secondMove, finalBoard) = twoMoves
             val actualFirstWhite = firstMove.piece.isUpperCase()

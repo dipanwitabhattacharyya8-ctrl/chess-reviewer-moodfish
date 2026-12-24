@@ -98,6 +98,11 @@ object Fixes {
             markNow()
             setPosition(emptyList()); pass(600); setPosition(k); pass(1500)
             line("f1c4", "f8c5"); waitMove()
-        }, check = { keptGame(mark) })
+        }, check = { keptGame(mark) }),
+        // F3: the user captures and the opponent retakes on the same square before the next look.
+        s("F3", "recapture", blink = true, script = {
+            pass(1000); line("e2e4", "d7d5"); waitMove(); pass(400)
+            play("e4d5"); play("d8d5"); pass(1500)
+        }, check = { if (trackerMoves() != moves) "after exd5 Qxd5 the app has ${trackerMoves()}" else null })
     )
 }

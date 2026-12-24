@@ -711,6 +711,7 @@ class BoardVisionEngine {
         userIsWhite: Boolean,
         firstMoverIsWhite: Boolean
     ): Triple<MoveResult, MoveResult, Map<String, Char>>? {
+        lastPairWasRecapture = false
         val obs = resolveColorGrid(prevBoard, detected, userIsWhite)
         val diffs = countColorDiffs(prevBoard, detected, userIsWhite)
         if (diffs !in 2..8) return null
@@ -778,7 +779,48 @@ class BoardVisionEngine {
                 }
             }
         }
-        return null
+        return inferCaptureAndRecapture(prevBoard, detected, userIsWhite, firstMoverIsWhite, changedSquares, fromCandidates)
+    }
+
+    /** F3: true when the last pair found by [inferNextBoardForTwoMoves] was a capture and a recapture on one square. */
+    @Volatile
+    var lastPairWasRecapture = false
+        private set
+
+    /**
+     * F3: after exd5 Qxd5, d5 holds a black piece before and after, so the search above never tries it. Try the squares
+     * the second mover held and still holds: the first mover captures there and the second retakes there. Only one pair
+     * may fit; with more, nothing is guessed (as before).
+     */
+    private fun inferCaptureAndRecapture(
+        prevBoard: Map<String, Char>,
+        detected: DetectedBoard,
+        userIsWhite: Boolean,
+        firstMoverIsWhite: Boolean,
+        changedSquares: Set<String>,
+        fromCandidates: List<String>
+    ): Triple<MoveResult, MoveResult, Map<String, Char>>? {
+        lastPairWasRecapture = false
+        val targets = prevBoard.entries.filter { it.value.isUpperCase() != firstMoverIsWhite && it.key !in changedSquares }.map { it.key }
+        var found: Triple<MoveResult, MoveResult, Map<String, Char>>? = null
+        var count = 0
+        for (from in fromCandidates) {
+            val piece = prevBoard[from] ?: continue
+            for (to in targets) {
+                if ((piece == 'P' && to[1] == '8') || (piece == 'p' && to[1] == '1')) continue // no promotion guesses
+                val firstMove = MoveResult(from, to, "$from$to", piece)
+                val midBoard = ChessBoardState.applyMove(prevBoard, firstMove)
+                if (ChessBoardState.detectMove(prevBoard, midBoard, firstMoverIsWhite) == null) continue
+                val finalBoard = inferNextBoardForSingleMove(midBoard, detected, userIsWhite, !firstMoverIsWhite) ?: continue
+                val secondMove = ChessBoardState.detectMove(midBoard, finalBoard, !firstMoverIsWhite) ?: continue
+                if (secondMove.to != to) continue
+                count++
+                if (count > 1) return null
+                found = Triple(firstMove, secondMove, finalBoard)
+            }
+        }
+        if (found != null) lastPairWasRecapture = true
+        return found
     }
 
     private fun resolveColorGrid(
