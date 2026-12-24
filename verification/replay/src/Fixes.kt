@@ -55,6 +55,16 @@ object Fixes {
         }
     }
 
+    /** F8's check: no result was logged and Moodfish kept showing moves. */
+    private fun Game.falseResult(): String? {
+        val r = log().firstOrNull { it.startsWith("GAME_LOG_ADDED ") }
+        return when {
+            r != null -> "a result was logged: $r"
+            shownMove() == null -> "no arrow at the end"
+            else -> null
+        }
+    }
+
     private var mark = 0
     private var markLog = 0
     private fun Game.markNow() { mark = newGames(); markLog = log().size }
@@ -142,6 +152,24 @@ object Fixes {
         }, check = {
             val go = FakeEngine.trace.lastOrNull { it.contains(" go ") } ?: ""
             if (" wtime " !in go) "with one clock unread Moodfish was told: ${go.substringAfter(' ')}" else null
-        })
+        }),
+        // F8 (a): a series score under the board while the game runs.
+        s("F8", "series-score", script = {
+            pass(1000); line("e2e4", "e7e5"); popup = Triple("Friend 1 - 0 You", "top", 1)
+            line("g1f3", "b8c6", "f1c4", "f8c5"); waitMove()
+        }, check = { falseResult() }),
+        // F8 (b): an engine bar's "White wins 54%" while the clocks run.
+        s("F8", "eval-text", script = {
+            pass(1000); line("e2e4", "e7e5"); popup = Triple("White wins 54%", "top", 1)
+            line("g1f3", "b8c6", "f1c4", "f8c5"); waitMove()
+        }, check = { falseResult() }),
+        // F8 (c): a result was read while the clocks stood still, but play goes on; then a start position flashes.
+        s("F8", "play-goes-on", blink = true, script = {
+            pass(1000); line("e2e4", "e7e5")
+            running = false; popup = Triple("White won by resignation", "top", 1); pass(4000); popup = null; running = true
+            if (!log().any { it.startsWith("GAME_LOG_ADDED ") }) error("the result was not read")
+            line("g1f3", "b8c6"); waitMove(); pass(400); markNow()
+            glimpseStart(); line("f1c4", "f8c5"); waitMove()
+        }, check = { if (v.get(v.tracker, "gameOver") == true) "the game still counts as over after play went on" else keptGame(mark) })
     )
 }

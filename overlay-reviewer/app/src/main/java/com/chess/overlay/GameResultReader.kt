@@ -57,7 +57,9 @@ class GameResultReader(
                     cont.resume(emptyList())
                 }
         }
-        if (lines.isEmpty()) null else parseResultLines(lines, userIsWhite)
+        if (lines.isEmpty()) null else parseResultLines(lines, userIsWhite).also { found ->
+            if (found == null) bareScoreIgnored(lines)?.let { UciLogger.log("RESULT_BARE_SCORE_IGNORED score='$it'") }
+        }
     } finally {
         bitmapCopy.recycle()
     }
@@ -141,10 +143,10 @@ class GameResultReader(
             oppResignedRegex.find(norm)?.let { return buildWin("Moodfish won", it.value) }
 
             drawPhraseRegex.find(norm)?.let { return buildDraw(it.value) }
-            scoreDraw.find(norm)?.let { return buildDraw(it.value) }
-
-            scoreWhiteWin.find(norm)?.let { return buildWin(whiteWinLbl, it.value) }
-            scoreBlackWin.find(norm)?.let { return buildWin(blackWinLbl, it.value) }
+            // F8: a bare score ("Friend 1 - 0 You" is a series score) counts only with a result word on its line or next to it.
+            scoreNearResultWord(lines, scoreDraw)?.let { return buildDraw(it) }
+            scoreNearResultWord(lines, scoreWhiteWin)?.let { return buildWin(whiteWinLbl, it) }
+            scoreNearResultWord(lines, scoreBlackWin)?.let { return buildWin(blackWinLbl, it) }
 
             if (norm.contains("game abandoned")) {
                 return DetectedGameResult(
@@ -157,6 +159,34 @@ class GameResultReader(
                 )
             }
 
+            return null
+        }
+
+        private val resultWordRegex = Regex(
+            """\b(won|wins|win|victorious|victory|resign|resigns|resigned|resignation|checkmate|checkmated|mate|time|timeout|""" +
+                """flagged|draw|drawn|agreement|stalemate|repetition|abandoned|aborted|game\s+over)\b"""
+        )
+
+        private fun normLine(l: String) = l.lowercase().replace('\u2019', '\'').replace('\u00bd', '½')
+
+        /** F8: the score [regex] finds, if a line with it or the line before or after it has a result word. */
+        private fun scoreNearResultWord(lines: List<String>, regex: Regex): String? {
+            val norm = lines.map { normLine(it) }
+            for ((i, l) in norm.withIndex()) {
+                val m = regex.find(l) ?: continue
+                val near = (maxOf(0, i - 1)..minOf(norm.lastIndex, i + 1)).any { resultWordRegex.containsMatchIn(norm[it]) }
+                if (near) return m.value
+            }
+            return null
+        }
+
+        /** F8: a score that was found but left out because no result word was near it. */
+        fun bareScoreIgnored(lines: List<String>): String? {
+            val norm = lines.map { normLine(it) }
+            for (r in listOf(scoreDraw, scoreWhiteWin, scoreBlackWin)) {
+                if (scoreNearResultWord(lines, r) != null) continue
+                norm.firstNotNullOfOrNull { r.find(it)?.value }?.let { return it }
+            }
             return null
         }
 

@@ -56,6 +56,7 @@ class ScreenBoardTracker(
         private const val STARTPOS_NO_CLOCK_HOLD_MS = 5_000L
         private const val LOOKBACK_CONFIRM_MS = 3_000L
         private const val STARTPOS_CLOCKS_HOLD_MS = 3_000L
+        private const val RESULT_CONFIRM_MS = 1_000L
         private const val BOARD_NOT_FOUND_SCANS = 10
         private const val FRAME_STATS_INTERVAL_MS = 60_000L
         private val STANDARD_STARTING_SECS = longArrayOf(15, 30, 45, 60, 120, 180, 240, 300, 420, 480, 600, 900, 1200, 1800, 2700, 3600)
@@ -167,6 +168,18 @@ class ScreenBoardTracker(
     private var lastResultScanAtMs = 0L
     @Volatile
     private var resultScanInFlight = false
+    /** F8: a result read once, waiting for a second read about 1 s later before it counts. */
+    private data class ResultSighting(val key: String, val plies: Int, val atMs: Long, val myMs: Long?, val oppMs: Long?)
+    @Volatile
+    private var pendingResult: ResultSighting? = null
+    /** F8: results that play went on after, in this game: the same text later is not the result. */
+    private val falseResults = HashSet<String>()
+    /** F8: a logged result was undone by a later move, so the next result replaces that Game Log entry. */
+    private var resultReopened = false
+    /** F8: gameOver came from text read on the screen or a clock read as 0:00, not from the board. */
+    @Volatile
+    private var gameOverByText = false
+    private var lastResultKey: String? = null
     @Volatile
     private var lastNewGameJob: Job? = null
     @Volatile
@@ -370,6 +383,18 @@ class ScreenBoardTracker(
     private fun logGameResult(resultLabel: String, endedBy: String, bannerLabel: String) {
         if (resultLoggedForCurrentGame) return
         resultLoggedForCurrentGame = true
+        lastResultKey = "$resultLabel/$endedBy"
+        val reopenedId = lastLogEntryId
+        if (resultReopened && reopenedId != null) {
+            // F8: the earlier result was wrong (play went on); this one replaces it in the Game Log.
+            resultReopened = false
+            PreferencesManager.updateGameLogEntry(context, reopenedId, resultLabel, endedBy)
+            persistGame()
+            UciLogger.log("GAME_LOG_UPDATED id=$reopenedId result='$resultLabel' endedBy='$endedBy'")
+            OverlayService.instance?.showResultBannerWithFix(bannerLabel)
+            OverlayService.instance?.notifyGameLogChanged()
+            return
+        }
         val entry = PreferencesManager.appendGameLog(context, activeConfig, resultLabel, endedBy)
         lastLogEntryId = entry.id
         persistGame()
@@ -439,7 +464,7 @@ class ScreenBoardTracker(
     private fun triggerScreenResultScan(frame: ScreenFrame, bubbleRect: Rect?, arrowMask: OverlayArrowMask?, triggerReason: String) {
         if (resultScanInFlight || resultLoggedForCurrentGame || moveList.isEmpty() || !hasActiveBoard) return
         lastResultScanAtMs = System.currentTimeMillis()
-        val worth = askResultGate(frame, bubbleRect, arrowMask)
+        val worth = if (pendingResult != null) null else askResultGate(frame, bubbleRect, arrowMask)
         if (worth != null && !worth.readText && !worth.readClocks) return
         resultScanInFlight = true
 
@@ -461,7 +486,13 @@ class ScreenBoardTracker(
         trackerScope.launch {
             try {
                 val found = if (copy != null) resultReader.scanFullScreen(copy, excludes, isWhite) else null
+                if (found != null && !resultLoggedForCurrentGame && !confirmResult(found, gameMoves, strips, clockActive)) return@launch
+                if (found == null && copy != null && pendingResult != null) {
+                    UciLogger.log("RESULT_NOT_CONFIRMED text gone plies=$gameMoves")
+                    pendingResult = null
+                }
                 if (found != null && !resultLoggedForCurrentGame) {
+                    gameOverByText = true
                     UciLogger.log("RESULT_OCR_READ trigger=$triggerReason match='${found.matchedText}' label='${found.displayLabel}' raw='${found.rawText.replace('\n', ' ')}'")
                     gameOver = true
                     evaluationGeneration.incrementAndGet()
@@ -486,6 +517,7 @@ class ScreenBoardTracker(
                     if (myZero && !oppZero && (clk.oppClockMs ?: 0L) > 0L) {
                         UciLogger.log("CLOCK_ZERO_TIMEOUT side=MY(Moodfish) raw='${clk.myRawText}' opp='${clk.oppRawText}' trigger=$triggerReason")
                         gameOver = true
+                        gameOverByText = true
                         evaluationGeneration.incrementAndGet()
                         engine.requestStop()
                         lastGameStatus = "Opponent won: time out"
@@ -495,6 +527,7 @@ class ScreenBoardTracker(
                     } else if (oppZero && !myZero && (clk.myClockMs ?: 0L) > 0L) {
                         UciLogger.log("CLOCK_ZERO_TIMEOUT side=OPP raw='${clk.oppRawText}' my='${clk.myRawText}' trigger=$triggerReason")
                         gameOver = true
+                        gameOverByText = true
                         evaluationGeneration.incrementAndGet()
                         engine.requestStop()
                         lastGameStatus = "Moodfish won: time out"
@@ -507,6 +540,43 @@ class ScreenBoardTracker(
                 resultScanInFlight = false
             }
         }
+    }
+
+    /**
+     * F8: ordinary text on the page ("White wins 54%", a series score) could end the game. A result counts only when the
+     * same result is read again about 1 s later, with no move in between and no clock running.
+     */
+    private suspend fun confirmResult(found: DetectedGameResult, plies: Int, strips: ClockStrips?, clockGame: Boolean): Boolean {
+        val key = "${found.resultLabel}/${found.endedBy}"
+        val nowMs = System.currentTimeMillis()
+        if (key in falseResults) {
+            UciLogger.log("RESULT_IGNORED_PLAYED_ON label='${found.displayLabel}' match='${found.matchedText}'")
+            return false
+        }
+        val first = pendingResult
+        if (first == null || first.key != key || first.plies != plies) {
+            UciLogger.log("RESULT_SEEN_ONCE label='${found.displayLabel}' match='${found.matchedText}' plies=$plies")
+            val clk = strips?.let { clockReader.readStrips(it) }
+            pendingResult = ResultSighting(key, plies, nowMs, clk?.myClockMs, clk?.oppClockMs)
+            lastResultScanAtMs = nowMs - RESULT_SCAN_INTERVAL_MS + RESULT_CONFIRM_MS
+            return false
+        }
+        val clk = strips?.let { clockReader.readStrips(it) }
+        val seen = ResultSighting(key, plies, nowMs, clk?.myClockMs, clk?.oppClockMs)
+        if (nowMs - first.atMs < RESULT_CONFIRM_MS - 100L) {
+            lastResultScanAtMs = nowMs - RESULT_SCAN_INTERVAL_MS + RESULT_CONFIRM_MS
+            return false
+        }
+        val ran = clockGame && ((first.myMs != null && seen.myMs != null && first.myMs != seen.myMs) ||
+            (first.oppMs != null && seen.oppMs != null && first.oppMs != seen.oppMs))
+        if (ran) {
+            UciLogger.log("RESULT_NOT_CONFIRMED clocks running my=${first.myMs}->${seen.myMs} opp=${first.oppMs}->${seen.oppMs} label='${found.displayLabel}'")
+            pendingResult = seen
+            lastResultScanAtMs = nowMs - RESULT_SCAN_INTERVAL_MS + RESULT_CONFIRM_MS
+            return false
+        }
+        pendingResult = null
+        return true
     }
 
     private fun checkAndHandleTerminal(snapshot: BoardSnapshot): Boolean {
@@ -818,6 +888,11 @@ class ScreenBoardTracker(
                 pendingConfig = activeConfig
                 resultLoggedForCurrentGame = false
                 lastLogEntryId = null
+                pendingResult = null
+                falseResults.clear()
+                resultReopened = false
+                gameOverByText = false
+                lastResultKey = null
                 needsNewGame = false
                 gameOver = false
                 gameEndedOnBoard = false
@@ -1316,6 +1391,7 @@ class ScreenBoardTracker(
             startposWaitsSecondLook -> "startpos"
             midGameStartposFirstSeenMs != 0L -> "startpos_hold"
             startposClocksSince != 0L -> "startpos_clocks"
+            pendingResult != null -> "result"
             else -> null
         }
     }
@@ -1578,6 +1654,18 @@ class ScreenBoardTracker(
     private fun playedNewMove() {
         lookBackTail.clear()
         playGoesOnAfterResignation()
+        pendingResult = null
+        if (gameOver && gameOverByText && !gameEndedOnBoard) {
+            // F8: a legal move after a result read from the screen: the game was not over.
+            gameOver = false
+            gameOverByText = false
+            if (resultLoggedForCurrentGame) {
+                resultLoggedForCurrentGame = false
+                resultReopened = true
+            }
+            lastResultKey?.let { falseResults.add(it) }
+            UciLogger.log("GAME_OVER_CLEARED plies=${moveList.size} result=$lastResultKey")
+        }
     }
 
     /** F2: a move after Moodfish resigned means the game goes on, so it is guarded again like any unfinished game. */
@@ -1803,6 +1891,18 @@ class ScreenBoardTracker(
                 return@launch
             }
 
+            // F8: a result was just read once. Its arrow and message could cover that text before the second read, so the
+            // arrow waits (at most 2 s) until the result is confirmed or turns out wrong.
+            var waitedMs = 0L
+            while (pendingResult?.plies == movesSoFar.size && waitedMs < 2 * RESULT_CONFIRM_MS) {
+                if (waitedMs == 0L) UciLogger.log("ARROW_WAITS_FOR_RESULT_CHECK move=${result.bestMoveUci} plies=${movesSoFar.size}")
+                delay(100L)
+                waitedMs += 100L
+            }
+            if (waitedMs > 0L && gen != evaluationGeneration.get()) {
+                UciLogger.log("STALE_RESULT discarded gen=$gen")
+                return@launch
+            }
             val holdMs = arrowNotBeforeMs - System.currentTimeMillis()
             if (holdMs > 0L) {
                 // F4: still maybe only a look back at an earlier move.
