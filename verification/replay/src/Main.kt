@@ -92,6 +92,8 @@ object Main {
                     }
                     val failures = Sim.failures.map { it.toString() }
                     if (failures.isNotEmpty()) "app error: ${failures.first().take(300)}" else spec.check!!.invoke(g)
+                } catch (e: IllegalStateException) {
+                    e.message ?: e.toString() // error() in a test script: the condition failed part way
                 } catch (e: Throwable) {
                     "test could not run: $e"
                 }

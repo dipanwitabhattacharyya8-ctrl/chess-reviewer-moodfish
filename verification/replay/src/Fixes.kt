@@ -103,6 +103,25 @@ object Fixes {
         s("F3", "recapture", blink = true, script = {
             pass(1000); line("e2e4", "d7d5"); waitMove(); pass(400)
             play("e4d5"); play("d8d5"); pass(1500)
-        }, check = { if (trackerMoves() != moves) "after exd5 Qxd5 the app has ${trackerMoves()}" else null })
+        }, check = { if (trackerMoves() != moves) "after exd5 Qxd5 the app has ${trackerMoves()}" else null }),
+        // F4: at ply 8 the user looks back to ply 4 for a moment, then jumps to the live position.
+        s("F4", "look-back", blink = true, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5", "d2d3", "d7d6"); waitMove(); pass(400)
+            val full = moves
+            var oldArrow: String? = null
+            onTick = { if (oldArrow == null && trackerMoves().size == 4 && shownMove() != null) oldArrow = shownMove() }
+            setPosition(full.take(4)); pass(1500); setPosition(full); pass(1500)
+            onTick = null
+            markLog = log().size
+            if (oldArrow != null) error("arrow $oldArrow shown for the earlier position")
+            waitMove()
+        }, check = {
+            when {
+                trackerMoves() != moves -> "after jumping back to the live position the app has ${trackerMoves()}"
+                log().drop(markLog).any { it.startsWith("NEEDS_NEW_GAME ") } -> "the app said Needs a new game"
+                shownMove() == null -> "no arrow for the live position"
+                else -> null
+            }
+        })
     )
 }

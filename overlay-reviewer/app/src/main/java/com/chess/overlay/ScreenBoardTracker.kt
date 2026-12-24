@@ -54,6 +54,7 @@ class ScreenBoardTracker(
         private const val RESULT_SCAN_INTERVAL_MS = 3_000L
         private const val MAX_UNRECOGNIZED_SCANS = 8 // ~3.2 s effective grace (pendingBoardSignature resets each even frame, so 8 counts ≈ 16 scans)
         private const val STARTPOS_NO_CLOCK_HOLD_MS = 5_000L
+        private const val LOOKBACK_CONFIRM_MS = 3_000L
         private const val BOARD_NOT_FOUND_SCANS = 10
         private const val FRAME_STATS_INTERVAL_MS = 60_000L
         private val STANDARD_STARTING_SECS = longArrayOf(15, 30, 45, 60, 120, 180, 240, 300, 420, 480, 600, 900, 1200, 1800, 2700, 3600)
@@ -143,6 +144,8 @@ class ScreenBoardTracker(
     private var startposGuardLogged = false
     private var pendingBoardSignature: String? = null
     private var lastFrameBoardBounds: Rect? = null
+    /** F4: moves taken off by a look back (or a takeback), with their positions, until another move is played. */
+    private val lookBackTail = ArrayList<Pair<String, BoardSnapshot>>()
     /** F6: the last picture of the screen, to look at again when no new one comes while something waits on it. */
     private var lastPicture: Bitmap? = null
     private var stillRecheckLogged: String? = null
@@ -727,7 +730,7 @@ class ScreenBoardTracker(
                             engine.requestStop()
                             unrecognizedTransitionCount = 0
                             val tag = if (moverIsWhite == userIsWhite) "MOVE_USER" else "MOVE_OPP"
-                            playGoesOnAfterResignation()
+                            playedNewMove()
                             UciLogger.log("$tag ${repMove.uci} (ply=${moveList.size + 1}) [repetition to startpos, same game]")
                             val nextSnap = advanceSnapshot(prev, repMove, nextSideIsWhite = !moverIsWhite, actualBoard = singleNext)
                             recordMoveAndSnapshot(repMove.uci, nextSnap)
@@ -930,6 +933,35 @@ class ScreenBoardTracker(
             }
         }
 
+        // F4: back to the longer game after a look back: put the taken-off moves back instead of losing the game.
+        if (lookBackTail.isNotEmpty()) {
+            var j = -1
+            for (k in lookBackTail.indices.reversed()) {
+                if (vision.matchesObservedColors(lookBackTail[k].second.board, detected, userIsWhite)) { j = k; break }
+            }
+            if (j >= 0) {
+                UciLogger.log("LOOKBACK_FORWARD restored=${j + 1} plies=${moveList.size + j + 1}")
+                evaluationGeneration.incrementAndGet()
+                engine.requestStop()
+                unrecognizedTransitionCount = 0
+                val back = lookBackTail.subList(0, j + 1).toList()
+                lookBackTail.subList(0, j + 1).clear()
+                for ((uci, snap) in back) recordMoveAndSnapshot(uci, snap)
+                OverlayService.instance?.clearReview()
+                val snapNow = currentSnapshot!!
+                if (!checkAndHandleTerminal(snapNow)) {
+                    if (snapNow.sideToMoveIsWhite == userIsWhite) {
+                        val strips = clockReader.captureStrips(frame, boardBounds, bubbleRect)
+                        evaluateCurrentTurnAsync(snapNow, moveList.toList(), activeConfig, strips)
+                    } else {
+                        lastGameStatus = "Waiting for opponent (ply ${moveList.size})"
+                        emitStatus()
+                    }
+                }
+                return
+            }
+        }
+
         // 3. Single move detection runs BEFORE Undo so legal repetitions (e.g. Nf3 Nf6 Ng1) are recorded as moves (fixes M5)
         val moverIsWhite = prev.sideToMoveIsWhite
         val singleNext = vision.inferNextBoardForSingleMove(
@@ -950,7 +982,7 @@ class ScreenBoardTracker(
                     }
                     evaluationGeneration.incrementAndGet()
                     engine.requestStop()
-                    playGoesOnAfterResignation()
+                    playedNewMove()
                     UciLogger.log("MOVE_USER ${move.uci} (ply=${moveList.size + 1})")
                     val nextSnap = advanceSnapshot(prev, move, nextSideIsWhite = !userIsWhite, actualBoard = singleNext)
                     recordMoveAndSnapshot(move.uci, nextSnap)
@@ -964,7 +996,7 @@ class ScreenBoardTracker(
                 } else {
                     evaluationGeneration.incrementAndGet()
                     engine.requestStop()
-                    playGoesOnAfterResignation()
+                    playedNewMove()
                     UciLogger.log("MOVE_OPP ${move.uci} (ply=${moveList.size + 1})")
                     val nextSnap = advanceSnapshot(prev, move, nextSideIsWhite = userIsWhite, actualBoard = singleNext)
                     recordMoveAndSnapshot(move.uci, nextSnap)
@@ -986,6 +1018,11 @@ class ScreenBoardTracker(
         if (undoIdx != -1) {
             unrecognizedTransitionCount = 0
             val popped = history.size - 1 - undoIdx
+            // F4: keep what was taken off, in case this is only a look back at an earlier move.
+            if (history.size == moveList.size + 1) {
+                lookBackTail.addAll(0, (undoIdx until moveList.size).map { i -> moveList[i] to history[i + 1] })
+                UciLogger.log("LOOKBACK_KEPT plies=$undoIdx kept=${lookBackTail.size}")
+            }
             UciLogger.log("UNDO detected: popping $popped ply (remaining=$undoIdx)")
             evaluationGeneration.incrementAndGet()
             engine.requestStop()
@@ -1007,7 +1044,9 @@ class ScreenBoardTracker(
 
             if (restored.sideToMoveIsWhite == userIsWhite) {
                 val strips = clockReader.captureStrips(frame, boardBounds, bubbleRect)
-                evaluateCurrentTurnAsync(restored, moveList.toList(), activeConfig, strips)
+                // F4: no arrow for an earlier position until the takeback has held for 3 s.
+                val holdUntil = if (lookBackTail.isNotEmpty()) System.currentTimeMillis() + LOOKBACK_CONFIRM_MS else 0L
+                evaluateCurrentTurnAsync(restored, moveList.toList(), activeConfig, strips, arrowNotBeforeMs = holdUntil)
             }
             return
         }
@@ -1030,7 +1069,7 @@ class ScreenBoardTracker(
             val finalSnap = advanceSnapshot(midSnap, secondMove, nextSideIsWhite = actualFirstWhite, actualBoard = finalBoard)
             recordMoveAndSnapshot(firstMove.uci, midSnap)
             recordMoveAndSnapshot(secondMove.uci, finalSnap)
-            playGoesOnAfterResignation()
+            playedNewMove()
             UciLogger.log("MOVE_PAIR ${firstMove.uci} ${secondMove.uci} (plies=${moveList.size})")
             OverlayService.instance?.clearReview()
 
@@ -1169,6 +1208,7 @@ class ScreenBoardTracker(
 
         moveList.clear()
         moveList.addAll(resumedMoves)
+        lookBackTail.clear()
         history.clear()
         history.addAll(rebuiltHistory)
         currentSnapshot = cur
@@ -1197,6 +1237,7 @@ class ScreenBoardTracker(
         currentSnapshot = null
         history.clear()
         moveList.clear()
+        lookBackTail.clear()
         pendingSavedGame = null
         pendingSavedSnapshot = null
         unrecognizedTransitionCount = 0
@@ -1451,6 +1492,7 @@ class ScreenBoardTracker(
         history.clear()
         history.addLast(snap)
         moveList.clear()
+        lookBackTail.clear()
         PreferencesManager.clearActiveGame(context)
         return if (newEngineGame) {
             val cfg = activeConfig
@@ -1487,6 +1529,12 @@ class ScreenBoardTracker(
             enPassantTarget = nextEp,
             fullmoveNumber = nextFullmove
         )
+    }
+
+    /** A move was played that is not one coming back from a look back. */
+    private fun playedNewMove() {
+        lookBackTail.clear()
+        playGoesOnAfterResignation()
     }
 
     /** F2: a move after Moodfish resigned means the game goes on, so it is guarded again like any unfinished game. */
@@ -1535,7 +1583,8 @@ class ScreenBoardTracker(
         configForGame: EngineConfig,
         strips: ClockStrips?,
         waitForNewGameJob: Job? = lastNewGameJob,
-        preReadClock: ClockReading? = null
+        preReadClock: ClockReading? = null,
+        arrowNotBeforeMs: Long = 0L
     ) {
         // Strictly never ask Moodfish for a move on the opponent's turn (fixes M1)
         if (snapshot.sideToMoveIsWhite != userIsWhite) {
@@ -1694,6 +1743,16 @@ class ScreenBoardTracker(
                 return@launch
             }
 
+            val holdMs = arrowNotBeforeMs - System.currentTimeMillis()
+            if (holdMs > 0L) {
+                // F4: still maybe only a look back at an earlier move.
+                UciLogger.log("LOOKBACK_ARROW_HELD move=${result.bestMoveUci} plies=${movesSoFar.size} waitMs=$holdMs")
+                delay(holdMs)
+                if (gen != evaluationGeneration.get()) {
+                    UciLogger.log("STALE_RESULT discarded gen=$gen")
+                    return@launch
+                }
+            }
             lastGameStatus = "Moodfish's move: ${result.bestMoveUci}"
             UciLogger.log("SHOW_MOVE ${result.bestMoveUci} plies=${movesSoFar.size} clock=${clockArgs != null}")
             val rev = MoveReview(result.from, result.to, result.bestMoveUci, resigned = false, boardSnapshot = HashMap(snapshot.board), userIsWhite = userIsWhite)
