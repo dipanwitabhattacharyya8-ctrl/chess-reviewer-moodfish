@@ -108,6 +108,8 @@ object Fixes {
     private fun Game.chipSocket(): String? = chip().javaClass.getMethod("getActiveSocketPath").invoke(chip()) as String?
     private fun Game.stubLog(): List<String> = File(v.filesDir, "maia_stub.log").let { if (it.exists()) it.readLines() else emptyList() }
 
+    private val GRAPH = ByteArray(200_000) { (it * 31 + it / 977).toByte() }
+
     private var mark = 0
     private var launched: FakeEngine? = null
     private var markLog = 0
@@ -258,6 +260,18 @@ object Fixes {
             callSuspend(e, "startEngine", v.get(v.tracker, "activeConfig"))
             old.javaClass.getMethod("stopEngine").invoke(old)
             pass(500)
-        }, check = { if (chipSocket() == null) "the old engine's shutdown stopped the new engine's AI chip server (stand-in log: ${stubLog()})" else null })
+        }, check = { if (chipSocket() == null) "the old engine's shutdown stopped the new engine's AI chip server (stand-in log: ${stubLog()})" else null }),
+        // Claude Code's fix 3 (a): a cut-off copy of the AI chip's graph from an interrupted first start.
+        s("CC3", "cut-off-graph", aiChip = true, assets = chipAssets(GRAPH),
+            prepare = { File(it, "maia3-79m-split-nopow.graph").writeBytes(GRAPH.copyOf(GRAPH.size / 2)) }, script = { pass(1500) },
+            check = {
+                val f = File(v.filesDir, "maia3-79m-split-nopow.graph")
+                if (!f.readBytes().contentEquals(GRAPH)) "the graph in the app's files has ${f.length()} of ${GRAPH.size} bytes" else null
+            }),
+        // Claude Code's fix 3 (b): a damaged compiled cache.
+        s("CC3", "damaged-cache", aiChip = true, assets = chipAssets(GRAPH),
+            prepare = { File(it, "maia3-79m-split-nopow.graph").writeBytes(GRAPH); File(it, "maia79_snp_htp_fp16.onnx").writeText("BAD") },
+            script = { pass(1500) },
+            check = { if (chipSocket() == null) "the AI chip fell back to the CPU (${log().filter { it.startsWith("AI_CHIP") }})" else null })
     )
 }
