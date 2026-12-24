@@ -90,6 +90,24 @@ object Fixes {
         return k.newInstance(android.content.Context(), null)
     }
 
+    /** The app's assets plus stand-in AI chip graphs, so the AI chip can start with the stand-in library. */
+    private fun chipAssets(graph: ByteArray = ByteArray(4096) { (it * 7).toByte() }): (File) -> File = { dir ->
+        dir.deleteRecursively()
+        val src = File(System.getProperty("replay.assets") ?: error("replay.assets not set"))
+        src.copyRecursively(dir, overwrite = true)
+        File(dir, "maia3-79m-split-nopow.graph").writeBytes(graph)
+        File(dir, "maia3-23m-ponder-split-nopow.graph").writeBytes(graph)
+        dir
+    }
+
+    private fun Game.chip(): Any {
+        val c = v.loader.loadClass("com.chess.overlay.MaiaQnnServer")
+        return c.getField("INSTANCE").get(null)
+    }
+
+    private fun Game.chipSocket(): String? = chip().javaClass.getMethod("getActiveSocketPath").invoke(chip()) as String?
+    private fun Game.stubLog(): List<String> = File(v.filesDir, "maia_stub.log").let { if (it.exists()) it.readLines() else emptyList() }
+
     private var mark = 0
     private var launched: FakeEngine? = null
     private var markLog = 0
@@ -229,6 +247,17 @@ object Fixes {
             callSuspend(e, "startEngine", cfg)
             pass(500)
             launched = SimProcessBuilder.last
-        }, check = { if (launched?.isAlive == true) "an engine launched during the stop is still running" else null })
+        }, check = { if (launched?.isAlive == true) "an engine launched during the stop is still running" else null }),
+        // Claude Code's fix 2 (CHECK-1.3 F19, second half): the overlay is stopped and started again quickly, and the old
+        // engine's shutdown runs after the new engine has started the AI chip's server.
+        s("CC2", "old-engine-stops-new-chip", aiChip = true, assets = chipAssets(), script = {
+            pass(1500)
+            if (chipSocket() == null) error("the AI chip did not start with the stand-in library: ${stubLog()} ${log().filter { it.startsWith("AI_CHIP") }}")
+            val old = v.get(v.tracker, "engine")!!
+            val e = newEngine()
+            callSuspend(e, "startEngine", v.get(v.tracker, "activeConfig"))
+            old.javaClass.getMethod("stopEngine").invoke(old)
+            pass(500)
+        }, check = { if (chipSocket() == null) "the old engine's shutdown stopped the new engine's AI chip server (stand-in log: ${stubLog()})" else null })
     )
 }

@@ -37,6 +37,26 @@ object MaiaQnnServer {
     var activePonderSocketPath: String? = null
         private set
 
+    private var startCount = 0L // guarded by `this`
+
+    /** Starts the move server and returns its socket path with a token for [stopIfOwner]. */
+    fun startOwned(context: Context): Pair<String?, Long> = synchronized(this) {
+        val path = start(context)
+        path to startCount
+    }
+
+    /** Stops the servers only if nobody has started a newer one since [owner] was handed out. */
+    fun stopIfOwner(owner: Long) {
+        synchronized(this) {
+            if (owner == startCount) {
+                UciLogger.log("AI_CHIP_STOP_OWNER owner=$owner")
+                stop()
+            } else {
+                UciLogger.log("AI_CHIP_STOP_SKIPPED owner=$owner newer=$startCount")
+            }
+        }
+    }
+
     private fun ensureLibraryLoaded() {
         if (!libLoaded) {
             synchronized(this) {
@@ -127,6 +147,7 @@ object MaiaQnnServer {
         extraOpts: String = ""
     ): String? {
         synchronized(this) {
+            startCount++
             stopMoveLocked()
             return try {
                 ensureLibraryLoaded()

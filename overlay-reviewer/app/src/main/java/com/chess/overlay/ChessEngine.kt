@@ -74,6 +74,9 @@ class ChessEngine(
     private var advertisedOptions: Set<String> = emptySet()
     @Volatile
     private var lastAppliedConfig: EngineConfig? = null
+    // Which MaiaQnnServer start belongs to this engine (null = none); teardown may only stop its own.
+    @Volatile
+    private var aiChipOwner: Long? = null
     @Volatile
     var currentState: EngineState = EngineState.NOT_RUNNING
         private set
@@ -158,7 +161,8 @@ class ChessEngine(
             pb.environment()["XDG_DATA_HOME"] = xdgDataDir.absolutePath
             val aiChipEnabled = PreferencesManager.isAiChipEnabled(context) || File(context.filesDir, "enable_ai_chip").exists()
             if (aiChipEnabled) {
-                val sockPath = MaiaQnnServer.start(context)
+                val (sockPath, owner) = MaiaQnnServer.startOwned(context)
+                aiChipOwner = owner
                 if (sockPath != null) {
                     pb.environment()["MOODFISH_MAIA_SOCK"] = sockPath
                     UciLogger.log("AI_CHIP_ACTIVE sock=$sockPath backend=qnn-htp-fp16 model=maia3-79m")
@@ -806,7 +810,8 @@ class ChessEngine(
             try { out?.close() } catch (_: Exception) {}
         }
         try { inp?.close() } catch (_: Exception) {}
-        MaiaQnnServer.stop()
+        aiChipOwner?.let { MaiaQnnServer.stopIfOwner(it) }
+        aiChipOwner = null
     }
 
     private fun extractPid(proc: Process?): Int? {

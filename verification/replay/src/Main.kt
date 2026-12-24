@@ -16,6 +16,7 @@ object Main {
         val part = o["part"]?.split("/")?.map { it.toInt() } ?: listOf(0, 1)
         o["recording"]?.let { exitProcess(if (Recording.check(File(it), base, new, work, assets, sets)) 0 else 1) }
         o["maia-stub"]?.let { VariantLoader.maiaStub = File(it) }
+        System.setProperty("replay.assets", assets.path)
         if (o["what"] == "fixes") exitProcess(fixTests(o, base, new, work, assets, part))
         val specs = Scenarios.pick(o["what"] ?: "all").filterIndexed { i, s -> i % part[1] == part[0] && (o["only"] == null || s.name.contains(o["only"]!!)) }
         var bad = 0
