@@ -12,8 +12,8 @@ import kotlin.coroutines.Continuation
 import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
 
 /** One version of the app with one set of switches, started on the stand-in phone. */
-class Variant(val name: String, classes: File, val filesDir: File, w: Int, h: Int, dpi: Int, flags: List<String>, assets: File, prefs: Map<String, Any>) {
-    private val loader = VariantLoader(classes, Variant::class.java.classLoader)
+class Variant(val name: String, classes: File, val filesDir: File, w: Int, h: Int, dpi: Int, flags: List<String>, assets: File, prefs: Map<String, Any>, aiChip: Boolean = false) {
+    val loader = VariantLoader(classes, Variant::class.java.classLoader)
     val ocr = FakeOcr()
     val windows = WindowManager(w, h)
     private val serviceClass = loader.loadClass("com.chess.overlay.OverlayService")
@@ -21,6 +21,8 @@ class Variant(val name: String, classes: File, val filesDir: File, w: Int, h: In
     val tracker: Any
     private val capture: java.lang.reflect.Method
     val logLines = mutableListOf<Pair<Long, String>>()
+    /** Every line the app logged, with the virtual time it was logged at (the log file has real time). */
+    val timedLog = mutableListOf<Pair<Long, String>>()
 
     init {
         val phone = Context.Phone()
@@ -32,13 +34,16 @@ class Variant(val name: String, classes: File, val filesDir: File, w: Int, h: In
         phone.assets = android.content.res.AssetManager(assets)
         phone.services["window"] = windows
         phone.services["media_projection"] = android.media.projection.MediaProjectionManager()
-        phone.prefs["moodfish_ai_chip"] = false
+        phone.prefs["moodfish_ai_chip"] = aiChip
         phone.prefs.putAll(prefs)
         Context.phone = phone
         for (f in flags) File(filesDir, f).writeText("")
         com.google.mlkit.vision.text.TextRecognition.shared = ocr
         android.os.Looper.queue = Sim.mainQueue
-        android.util.Log.sink = java.util.function.BiConsumer { t, m -> if (t == "ScreenBoardTracker" && m.startsWith("Error")) Sim.failures.add(RuntimeException(m)) }
+        android.util.Log.sink = java.util.function.BiConsumer { t, m ->
+            if (t == "ScreenBoardTracker" && m.startsWith("Error")) Sim.failures.add(RuntimeException(m))
+            if (t == "MoodfishEngine") synchronized(timedLog) { timedLog.add(Sim.now to m) }
+        }
         android.graphics.Bitmap.bytesMoved = 0
         FakeEngine.trace.clear()
 

@@ -27,20 +27,33 @@ class Spec(
     val ocrDelayMs: Long = 0,
     /** Named steps run instead of the random game. */
     val script: (Game.() -> Unit)? = null,
-    val prefs: Map<String, Any> = emptyMap()
+    val prefs: Map<String, Any> = emptyMap(),
+    /** For a fix test: which fix, and what must hold at the end (null when it holds, else what went wrong). */
+    val fix: String? = null,
+    val check: (Game.() -> String?)? = null,
+    /** Why the test can't run on the base version at all, if it can't (then it runs on the new code only). */
+    val noBase: String? = null,
+    /** The app's AI chip setting. On only in fix tests, with the stand-in chip library. */
+    val aiChip: Boolean = false,
+    /** Runs on the app's files folder before the app starts, for fix tests. */
+    val prepare: ((java.io.File) -> Unit)? = null,
+    /** Another assets folder for the app, made in the given work folder, for fix tests. */
+    val assets: ((java.io.File) -> java.io.File)? = null
 )
 
 /** Runs one [Spec] against one [Variant] and writes down everything that must be equal between versions. */
-class Game(val spec: Spec, private val classes: File, private val dir: File, private val flags: List<String>, private val assets: File) {
+class Game(val spec: Spec, val classes: File, private val dir: File, private val flags: List<String>, private val assets: File) {
     val rnd = Random(spec.seed)
     val boardSize = spec.w - 2 * spec.margin
-    val top = (spec.h * 0.33).toInt()
+    var top = (spec.h * 0.33).toInt()
+        private set
     val page = Screen(spec.w, spec.h, top, Theme.ALL[spec.theme], spec.margin, boardSize)
     private val sq = page.sq
     private val stride = (spec.w + spec.rowPad) * 4
     private val buf = SimImage.alloc(spec.w, spec.h, stride)
     private val comp = IntArray(spec.w * spec.h)
     lateinit var v: Variant
+    private var assetDir = assets
     val trace = mutableListOf<String>()
     var ticks = 0
     var frames = 0
@@ -52,6 +65,8 @@ class Game(val spec: Spec, private val classes: File, private val dir: File, pri
     var oppMs = spec.clockMs ?: 0L
     var running = false
     var clockHidden = false
+    /** Only the opponent's clock can't be read (covered or misread). */
+    var oppClockHidden = false
     private var turnStart = 0L
     var popup: Triple<String, String, Int>? = null // text, place, id
     var boardGone = false
@@ -75,6 +90,28 @@ class Game(val spec: Spec, private val classes: File, private val dir: File, pri
     private fun clockText(ms: Long): String {
         val s = ms / 1000
         return if (s < 20) "0:%02d.%d".format(s, ms % 1000 / 100) else "%d:%02d".format(s / 60, s % 60)
+    }
+
+    private fun y(mine: Boolean, yTop: Int, yBot: Int) = if (mine) yBot else yTop
+
+    /** Scrolls the page: the board and everything around it move down by [dy] pixels. */
+    fun scroll(dy: Int) {
+        top += dy
+        page.boardTop = top
+        drawn["shape"] = "scrolled $top"
+        page.fill(0, 0, spec.w, spec.h, page.theme.page)
+        drawn.keys.retainAll(setOf("shape"))
+    }
+
+    /** Stops the overlay and starts it again on the same files and settings, like the user would. */
+    fun restartOverlay() {
+        val prefs = HashMap(android.content.Context.phone.prefs)
+        prefs.remove("moodfish_ai_chip")
+        (v.get(v.tracker, "trackerJob") as kotlinx.coroutines.Job).cancel()
+        Sim.drain()
+        v.finish()
+        v = Variant(spec.name, classes, dir, spec.w, spec.h, spec.dpi, flags, assetDir, spec.prefs + prefs, spec.aiChip)
+        lastKey = ""
     }
 
     private fun drawPage() {
@@ -110,6 +147,7 @@ class Game(val spec: Spec, private val classes: File, private val dir: File, pri
             page.text(12, yBot, small, "Me 1510", white, th.page)
         }
         if (spec.clockMs != null && !clockHidden) for (mine in listOf(false, true)) {
+            if (!mine && oppClockHidden) { region("clock$mine", "hidden") { page.fill(spec.w - (sq * 1.9).toInt(), y(mine, yTop, yBot) - size / 4, spec.w, y(mine, yTop, yBot) + size + size / 4, th.page) }; continue }
             val t = clockText(left(mine)); val y = if (mine) yBot else yTop
             val on = running && (pos.white == userWhite) == mine
             region("clock$mine", "$t$on") {
@@ -143,7 +181,7 @@ class Game(val spec: Spec, private val classes: File, private val dir: File, pri
     /** One 200 ms step of the capture loop. */
     fun tick() {
         ticks++
-        val shown = if (spec.clockMs != null && !clockHidden) clockText(left(true)) + clockText(left(false)) else ""
+        val shown = if (spec.clockMs != null && !clockHidden) clockText(left(true)) + (if (oppClockHidden) "" else clockText(left(false))) else ""
         Sim.advanceTo(Sim.now + 200 + ticks * 7 % 23)
         drawPage()
         val key = "${page.version}|$shown|${v.overlayKey()}"
@@ -192,7 +230,9 @@ class Game(val spec: Spec, private val classes: File, private val dir: File, pri
         Sim.reset(1_766_000_000_000L + spec.seed * 1000)
         dir.deleteRecursively()
         FakeEngine.script = ThinkingEngine(spec.seed, spec.quick)
-        v = Variant(spec.name, classes, dir, spec.w, spec.h, spec.dpi, flags, assets, spec.prefs)
+        assetDir = spec.assets?.invoke(File(dir.parentFile, "assets-${spec.name}")) ?: assets
+        spec.prepare?.invoke(dir.also { it.mkdirs() })
+        v = Variant(spec.name, classes, dir, spec.w, spec.h, spec.dpi, flags, assetDir, spec.prefs, spec.aiChip)
         v.ocr.delayMs = spec.ocrDelayMs
         val s = spec.script
         if (s != null) s() else randomGame()

@@ -53,7 +53,7 @@ def newest(paths):
     return max((p.stat().st_mtime for p in paths), default=0)
 
 
-def compile_all(build, lib):
+def compile_all(build, lib, base_ref=BASE_COMMIT):
     compiler = jars(lib, "kotlin-compiler-embeddable", "kotlin-stdlib", "kotlin-script-runtime", "kotlin-reflect",
                     "kotlinx-coroutines-core-jvm", "trove4j", "annotations", "kotlin-daemon-embeddable")
     libs = jars(lib, "kotlin-stdlib", "kotlinx-coroutines-core-jvm", "annotations")
@@ -83,21 +83,38 @@ def compile_all(build, lib):
         run(["javac", "-nowarn", "-Xlint:none", "-d", stand, *java_in], "Compiling the stand-in phone")
         (stand / ".done").write_text("")
 
-    base_src = build / "src-1.3.0"
+    commit = subprocess.check_output(["git", "-C", str(REPO), "rev-parse", "--short", base_ref + "^{commit}"], text=True).strip()
+    tag = "1.3.0" if base_ref == BASE_COMMIT else commit
+    base_src = build / f"src-{tag}"
     if not base_src.exists():
         base_src.mkdir(parents=True)
-        names = subprocess.check_output(["git", "-C", str(REPO), "ls-tree", "--name-only", f"{BASE_COMMIT}:overlay-reviewer/app/src/{PKG}"], text=True).split()
+        names = subprocess.check_output(["git", "-C", str(REPO), "ls-tree", "--name-only", f"{commit}:overlay-reviewer/app/src/{PKG}"], text=True).split()
         for n in names:
-            (base_src / n).write_bytes(subprocess.check_output(["git", "-C", str(REPO), "show", f"{BASE_COMMIT}:overlay-reviewer/app/src/{PKG}/{n}"]))
+            (base_src / n).write_bytes(subprocess.check_output(["git", "-C", str(REPO), "show", f"{commit}:overlay-reviewer/app/src/{PKG}/{n}"]))
     pick = lambda d: [p for p in sorted(d.glob("*.kt")) if p.name not in SKIP] + [shell]
     harness = sorted((HERE / "src").glob("*"))
     with ThreadPoolExecutor(3) as ex:
-        jobs = [ex.submit(kotlin, build / "app-1.3.0", pick(base_src), [stand], []),
+        jobs = [ex.submit(kotlin, build / f"app-{tag}", pick(base_src), [stand], []),
                 ex.submit(kotlin, build / "app-new", pick(APP / PKG), [stand], []),
                 ex.submit(kotlin, build / "harness", harness, [stand], harness)]
         for j in jobs:
             j.result()
-    return [build / "harness", stand] + libs
+    return [build / "harness", stand] + libs, build / f"app-{tag}"
+
+
+def maia_stub(build):
+    """The stand-in AI chip library for the fix tests. Needs a C compiler and the JDK's JNI headers; without them those tests say so."""
+    src = HERE / "native/maia_stub.c"
+    out = build / "libmaia_stub.so"
+    if out.exists() and out.stat().st_mtime > src.stat().st_mtime:
+        return out
+    java_home = Path(os.path.realpath(shutil.which("javac") or "")).parent.parent
+    cc = shutil.which("gcc") or shutil.which("cc") or shutil.which("clang")
+    if not cc or not (java_home / "include/jni.h").exists():
+        print("No C compiler or JNI headers: the AI chip fix tests will not run.")
+        return None
+    run([cc, "-shared", "-fPIC", "-O1", "-o", out, f"-I{java_home}/include", f"-I{java_home}/include/linux", src], "Building the stand-in AI chip library")
+    return out
 
 
 def unit(build, lib, cp):
@@ -115,7 +132,9 @@ def unit(build, lib, cp):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--what", default="all", choices=["all", "quick", "named", "phones", "random"])
+    ap.add_argument("--what", default="all", choices=["all", "quick", "named", "phones", "random", "fixes"])
+    ap.add_argument("--base", default=BASE_COMMIT, help="git commit to compare with (default: 1.3.0); for one fix, the commit before it")
+    ap.add_argument("--show-fixed", action="store_true", help="also print the differences a fix makes on purpose")
     ap.add_argument("--sets", help="comma list of switch sets, e.g. off,all (default: every set)")
     ap.add_argument("--only", help="run only games whose name contains this")
     ap.add_argument("--recording", help="a folder recorded on a phone")
@@ -125,14 +144,20 @@ def main():
     a = ap.parse_args()
     build = HERE / "build"
     lib = gradle_lib()
-    cp = compile_all(build, lib)
+    cp, base_classes = compile_all(build, lib, a.base)
     if a.unit:
         unit(build, lib, cp)
-    base = ["java", "-Xmx2500m", "-Djava.awt.headless=true", "-cp", os.pathsep.join(map(str, cp)), "replay.Main", "--base", build / "app-1.3.0",
+    base = ["java", "-Xmx2500m", "-Djava.awt.headless=true", "-cp", os.pathsep.join(map(str, cp)), "replay.Main", "--base", base_classes,
             "--new", build / "app-new", "--work", build / "work", "--assets", APP / "main/assets"]
     for k in ("sets", "only", "recording"):
         if getattr(a, k):
             base += [f"--{k}", str(Path(a.recording).resolve()) if k == "recording" else getattr(a, k)]
+    if a.show_fixed:
+        base += ["--show-fixed", "1"]
+    if a.what == "fixes":
+        stub = maia_stub(build)
+        if stub:
+            base += ["--maia-stub", stub]
     if a.self_test:
         out = subprocess.run([str(c) for c in base + ["--what", "all", "--only", a.only or "xiaomi-17", "--record", "1"]], capture_output=True, text=True).stdout
         rec = re.search(r"RECORDED (.*)", out)
@@ -143,24 +168,24 @@ def main():
         a.recording = shutil.copytree(rec[1], build / "work/self-test", dirs_exist_ok=True)
         base = [x for x in base if x not in ("--only", a.only)] + ["--recording", a.recording]
     # Every game leaves its app's blocked threads behind, with their pictures. So a Java process plays a few games only.
-    n = 1 if a.recording else {"all": 28, "random": 20, "quick": 8, "named": 5, "phones": 5}[a.what]
+    n = 1 if a.recording else {"all": 28, "random": 20, "quick": 8, "named": 5, "phones": 5, "fixes": 4}[a.what]
 
     def part(i):
         p = subprocess.run([str(c) for c in base + ["--what", a.what, "--part", f"{i}/{n}"]], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         if not a.recording:
-            print("".join(l + "\n" for l in p.stdout.splitlines() if not re.match(r"Picked up|TOTAL |CASES ", l)), end="", flush=True)
+            print("".join(l + "\n" for l in p.stdout.splitlines() if not re.match(r"Picked up|TOTAL |(FIX)?CASES ", l)), end="", flush=True)
         return p
 
     with ThreadPoolExecutor(1 if a.recording else a.jobs) as ex:
         procs = list(ex.map(part, range(n)))
     outs = [p.stdout for p in procs]
-    totals, cases, bad = {}, 0, 0
+    totals, cases, bad, fixed = {}, 0, 0, 0
     for o in outs:
         for l in o.splitlines():
             if l.startswith("Picked up"):
                 continue
             m = re.match(r"TOTAL (\S+) (.*)", l)
-            c = re.match(r"CASES (\d+) BAD (\d+)", l)
+            c = re.match(r"(?:FIX)?CASES (\d+) BAD (\d+)(?: FIXED (\d+))?", l)
             if m:
                 t = totals.setdefault(m[1], {})
                 for k, v in (x.split("=") for x in m[2].split()):
@@ -168,16 +193,20 @@ def main():
             elif re.match(r"CASES", l) is None and a.recording:
                 print(l)
             elif c:
-                cases += int(c[1]); bad += int(c[2])
+                cases += int(c[1]); bad += int(c[2]); fixed += int(c[3] or 0)
     if a.recording:
         print("\nPASS" if procs[0].returncode == 0 else "\nFAIL")
         sys.exit(procs[0].returncode)
     print()
     for k, t in totals.items():
         print(f"{k:8} " + "  ".join(f"{a}={b}" for a, b in t.items()))
-    crashed = [i for i, p in enumerate(procs) if p.returncode not in (0, 1) or "\nCASES " not in p.stdout]
+    crashed = [i for i, p in enumerate(procs) if p.returncode not in (0, 1) or not re.search(r"\n(FIX)?CASES ", p.stdout)]
     ok = bad == 0 and not crashed and cases > 0
-    print(f"\n{'PASS' if ok else 'FAIL'}: {cases} games, {bad} differences" + (f", but parts {crashed} of {n} crashed" if crashed else ""))
+    if a.what == "fixes":
+        print(f"\n{'PASS' if ok else 'FAIL'}: {cases} fix tests, {bad} bad" + (f", but parts {crashed} of {n} crashed" if crashed else ""))
+    else:
+        print(f"\n{'PASS' if ok else 'FAIL'}: {cases} games, {bad} differences no fix explains, {fixed} games changed on purpose by a fix"
+              + (f", but parts {crashed} of {n} crashed" if crashed else ""))
     sys.exit(0 if ok else 1)
 
 

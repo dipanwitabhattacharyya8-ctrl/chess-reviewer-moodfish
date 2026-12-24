@@ -5,6 +5,8 @@ class Result(g: Game) {
     val state = g.trace.toList()
     val engine = FakeEngine.trace.toList()
     val uci = g.v.uciLog().map { it.replace(g.v.filesDir.path, "FILES") }
+    /** Log lines with the virtual time they were written; engine chatter is left out (C9 holds it back from logcat). */
+    val timed = synchronized(g.v.timedLog) { g.v.timedLog.filter { !chatter(it.second) }.map { it.first to it.second.replace(g.v.filesDir.path, "FILES") } }
     val games = g.v.gameLog()
     val pictures = g.v.ocr.seen.toList()
     val calls = g.v.ocr.calls
@@ -13,26 +15,55 @@ class Result(g: Game) {
     val bytes = android.graphics.Bitmap.bytesMoved
     val ticks = g.ticks
     val frames = g.frames
+    val endTime = Sim.now
     val failures = Sim.failures.map { it.toString() }
     val goLines = engine.count { it.contains(" go ") }
+
+    private fun chatter(m: String) = m.startsWith("<<< info ") || m.startsWith("<<< option ") || m.startsWith("<<< id ")
+}
+
+/**
+ * Lines that a 1.5 fix writes to the log at the moment its new behaviour starts, so that the replay check can tell a
+ * difference the fix makes on purpose from one it does not explain. A difference is explained only when the first thing
+ * that differs is one of these lines and nothing else differs before it was written.
+ */
+object Markers {
+    val BY_FIX: Map<String, List<String>> = linkedMapOf()
+
+    fun fixOf(line: String): String? = BY_FIX.entries.firstOrNull { (_, ms) -> ms.any { line.startsWith(it) } }?.key
+}
+
+/** One difference, with the virtual time it first shows. */
+class Diff(val text: String, val at: Long) {
+    override fun toString() = text
 }
 
 object Compare {
     /** Lines a switch is allowed to change: how often text is read, not what comes out of it. */
     private val READ_LINES = listOf("CLOCK_OCR ", "RESULT_SCAN_STATS ", "BATTERY_SWITCHES ", "REPLAY_RECORD_")
 
-    fun diff(a: Result, b: Result, strictLog: Boolean, sameReads: Boolean, arrowMayRound: Boolean): List<String> {
-        val out = mutableListOf<String>()
-        fun lines(what: String, x: List<String>, y: List<String>) {
+    private fun stateTime(line: String?): Long? = line?.let { Regex(" t=(\\d+) ").find(it)?.groupValues?.get(1)?.toLong() }
+    private fun engineTime(line: String?): Long? = line?.substringBefore(' ')?.toLongOrNull()
+    private fun keep(strictLog: Boolean): (String) -> Boolean = if (strictLog) { _ -> true } else { l -> READ_LINES.none { l.startsWith(it) } }
+
+    private fun firstDiff(x: List<String>, y: List<String>) = x.zip(y).indexOfFirst { it.first != it.second }.let { if (it < 0) minOf(x.size, y.size) else it }
+
+    fun diff(a: Result, b: Result, strictLog: Boolean, sameReads: Boolean, arrowMayRound: Boolean): List<Diff> {
+        val out = mutableListOf<Diff>()
+        fun lines(what: String, x: List<String>, y: List<String>, time: (Int) -> Long?) {
             if (x == y) return
-            val i = x.zip(y).indexOfFirst { it.first != it.second }.let { if (it < 0) minOf(x.size, y.size) else it }
-            out.add("$what differs at $i of ${x.size}/${y.size}\n    old: ${x.getOrNull(i)?.take(900)}\n    new: ${y.getOrNull(i)?.take(900)}")
+            val i = firstDiff(x, y)
+            out.add(Diff("$what differs at $i of ${x.size}/${y.size}\n    old: ${x.getOrNull(i)?.take(900)}\n    new: ${y.getOrNull(i)?.take(900)}", time(i) ?: b.endTime))
         }
-        lines("position, clocks and overlay per tick", a.state, b.state)
-        lines("commands to the engine", a.engine, b.engine)
-        lines("game results", listOf(a.games), listOf(b.games))
-        if (strictLog) lines("log", a.uci, b.uci)
-        else lines("log (without text-read lines)", a.uci.filter { l -> READ_LINES.none { l.startsWith(it) } }, b.uci.filter { l -> READ_LINES.none { l.startsWith(it) } })
+        lines("position, clocks and overlay per tick", a.state, b.state) { i -> listOfNotNull(stateTime(a.state.getOrNull(i)), stateTime(b.state.getOrNull(i))).minOrNull() }
+        lines("commands to the engine", a.engine, b.engine) { i -> listOfNotNull(engineTime(a.engine.getOrNull(i)), engineTime(b.engine.getOrNull(i))).minOrNull() }
+        if (a.games != b.games) out.add(Diff("game results differ\n    old: ${a.games}\n    new: ${b.games}", b.endTime))
+        val keep = keep(strictLog)
+        // The log file has real times, so it is compared as text and timed by the virtual-time copy of the same lines.
+        val ta = a.timed.filter { keep(it.second) }
+        val tb = b.timed.filter { keep(it.second) }
+        val logAt = firstDiff(ta.map { it.second }, tb.map { it.second }).let { i -> listOfNotNull(ta.getOrNull(i)?.first, tb.getOrNull(i)?.first).minOrNull() }
+        lines(if (strictLog) "log" else "log (without text-read lines)", a.uci.filter(keep), b.uci.filter(keep)) { logAt }
         // C1 reads fewer pictures, never other ones; everything else must read exactly the same ones. With C10 the arrow is
         // drawn in a smaller window, so its soft edges may round one shade differently.
         val equal: (Picture, Picture) -> Boolean = if (arrowMayRound) { x, y -> x.same(y) || x.nearly(y) } else { x, y -> x.same(y) }
@@ -40,13 +71,32 @@ object Compare {
         val pb = b.pictures
         if (sameReads) {
             val i = pa.zip(pb).indexOfFirst { !equal(it.first, it.second) }
-            if (i >= 0 || pa.size != pb.size) out.add("pictures read as text differ at $i of ${pa.size}/${pb.size}: ${pa.getOrNull(i)} and ${pb.getOrNull(i)}")
+            if (i >= 0 || pa.size != pb.size) {
+                val j = if (i >= 0) i else minOf(pa.size, pb.size)
+                out.add(Diff("pictures read as text differ at $i of ${pa.size}/${pb.size}: ${pa.getOrNull(j)} and ${pb.getOrNull(j)}",
+                    listOfNotNull(pa.getOrNull(j)?.at, pb.getOrNull(j)?.at).minOrNull() ?: b.endTime))
+            }
         } else {
             val known = pa.map { it.toString() }.toSet()
             val other = pb.filter { p -> p.toString() !in known && pa.none { equal(it, p) } }
-            if (other.isNotEmpty()) out.add("${other.size} pictures read as text that 1.3.0 never read: ${other.take(3)}")
+            if (other.isNotEmpty()) out.add(Diff("${other.size} pictures read as text that 1.3.0 never read: ${other.take(3)}", other.minOf { it.at }))
         }
-        lines("errors", a.failures, b.failures)
+        if (a.failures != b.failures) out.add(Diff("errors differ\n    old: ${a.failures}\n    new: ${b.failures}", Long.MIN_VALUE))
         return out
+    }
+
+    /**
+     * Which fix made these differences, or null when no fix explains them: the new run's log must differ first, with one of
+     * that fix's [Markers], and nothing may differ before that line was written.
+     */
+    fun explainedBy(a: Result, b: Result, diffs: List<Diff>, strictLog: Boolean): Pair<String, String>? {
+        if (diffs.isEmpty()) return null
+        val keep = keep(strictLog)
+        val ta = a.timed.filter { keep(it.second) }
+        val tb = b.timed.filter { keep(it.second) }
+        val i = firstDiff(ta.map { it.second }, tb.map { it.second })
+        val line = tb.getOrNull(i) ?: return null
+        val fix = Markers.fixOf(line.second) ?: return null
+        return if (diffs.all { it.at >= line.first }) fix to "t=${line.first} ${line.second.take(160)}" else null
     }
 }

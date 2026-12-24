@@ -16,19 +16,38 @@ class VariantLoader(private val dir: File, parent: ClassLoader) : ClassLoader(pa
             findLoadedClass(name)?.let { return it }
             val f = File(dir, name.replace('.', '/') + ".class")
             if (!f.exists()) throw ClassNotFoundException("$name in $dir")
-            val b = patch(f.readBytes())
+            val b = patch(f.readBytes(), keepSystem = name == "com.chess.overlay.MaiaQnnServer")
             return defineClass(name, b, 0, b.size)
         }
     }
 
-    private fun swap(s: String): String = when (s) {
-        "java/lang/System" -> "replay/SimSystem"
+    /**
+     * The AI chip's library. Only fix tests set [maiaStub], a small stand-in built from native/maia_stub.c; each version of
+     * the app gets its own copy, because one library file can belong to one class loader only. Otherwise the load fails
+     * as it always did here.
+     */
+    override fun findLibrary(libname: String): String? {
+        val stub = maiaStub ?: return null
+        if (libname != "maia_qnn_jni") return null
+        val copy = File.createTempFile("maia_stub", ".so").apply { deleteOnExit() }
+        stub.copyTo(copy, overwrite = true)
+        return copy.absolutePath
+    }
+
+    companion object {
+        @Volatile
+        var maiaStub: File? = null
+    }
+
+    // MaiaQnnServer keeps the real System, so that its System.loadLibrary() asks this loader for the library.
+    private fun swap(s: String, keepSystem: Boolean): String = when (s) {
+        "java/lang/System" -> if (keepSystem) s else "replay/SimSystem"
         "kotlinx/coroutines/Dispatchers" -> "replay/SimDispatchers"
         "java/lang/ProcessBuilder" -> "replay/SimProcessBuilder"
         else -> s.replace("Ljava/lang/ProcessBuilder;", "Lreplay/SimProcessBuilder;")
     }
 
-    private fun patch(src: ByteArray): ByteArray {
+    private fun patch(src: ByteArray, keepSystem: Boolean): ByteArray {
         val din = DataInputStream(src.inputStream())
         val bos = ByteArrayOutputStream(src.size + 256)
         val out = DataOutputStream(bos)
@@ -41,7 +60,7 @@ class VariantLoader(private val dir: File, parent: ClassLoader) : ClassLoader(pa
             val tag = din.readUnsignedByte()
             out.writeByte(tag)
             when (tag) {
-                1 -> out.writeUTF(swap(din.readUTF()))
+                1 -> out.writeUTF(swap(din.readUTF(), keepSystem))
                 3, 4, 9, 10, 11, 12, 17, 18 -> out.writeInt(din.readInt())
                 5, 6 -> { out.writeLong(din.readLong()); i++ }
                 7, 8, 16, 19, 20 -> out.writeShort(din.readUnsignedShort())

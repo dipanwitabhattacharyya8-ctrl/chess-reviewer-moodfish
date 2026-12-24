@@ -20,6 +20,8 @@ object Texts {
 /** Stand-in for ML Kit: finds the marked text in a picture. Counts what it was asked to read. */
 /** A picture kept as its checksum, plus the sum of the colors in every 16x16 block. */
 class Picture(b: Bitmap, val crc: Long) {
+    /** When it was read, on the virtual clock. */
+    val at = Sim.now
     val size = "${b.width}x${b.height}"
     private val blocks = IntArray((b.width / 16 + 1) * (b.height / 16 + 1))
     init {
@@ -111,7 +113,7 @@ class Theme(val light: Int, val dark: Int, val hlLight: Int, val hlDark: Int, va
 }
 
 /** A page with a chess board, drawn pixel by pixel. */
-class Screen(val w: Int, val h: Int, val boardTop: Int, val theme: Theme, val left: Int = 0, val board: Int = w) {
+class Screen(val w: Int, val h: Int, var boardTop: Int, val theme: Theme, val left: Int = 0, val board: Int = w) {
     val px = IntArray(w * h)
     val sq = board / 8f
     var version = 0

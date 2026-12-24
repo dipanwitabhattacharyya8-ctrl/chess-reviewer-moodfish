@@ -15,8 +15,11 @@ object Main {
         val sets = o["sets"]?.split(",")?.map { it to SETS.getValue(it) } ?: SETS.toList()
         val part = o["part"]?.split("/")?.map { it.toInt() } ?: listOf(0, 1)
         o["recording"]?.let { exitProcess(if (Recording.check(File(it), base, new, work, assets, sets)) 0 else 1) }
+        o["maia-stub"]?.let { VariantLoader.maiaStub = File(it) }
+        if (o["what"] == "fixes") exitProcess(fixTests(o, base, new, work, assets, part))
         val specs = Scenarios.pick(o["what"] ?: "all").filterIndexed { i, s -> i % part[1] == part[0] && (o["only"] == null || s.name.contains(o["only"]!!)) }
         var bad = 0
+        var explained = 0
         val sum = LinkedHashMap<String, LongArray>()
         fun add(name: String, r: Result) {
             val a = sum.getOrPut(name) { LongArray(7) }
@@ -34,17 +37,58 @@ object Main {
             add("1.3.0", old)
             for (f in old.failures) { println("ERROR in 1.3.0 ${spec.name}: $f"); bad++ }
             val notes = mutableListOf<String>()
+            var fixedBy = sortedSetOf<String>()
             for ((name, flags) in sets) {
                 val r = one(new, flags, "new")
                 add(name, r)
                 val d = Compare.diff(old, r, strictLog = name == "off", sameReads = "battery_c1" !in flags, arrowMayRound = "battery_c10" in flags)
-                if (d.isNotEmpty()) { bad++; notes.add("DIFFERENT with $name:"); d.forEach { notes.add("  $it") } }
+                if (d.isEmpty()) continue
+                val why = Compare.explainedBy(old, r, d, strictLog = name == "off")
+                if (why != null) {
+                    fixedBy.add(why.first)
+                    if (o["show-fixed"] != null) { notes.add("CHANGED BY ${why.first} with $name, from ${why.second}:"); d.forEach { notes.add("  $it") } }
+                } else {
+                    bad++; notes.add("DIFFERENT with $name:"); d.forEach { notes.add("  $it") }
+                }
             }
-            println("${if (notes.isEmpty()) "same" else "DIFF"}  ${spec.name}: ${old.ticks} ticks, ${old.goLines} go lines, results [${old.games}], ${System.currentTimeMillis() - t0} ms")
+            if (fixedBy.isNotEmpty()) explained++
+            val tag = when { notes.any { it.startsWith("DIFFERENT") } -> "DIFF"; fixedBy.isNotEmpty() -> "fix "; else -> "same" }
+            println("$tag  ${spec.name}: ${old.ticks} ticks, ${old.goLines} go lines, results [${old.games}], ${System.currentTimeMillis() - t0} ms" +
+                if (fixedBy.isNotEmpty()) ", changed on purpose by ${fixedBy.joinToString(" ")}" else "")
             notes.forEach { println(it) }
         }
         for ((n, a) in sum) println("TOTAL $n fullReads=${a[0]} reads=${a[1]} readMP=${a[2] / 1_000_000} copiedMB=${a[3] / 1_000_000} ticks=${a[4]} go=${a[5]} frames=${a[6]}")
-        println("CASES ${specs.size} BAD $bad")
+        println("CASES ${specs.size} BAD $bad FIXED $explained")
         exitProcess(if (bad == 0) 0 else 1)
+    }
+
+    /**
+     * Each 1.5 fix has a test game with a condition that must hold at the end. It must fail on the base version (the bug is
+     * there) and pass on the new code (the fix works).
+     */
+    private fun fixTests(o: Map<String, String>, base: File, new: File, work: File, assets: File, part: List<Int>): Int {
+        val specs = Fixes.all().filterIndexed { i, s -> i % part[1] == part[0] && (o["only"] == null || s.name.contains(o["only"]!!) || s.fix == o["only"]) }
+        var bad = 0
+        for (spec in specs) {
+            fun one(classes: File, tag: String): String? {
+                val g = Game(spec, classes, File(work, "${part[0]}/fix-$tag"), emptyList(), assets)
+                return try {
+                    g.run()
+                    val failures = Sim.failures.map { it.toString() }
+                    if (failures.isNotEmpty()) "app error: ${failures.first().take(300)}" else spec.check!!.invoke(g)
+                } catch (e: Throwable) {
+                    "test could not run: $e"
+                }
+            }
+            val onBase = if (spec.noBase != null) null else one(base, "old")
+            val onNew = one(new, "new")
+            val ok = (onBase != null || spec.noBase != null) && onNew == null
+            if (!ok) bad++
+            val baseText = when { spec.noBase != null -> "not run (${spec.noBase})"; onBase != null -> "fails ($onBase)"; else -> "PASSES (the test does not catch the bug)" }
+            println("FIX ${spec.fix} ${spec.name}: base $baseText; " +
+                "new ${if (onNew == null) "passes" else "FAILS ($onNew)"}${if (ok) "" else "  <-- BAD"}")
+        }
+        println("FIXCASES ${specs.size} BAD $bad")
+        return if (bad == 0) 0 else 1
     }
 }
