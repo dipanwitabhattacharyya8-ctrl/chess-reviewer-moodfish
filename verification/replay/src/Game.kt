@@ -37,6 +37,8 @@ class Spec(
     val aiChip: Boolean = false,
     /** Runs on the app's files folder before the app starts, for fix tests. */
     val prepare: ((java.io.File) -> Unit)? = null,
+    /** Another engine for fix tests (default: [ThinkingEngine]). */
+    val engine: ((Long, Boolean) -> EngineScript)? = null,
     /** Another assets folder for the app, made in the given work folder, for fix tests. */
     val assets: ((java.io.File) -> java.io.File)? = null
 )
@@ -116,7 +118,7 @@ class Game(val spec: Spec, val classes: File, private val dir: File, private val
 
     private fun drawPage() {
         val th = page.theme
-        val shape = "$boardGone|$popup"
+        val shape = "$boardGone|$popup|$userWhite"
         if (drawn["shape"] != shape) { drawn.clear(); drawn["shape"] = shape; page.fill(0, 0, spec.w, spec.h, th.page) }
         val small = maxOf(12, (sq * 0.3).toInt())
         val white = if (spec.theme == 2) 0xFF202020.toInt() else 0xFFE8E8E8.toInt()
@@ -229,7 +231,7 @@ class Game(val spec: Spec, val classes: File, private val dir: File, private val
     fun run(): Game {
         Sim.reset(1_766_000_000_000L + spec.seed * 1000)
         dir.deleteRecursively()
-        FakeEngine.script = ThinkingEngine(spec.seed, spec.quick)
+        FakeEngine.script = spec.engine?.invoke(spec.seed, spec.quick) ?: ThinkingEngine(spec.seed, spec.quick)
         assetDir = spec.assets?.invoke(File(dir.parentFile, "assets-${spec.name}")) ?: assets
         spec.prepare?.invoke(dir.also { it.mkdirs() })
         v = Variant(spec.name, classes, dir, spec.w, spec.h, spec.dpi, flags, assetDir, spec.prefs, spec.aiChip)

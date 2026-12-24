@@ -27,6 +27,17 @@ class ThinkingEngine(private val seed: Long, private val quick: Boolean) : Engin
     }
 }
 
+/** Thinks like [ThinkingEngine] but resigns (with its move) in positions with [plies] moves. For fix tests. */
+class ResigningEngine(seed: Long, quick: Boolean, private val plies: Int) : EngineScript {
+    private val inner = ThinkingEngine(seed, quick)
+    override fun onGo(position: String, go: String): List<Pair<Long, String>> {
+        val out = inner.onGo(position, go).toMutableList()
+        val n = position.substringAfter("moves ", "").split(" ").count { it.isNotEmpty() }
+        if (n == plies) out.add(out.size - 1, out.last().first to "info string resign")
+        return out
+    }
+}
+
 class FakeEngine : Process() {
     companion object {
         lateinit var script: EngineScript

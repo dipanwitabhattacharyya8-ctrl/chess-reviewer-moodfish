@@ -30,7 +30,8 @@ class Result(g: Game) {
 object Markers {
     val BY_FIX: Map<String, List<String>> = linkedMapOf(
         "F1" to listOf("ARROW_HIDDEN_BOARD_MOVED ", "ARROW_MOVED_WITH_BOARD "),
-        "F6" to listOf("STILL_SCREEN_RECHECK ")
+        "F6" to listOf("STILL_SCREEN_RECHECK "),
+        "F2" to listOf("STARTPOS_SEEN_ONCE ", "STARTPOS_GUARD ", "STASHED_ON_NEW_GAME_AFTER_RESULT ", "RESIGNATION_PLAYED_ON ")
     )
 
     fun fixOf(line: String): String? = BY_FIX.entries.firstOrNull { (_, ms) -> ms.any { line.startsWith(it) } }?.key

@@ -43,14 +43,20 @@ object Main {
             for (f in old.failures) { println("ERROR in base ${spec.name}: $f"); bad++ }
             val notes = mutableListOf<String>()
             var fixedBy = sortedSetOf<String>()
+            val counts = mutableListOf<String>()
+            fun count(r: Result) = listOf(r.timed.count { it.second.startsWith("NEEDS_NEW_GAME ") }, r.timed.count { it.second.startsWith("NEW_GAME ") },
+                if (r.games.isEmpty()) 0 else r.games.split(" | ").size)
             for ((name, flags) in sets) {
                 val r = one(new, flags, "new")
                 add(name, r)
+                if (System.getenv("REPLAY_DUMP") != null) r.timed.filter { !it.second.startsWith(">>> setoption") }.forEach { println("  log ${it.first} ${it.second.take(200)}") }
                 val d = Compare.diff(old, r, strictLog = name == "off", sameReads = "battery_c1" !in flags, arrowMayRound = "battery_c10" in flags)
                 if (d.isEmpty()) continue
                 val why = Compare.explainedBy(old, r, d, strictLog = name == "off")
                 if (why != null) {
                     fixedBy.add(why.first)
+                    val (x, y) = count(old) to count(r)
+                    if (x != y && counts.isEmpty()) counts.add(" [lost games ${x[0]}->${y[0]}, new games ${x[1]}->${y[1]}, results ${x[2]}->${y[2]}: ${old.games} -> ${r.games}]")
                     if (o["show-fixed"] != null) { notes.add("CHANGED BY ${why.first} with $name, from ${why.second}:"); d.forEach { notes.add("  $it") } }
                 } else {
                     bad++; notes.add("DIFFERENT with $name:"); d.forEach { notes.add("  $it") }
@@ -59,7 +65,7 @@ object Main {
             if (fixedBy.isNotEmpty()) explained++
             val tag = when { notes.any { it.startsWith("DIFFERENT") } -> "DIFF"; fixedBy.isNotEmpty() -> "fix "; else -> "same" }
             println("$tag  ${spec.name}: ${old.ticks} ticks, ${old.goLines} go lines, results [${old.games}], ${System.currentTimeMillis() - t0} ms" +
-                if (fixedBy.isNotEmpty()) ", changed on purpose by ${fixedBy.joinToString(" ")}" else "")
+                if (fixedBy.isNotEmpty()) ", changed on purpose by ${fixedBy.joinToString(" ")}${counts.joinToString("")}" else "")
             notes.forEach { println(it) }
         }
         for ((n, a) in sum) println("TOTAL $n fullReads=${a[0]} reads=${a[1]} readMP=${a[2] / 1_000_000} copiedMB=${a[3] / 1_000_000} ticks=${a[4]} go=${a[5]} frames=${a[6]} " +

@@ -108,6 +108,9 @@ class ScreenBoardTracker(
     private var gameOver = false
     @Volatile
     private var gameResigned = false
+    /** The board itself shows checkmate or stalemate: the only end that no later picture can undo (F2). */
+    @Volatile
+    private var gameEndedOnBoard = false
     @Volatile
     private var lastGameStatus = "Waiting for a new game"
     @Volatile
@@ -134,6 +137,10 @@ class ScreenBoardTracker(
     private var unrecognizedTransitionCount = 0
     private var midGameStartposFirstSeenMs = 0L
     private var midGameStartposLogged = false
+    /** F2: the start position was seen once and waits for a second matching look before anything is done with it. */
+    private var startposWaitsSecondLook = false
+    private var startposLookedTwice = false
+    private var startposGuardLogged = false
     private var pendingBoardSignature: String? = null
     private var lastFrameBoardBounds: Rect? = null
     /** F6: the last picture of the screen, to look at again when no new one comes while something waits on it. */
@@ -498,6 +505,7 @@ class ScreenBoardTracker(
         if (outcome == GameOutcome.NONE) return false
 
         gameOver = true
+        gameEndedOnBoard = true
         needsNewGame = false
         lastLostGame = null
         lastLostSnapshot = null
@@ -639,8 +647,57 @@ class ScreenBoardTracker(
             val startBoard = buildStartingBoard()
             val prev = currentSnapshot
             if (prev == null || prev.board != startBoard || userIsWhite != startOrientation || !vision.isCalibrated || needsNewGame || gameOver) {
-                val inMidGame = prev != null && prev.board != startBoard && moveList.isNotEmpty() &&
+                // F2: like a move, the start position needs two matching looks before anything is done with it.
+                if (!startposWaitsSecondLook && !startposLookedTwice) {
+                    startposWaitsSecondLook = true
+                    UciLogger.log("STARTPOS_SEEN_ONCE white=$startOrientation plies=${moveList.size}")
+                    return
+                }
+                startposWaitsSecondLook = false
+                startposLookedTwice = true
+                val oldGuard = prev != null && prev.board != startBoard && moveList.isNotEmpty() &&
                     vision.isCalibrated && userIsWhite == startOrientation && !needsNewGame && !gameOver && !gameResigned
+                // F2: 1.3.0 skipped this guard after a restart, when the board was never calibrated. A game that ended
+                // (result read, or Moodfish resigned) still needs no guard: play that goes on after it clears those marks.
+                val inMidGame = prev != null && prev.board != startBoard && moveList.isNotEmpty() &&
+                    userIsWhite == startOrientation && !needsNewGame && !gameOver && !gameResigned
+                // F2: an unfinished game seen the other way round, kept after "Needs a new game", or saved before a restart.
+                val guard: StartposGuard? = when {
+                    inMidGame -> null
+                    prev != null && prev.board != startBoard && moveList.isNotEmpty() && !gameOver && !gameResigned ->
+                        StartposGuard("flipped", userIsWhite, prev.sideToMoveIsWhite, clockInitialMs, clockIncMs, myLastClockMs, oppLastClockMs, lastMyClockElapsedMs)
+                    needsNewGame && lastLostGame != null && lastLostSnapshot != null && lastLostSnapshot?.board != startBoard ->
+                        lastLostGame!!.let { StartposGuard("needs_new_game", it.userIsWhite, lastLostSnapshot!!.sideToMoveIsWhite, it.clockInitialMs, it.clockIncMs, it.myLastClockMs, it.oppLastClockMs, null) }
+                    prev == null && pendingSavedGame != null && pendingSavedSnapshot != null ->
+                        pendingSavedGame!!.let { StartposGuard("saved_game", it.userIsWhite, pendingSavedSnapshot!!.sideToMoveIsWhite, it.clockInitialMs, it.clockIncMs, it.myLastClockMs, it.oppLastClockMs, null) }
+                    else -> null
+                }
+                if (inMidGame && !oldGuard && !startposGuardLogged) {
+                    startposGuardLogged = true
+                    UciLogger.log("STARTPOS_GUARD why=not_calibrated plies=${moveList.size}")
+                }
+                if (guard != null) {
+                    if (!startposGuardLogged) {
+                        startposGuardLogged = true
+                        UciLogger.log("STARTPOS_GUARD why=${guard.why} plies=${moveList.size} stash=${lastLostGame?.moves?.size}")
+                    }
+                    val strips = clockReader.captureStrips(frame, boardBounds, bubbleRect)
+                    val clk = clockReader.readStrips(strips)
+                    if (clk.bothFound) {
+                        if (!isClockResetForNewGame(clk, guard.moverIsWhite, guard)) {
+                            midGameStartposFirstSeenMs = 0L
+                            midGameStartposLogged = false
+                            if (OverlayService.instance?.hideArrowTemporary() == true) {
+                                UciLogger.log("ARROW_HIDDEN_STARTPOS_MIDGAME")
+                            }
+                            UciLogger.log("STARTPOS_IGNORED_CLOCKS my=${clk.myClockMs} opp=${clk.oppClockMs} init=${guard.initMs} plies=${moveList.size} guard=${guard.why}")
+                            return
+                        }
+                        UciLogger.log("NEW_GAME_CLOCK_RESET guard=${guard.why} prevMy=${guard.myLastMs} currMy=${clk.myClockMs} prevOpp=${guard.oppLastMs} currOpp=${clk.oppClockMs} init=${guard.initMs}")
+                    } else if (holdingStartposWithoutClock()) {
+                        return
+                    }
+                }
                 if (inMidGame) {
                     val moverIsWhite = prev!!.sideToMoveIsWhite
                     val singleNext = vision.inferNextBoardForSingleMove(
@@ -670,6 +727,7 @@ class ScreenBoardTracker(
                             engine.requestStop()
                             unrecognizedTransitionCount = 0
                             val tag = if (moverIsWhite == userIsWhite) "MOVE_USER" else "MOVE_OPP"
+                            playGoesOnAfterResignation()
                             UciLogger.log("$tag ${repMove.uci} (ply=${moveList.size + 1}) [repetition to startpos, same game]")
                             val nextSnap = advanceSnapshot(prev, repMove, nextSideIsWhite = !moverIsWhite, actualBoard = singleNext)
                             recordMoveAndSnapshot(repMove.uci, nextSnap)
@@ -708,21 +766,8 @@ class ScreenBoardTracker(
                                 return
                             }
                             UciLogger.log("NEW_GAME_CLOCK_RESET prevMy=${myLastClockMs} currMy=${clkReading.myClockMs} prevOpp=${oppLastClockMs} currOpp=${clkReading.oppClockMs} init=$clockInitialMs")
-                        } else {
-                            val nowMs = System.currentTimeMillis()
-                            if (midGameStartposFirstSeenMs == 0L) {
-                                midGameStartposFirstSeenMs = nowMs
-                                midGameStartposLogged = false
-                            }
-                            val heldMs = nowMs - midGameStartposFirstSeenMs
-                            if (heldMs < STARTPOS_NO_CLOCK_HOLD_MS) {
-                                if (!midGameStartposLogged) {
-                                    midGameStartposLogged = true
-                                    UciLogger.log("STARTPOS_HOLDING_NO_CLOCK plies=${moveList.size} holdNeed=${STARTPOS_NO_CLOCK_HOLD_MS}ms")
-                                }
-                                return
-                            }
-                            UciLogger.log("NEW_GAME_STARTPOS_HELD elapsed=${heldMs}ms plies=${moveList.size}")
+                        } else if (holdingStartposWithoutClock()) {
+                            return
                         }
                     }
                 }
@@ -738,6 +783,11 @@ class ScreenBoardTracker(
                     lastLostGame = buildSavedState()
                     lastLostSnapshot = prev
                     UciLogger.log("STASHED_ON_NEW_GAME plies=${moveList.size}")
+                } else if (prev != null && prev.board != startBoard && moveList.isNotEmpty() && !gameEndedOnBoard) {
+                    // F2: a result read from the screen or a resignation can be wrong, or the game goes on: keep it too.
+                    lastLostGame = buildSavedState()
+                    lastLostSnapshot = prev
+                    UciLogger.log("STASHED_ON_NEW_GAME_AFTER_RESULT plies=${moveList.size} over=$gameOver resigned=$gameResigned")
                 } else if (lastLostSnapshot?.board == startBoard) {
                     lastLostGame = null
                     lastLostSnapshot = null
@@ -755,10 +805,12 @@ class ScreenBoardTracker(
                 lastLogEntryId = null
                 needsNewGame = false
                 gameOver = false
+                gameEndedOnBoard = false
                 gameResigned = false
 
                 resetClockState()
                 unrecognizedTransitionCount = 0
+                forgetStartposLooks()
                 val newGameJob = resetGameState(startBoard, sideToMoveIsWhite = true, newEngineGame = true)
                 lastNewGameJob = newGameJob
                 sessionNewGameCount++
@@ -772,11 +824,14 @@ class ScreenBoardTracker(
                     val strips = clockReader.captureStrips(frame, boardBounds, bubbleRect)
                     evaluateCurrentTurnAsync(currentSnapshot!!, moveList.toList(), activeConfig, strips, waitForNewGameJob = newGameJob)
                 }
+            } else {
+                startposWaitsSecondLook = false
             }
             return
         }
         midGameStartposFirstSeenMs = 0L
         midGameStartposLogged = false
+        forgetStartposLooks()
 
         val prev = currentSnapshot
         if (prev == null) {
@@ -895,6 +950,7 @@ class ScreenBoardTracker(
                     }
                     evaluationGeneration.incrementAndGet()
                     engine.requestStop()
+                    playGoesOnAfterResignation()
                     UciLogger.log("MOVE_USER ${move.uci} (ply=${moveList.size + 1})")
                     val nextSnap = advanceSnapshot(prev, move, nextSideIsWhite = !userIsWhite, actualBoard = singleNext)
                     recordMoveAndSnapshot(move.uci, nextSnap)
@@ -908,6 +964,7 @@ class ScreenBoardTracker(
                 } else {
                     evaluationGeneration.incrementAndGet()
                     engine.requestStop()
+                    playGoesOnAfterResignation()
                     UciLogger.log("MOVE_OPP ${move.uci} (ply=${moveList.size + 1})")
                     val nextSnap = advanceSnapshot(prev, move, nextSideIsWhite = userIsWhite, actualBoard = singleNext)
                     recordMoveAndSnapshot(move.uci, nextSnap)
@@ -941,6 +998,7 @@ class ScreenBoardTracker(
             val restored = history.last()
             currentSnapshot = restored
             gameOver = false
+            gameEndedOnBoard = false
             gameResigned = false
             persistGame()
             OverlayService.instance?.clearReview()
@@ -971,6 +1029,7 @@ class ScreenBoardTracker(
             val finalSnap = advanceSnapshot(midSnap, secondMove, nextSideIsWhite = actualFirstWhite, actualBoard = finalBoard)
             recordMoveAndSnapshot(firstMove.uci, midSnap)
             recordMoveAndSnapshot(secondMove.uci, finalSnap)
+            playGoesOnAfterResignation()
             UciLogger.log("MOVE_PAIR ${firstMove.uci} ${secondMove.uci} (plies=${moveList.size})")
             OverlayService.instance?.clearReview()
 
@@ -1104,6 +1163,7 @@ class ScreenBoardTracker(
         oppLastClockMs = saved.oppLastClockMs
         needsNewGame = false
         gameOver = false
+        gameEndedOnBoard = false
         gameResigned = false
 
         moveList.clear()
@@ -1143,6 +1203,7 @@ class ScreenBoardTracker(
         PreferencesManager.clearActiveGame(context)
         needsNewGame = true
         gameOver = false
+        gameEndedOnBoard = false
         gameResigned = false
         lastGameStatus = "Needs a new game"
         OverlayService.instance?.clearReview()
@@ -1154,6 +1215,7 @@ class ScreenBoardTracker(
         pendingBoardSignature = null
         midGameStartposFirstSeenMs = 0L
         midGameStartposLogged = false
+        forgetStartposLooks()
         consecutiveNoBoardScans++
         if (consecutiveNoBoardScans == BOARD_NOT_FOUND_SCANS && !boardNotFound) {
             boardNotFound = true
@@ -1197,6 +1259,7 @@ class ScreenBoardTracker(
         val snap = currentSnapshot
         return when {
             pendingBoardSignature != null && (snap == null || snap.sideToMoveIsWhite != userIsWhite) -> "first_match"
+            startposWaitsSecondLook -> "startpos"
             midGameStartposFirstSeenMs != 0L -> "startpos_hold"
             else -> null
         }
@@ -1289,25 +1352,70 @@ class ScreenBoardTracker(
         return STANDARD_STARTING_SECS.any { s -> kotlin.math.abs(ms - s * 1000L) <= 1_500L }
     }
 
-    private fun isClockResetForNewGame(reading: ClockReading, moverIsWhite: Boolean): Boolean {
+    /** F2: the clocks of the game that a start position would replace, when it is not the game being tracked now. */
+    private data class StartposGuard(
+        val why: String,
+        val userIsWhite: Boolean,
+        val moverIsWhite: Boolean,
+        val initMs: Long?,
+        val incMs: Long,
+        val myLastMs: Long?,
+        val oppLastMs: Long?,
+        val myLastElapsedMs: Long?
+    )
+
+    private fun forgetStartposLooks() {
+        startposWaitsSecondLook = false
+        startposLookedTwice = false
+        startposGuardLogged = false
+    }
+
+    /** With no clocks to read, a start position counts as a new game only after it stays for 5 s. */
+    private fun holdingStartposWithoutClock(): Boolean {
+        val nowMs = System.currentTimeMillis()
+        if (midGameStartposFirstSeenMs == 0L) {
+            midGameStartposFirstSeenMs = nowMs
+            midGameStartposLogged = false
+        }
+        val heldMs = nowMs - midGameStartposFirstSeenMs
+        if (heldMs < STARTPOS_NO_CLOCK_HOLD_MS) {
+            if (!midGameStartposLogged) {
+                midGameStartposLogged = true
+                UciLogger.log("STARTPOS_HOLDING_NO_CLOCK plies=${moveList.size} holdNeed=${STARTPOS_NO_CLOCK_HOLD_MS}ms")
+            }
+            return true
+        }
+        UciLogger.log("NEW_GAME_STARTPOS_HELD elapsed=${heldMs}ms plies=${moveList.size}")
+        return false
+    }
+
+    private fun isClockResetForNewGame(reading: ClockReading, moverIsWhite: Boolean): Boolean =
+        isClockResetForNewGame(reading, moverIsWhite, StartposGuard("tracked", userIsWhite, moverIsWhite, clockInitialMs, clockIncMs, myLastClockMs, oppLastClockMs, lastMyClockElapsedMs))
+
+    private fun isClockResetForNewGame(reading: ClockReading, moverIsWhite: Boolean, g: StartposGuard): Boolean {
         if (!reading.bothFound) return false
         val myCurr = reading.myClockMs!!
         val oppCurr = reading.oppClockMs!!
-        val initMs = clockInitialMs
+        val initMs = g.initMs
+        val myLastClockMs = g.myLastMs
+        val oppLastClockMs = g.oppLastMs
+        val clockIncMs = g.incMs
+        val lastMyClockElapsedMs = g.myLastElapsedMs
+        val userIsWhite = g.userIsWhite
         val resetDropThreshold = maxOf(3_000L, clockIncMs + 1_000L)
         if (initMs != null) {
             val myEstPrev = if (myLastClockMs != null && moverIsWhite != userIsWhite) {
-                (myLastClockMs!! - (lastMyClockElapsedMs ?: 0L) + clockIncMs).coerceAtLeast(0L)
+                (myLastClockMs - (lastMyClockElapsedMs ?: 0L) + clockIncMs).coerceAtLeast(0L)
             } else myLastClockMs
             val myReset = myEstPrev != null && myEstPrev < initMs - resetDropThreshold && myCurr >= initMs - 1_000L
-            val oppReset = oppLastClockMs != null && oppLastClockMs!! < initMs - resetDropThreshold && oppCurr >= initMs - 1_000L
+            val oppReset = oppLastClockMs != null && oppLastClockMs < initMs - resetDropThreshold && oppCurr >= initMs - 1_000L
             if ((myReset || oppReset) && myCurr >= initMs - 1_000L && oppCurr >= initMs - 1_000L) {
                 return true
             }
             val bothEqualStandard = kotlin.math.abs(myCurr - oppCurr) <= 1_000L && isStandardStartingClockMs(myCurr)
             val bothChanged = myLastClockMs != null && oppLastClockMs != null &&
-                kotlin.math.abs(myCurr - myLastClockMs!!) >= 2_000L &&
-                kotlin.math.abs(oppCurr - oppLastClockMs!!) >= 2_000L
+                kotlin.math.abs(myCurr - myLastClockMs) >= 2_000L &&
+                kotlin.math.abs(oppCurr - oppLastClockMs) >= 2_000L
             if (bothEqualStandard && bothChanged && kotlin.math.abs(myCurr - initMs) >= 5_000L) {
                 return true
             }
@@ -1378,6 +1486,13 @@ class ScreenBoardTracker(
             enPassantTarget = nextEp,
             fullmoveNumber = nextFullmove
         )
+    }
+
+    /** F2: a move after Moodfish resigned means the game goes on, so it is guarded again like any unfinished game. */
+    private fun playGoesOnAfterResignation() {
+        if (!gameResigned) return
+        gameResigned = false
+        UciLogger.log("RESIGNATION_PLAYED_ON plies=${moveList.size}")
     }
 
     private fun recordMoveAndSnapshot(uci: String, snapshot: BoardSnapshot) {

@@ -9,9 +9,9 @@ import java.io.File
 object Fixes {
     private fun s(fix: String, name: String, clock: Long? = 600_000, white: Boolean = true, blink: Boolean = false, noBase: String? = null,
                   aiChip: Boolean = false, prepare: ((File) -> Unit)? = null, assets: ((File) -> File)? = null,
-                  script: Game.() -> Unit, check: Game.() -> String?) =
+                  engine: ((Long, Boolean) -> EngineScript)? = null, script: Game.() -> Unit, check: Game.() -> String?) =
         Spec("fix-$fix-$name", 700 + (fix + name).hashCode() % 90L, clockMs = clock, userWhite = white, script = { this.blink = blink; script() },
-            fix = fix, check = check, noBase = noBase, aiChip = aiChip, prepare = prepare, assets = assets)
+            fix = fix, check = check, noBase = noBase, aiChip = aiChip, prepare = prepare, assets = assets, engine = engine)
 
     /** Plays [ms] in turn, waiting for Moodfish's arrow before each of the user's moves. */
     private fun Game.line(vararg ms: String) {
@@ -33,6 +33,32 @@ object Fixes {
         return if (off > sq.width() / 4f) "arrow for $move starts at (${x0.toInt()},${y0.toInt()}), its square's middle is (${sq.exactCenterX().toInt()},${sq.exactCenterY().toInt()})" else null
     }
 
+    /** A start position glimpsed for [ms] while the clocks run, then the game again. */
+    private fun Game.glimpseStart(ms: Long = 600, flipped: Boolean = false) {
+        val k = moves
+        val was = userWhite
+        if (flipped) userWhite = true
+        setPosition(emptyList()); pass(ms)
+        userWhite = was
+        setPosition(k); pass(1500)
+    }
+
+    /** F2's checks: the glimpse started no new game and the game went on with every move. */
+    private fun Game.keptGame(newGamesBefore: Int): String? {
+        val extra = newGames() - newGamesBefore
+        val shown0 = log().drop(markLog).any { it.startsWith("SHOW_MOVE ") && it.contains(" plies=0 ") }
+        return when {
+            extra > 0 -> "the glimpse of the start position started $extra new game(s) (ucinewgame)"
+            trackerMoves() != moves -> "the game was not kept: app has ${trackerMoves()}, page has $moves"
+            shown0 -> "an arrow for the first move was shown"
+            else -> null
+        }
+    }
+
+    private var mark = 0
+    private var markLog = 0
+    private fun Game.markNow() { mark = newGames(); markLog = log().size }
+
     fun all(): List<Spec> = listOf(
         // F1: the page scrolls one square while the arrow shows.
         s("F1", "page-scrolls", script = {
@@ -43,6 +69,35 @@ object Fixes {
         s("F6", "still-screen", clock = null, script = {
             // Something blinks while the user moves, so that move is seen; then the screen goes still.
             blink = true; pass(1000); line("e2e4"); pass(1500); blink = false; pass(600); play("e7e5"); pass(1500)
-        }, check = { if (trackerMoves().size < 2) "the opponent's move e7e5 was not seen 1.5 s after it was played (moves: ${trackerMoves()})" else null })
+        }, check = { if (trackerMoves().size < 2) "the opponent's move e7e5 was not seen 1.5 s after it was played (moves: ${trackerMoves()})" else null }),
+        // F2 (a): the overlay was restarted mid-game, so the board was never calibrated; then a start position flashes.
+        s("F2", "after-restart", blink = true, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)
+            restartOverlay(); pass(3000); markNow()
+            glimpseStart(); line("d2d3", "d7d6"); waitMove()
+        }, check = { keptGame(mark) }),
+        // F2 (b): the user plays Black and the page draws the start position from White's side for a moment.
+        s("F2", "flipped", white = false, blink = true, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); waitMove(); pass(400); markNow()
+            glimpseStart(flipped = true); line("g8f6", "d2d3"); waitMove()
+        }, check = { keptGame(mark) }),
+        // F2 (c): Moodfish resigned, but the user plays on; then a start position flashes.
+        s("F2", "after-resignation", blink = true, engine = { seed, quick -> ResigningEngine(seed, quick, 4) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)
+            if (!log().any { it.startsWith("RESIGN_SHOWN ") }) error("Moodfish did not resign")
+            play("f1c4"); pass(900); play("f8c5"); pass(800); waitMove(); pass(400); markNow()
+            glimpseStart(); line("d2d3", "d7d6"); waitMove()
+        }, check = { keptGame(mark) }),
+        // F2 (d): the page showed another position for a while, so the app says "Needs a new game" and keeps the game
+        // aside; a start position flashes, then the game is back.
+        s("F2", "needs-new-game", blink = true, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)
+            val k = moves
+            setPosition(k + listOf("f1c4", "f8c5", "d2d3")); pass(14000)
+            if (!log().any { it.startsWith("NEEDS_NEW_GAME ") }) error("no Needs a new game: " + log().takeLast(8))
+            markNow()
+            setPosition(emptyList()); pass(600); setPosition(k); pass(1500)
+            line("f1c4", "f8c5"); waitMove()
+        }, check = { keptGame(mark) })
     )
 }
