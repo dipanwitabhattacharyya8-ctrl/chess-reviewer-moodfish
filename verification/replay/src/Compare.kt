@@ -59,7 +59,7 @@ class Diff(val text: String, val at: Long) {
 
 object Compare {
     /** Lines a switch is allowed to change: how often text is read, not what comes out of it. */
-    private val READ_LINES = listOf("CLOCK_OCR ", "RESULT_SCAN_STATS ", "BATTERY_SWITCHES ", "REPLAY_RECORD_")
+    private val READ_LINES = listOf("CLOCK_OCR ", "RESULT_SCAN_STATS ", "BATTERY_SWITCHES ", "REPLAY_RECORD_", "RESULT_BARE_SCORE_IGNORED ")
 
     private fun stateTime(line: String?): Long? = line?.let { Regex(" t=(\\d+) ").find(it)?.groupValues?.get(1)?.toLong() }
     private fun engineTime(line: String?): Long? = line?.substringBefore(' ')?.toLongOrNull()

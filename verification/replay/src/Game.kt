@@ -35,6 +35,8 @@ class Spec(
     val noBase: String? = null,
     /** The app's AI chip setting. On only in fix tests, with the stand-in chip library. */
     val aiChip: Boolean = false,
+    /** Hidden switch files a fix test turns on (as in SETS). */
+    val flags: List<String> = emptyList(),
     /** Runs on the app's files folder before the app starts, for fix tests. */
     val prepare: ((java.io.File) -> Unit)? = null,
     /** Another engine for fix tests (default: [ThinkingEngine]). */

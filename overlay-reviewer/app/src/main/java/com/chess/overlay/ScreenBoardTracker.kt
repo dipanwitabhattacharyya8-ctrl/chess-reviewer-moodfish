@@ -154,7 +154,7 @@ class ScreenBoardTracker(
     /** F4: moves taken off by a look back (or a takeback), with their positions, until another move is played. */
     private val lookBackTail = ArrayList<Pair<String, BoardSnapshot>>()
     /** F6: the last picture of the screen, to look at again when no new one comes while something waits on it. */
-    private var lastPicture: Bitmap? = null
+    @Volatile private var lastPicture: Bitmap? = null
     private var stillRecheckLogged: String? = null
     private var pollJob: Job? = null
     private var frameStatsJob: Job? = null
@@ -511,8 +511,12 @@ class ScreenBoardTracker(
 
         trackerScope.launch {
             try {
-                val found = if (copy != null) resultReader.scanFullScreen(copy, excludes, isWhite) else null
-                if (found != null && !resultLoggedForCurrentGame && !confirmResult(found, gameMoves, strips, clockActive)) return@launch
+                // F6 with C2+C3: the copy may be kept for a second look on a still screen, so it is freed below, not by the reader.
+                val found = if (copy != null) resultReader.scanFullScreen(copy, excludes, isWhite, recycleAfter = !switches.readCaptureInPlace) else null
+                if (found != null && !resultLoggedForCurrentGame && !confirmResult(found, gameMoves, strips, clockActive)) {
+                    keepForStillRecheck(copy)
+                    return@launch
+                }
                 if (found == null && copy != null && pendingResult != null) {
                     UciLogger.log("RESULT_NOT_CONFIRMED text gone plies=$gameMoves")
                     pendingResult = null
@@ -563,6 +567,7 @@ class ScreenBoardTracker(
                     }
                 }
             } finally {
+                if (switches.readCaptureInPlace && copy != null && lastPicture !== copy) copy.recycle()
                 resultScanInFlight = false
             }
         }
@@ -1422,6 +1427,16 @@ class ScreenBoardTracker(
             pendingResult != null -> "result"
             else -> null
         }
+    }
+
+    /**
+     * F6 with C2+C3 on: the picture is read where it was captured and only copied when something waits on it, but a
+     * result is first seen by the text read after the tick, so that tick kept no picture. Keep the copy the text was
+     * read from, so the second look can still happen on a still screen.
+     */
+    private fun keepForStillRecheck(copy: Bitmap?) {
+        if (copy == null || !switches.readCaptureInPlace || pendingResult == null || imageReader == null) return
+        if (lastPicture == null) lastPicture = copy
     }
 
     private fun stillPictureToRecheck(): Bitmap? {

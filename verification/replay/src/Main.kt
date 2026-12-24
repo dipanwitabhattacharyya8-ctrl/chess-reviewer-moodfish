@@ -84,7 +84,7 @@ object Main {
         var bad = 0
         for (spec in specs) {
             fun one(classes: File, tag: String): String? {
-                val g = Game(spec, classes, File(work, "${part[0]}/fix-$tag"), emptyList(), assets)
+                val g = Game(spec, classes, File(work, "${part[0]}/fix-$tag"), spec.flags, assets)
                 return try {
                     g.run()
                     if (System.getenv("FIX_DEBUG") != null) {

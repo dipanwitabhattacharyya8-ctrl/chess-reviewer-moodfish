@@ -27,7 +27,8 @@ class GameResultReader(
     suspend fun scanFullScreen(
         bitmapCopy: Bitmap,
         excludeRects: List<Rect>,
-        userIsWhite: Boolean
+        userIsWhite: Boolean,
+        recycleAfter: Boolean = true
     ): DetectedGameResult? = try {
         lastReadFailed = false
         val lines = suspendCancellableCoroutine<List<String>> { cont ->
@@ -61,7 +62,7 @@ class GameResultReader(
             if (found == null) bareScoreIgnored(lines)?.let { UciLogger.log("RESULT_BARE_SCORE_IGNORED score='$it'") }
         }
     } finally {
-        bitmapCopy.recycle()
+        if (recycleAfter) bitmapCopy.recycle()
     }
 
     companion object {

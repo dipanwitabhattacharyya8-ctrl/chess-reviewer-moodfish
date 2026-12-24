@@ -10,9 +10,9 @@ import kotlinx.coroutines.launch
 object Fixes {
     private fun s(fix: String, name: String, clock: Long? = 600_000, white: Boolean = true, blink: Boolean = false, noBase: String? = null,
                   aiChip: Boolean = false, prepare: ((File) -> Unit)? = null, assets: ((File) -> File)? = null,
-                  engine: ((Long, Boolean) -> EngineScript)? = null, script: Game.() -> Unit, check: Game.() -> String?) =
+                  engine: ((Long, Boolean) -> EngineScript)? = null, flags: List<String> = emptyList(), script: Game.() -> Unit, check: Game.() -> String?) =
         Spec("fix-$fix-$name", 700 + (fix + name).hashCode() % 90L, clockMs = clock, userWhite = white, script = { this.blink = blink; script() },
-            fix = fix, check = check, noBase = noBase, aiChip = aiChip, prepare = prepare, assets = assets, engine = engine)
+            fix = fix, check = check, noBase = noBase, aiChip = aiChip, prepare = prepare, assets = assets, engine = engine, flags = flags)
 
     /** Plays [ms] in turn, waiting for Moodfish's arrow before each of the user's moves. */
     private fun Game.line(vararg ms: String) {
@@ -285,6 +285,16 @@ object Fixes {
             v.service.javaClass.methods.first { it.name == "setLatestReview" }.invoke(v.service, rev, true)
             Sim.drain(); pass(600)
         }, check = { v.call(v.service, "getArrowMask")?.let { "an arrow for the move just played (${shownMove()}) is drawn after the move" } }),
+        // F6 with the 1.4 switch C2+C3 on: a result shows on a still screen. The second look (F8) must come from the
+        // picture kept for F6. 1.3.0 logs a result on the first read and has no C2+C3, so this fails only on the 1.5
+        // code before the fix (checked by putting back ScreenBoardTracker.kt from a530d02 and running it as "new").
+        s("F6", "result-still-in-place", flags = listOf("battery_c2c3"),
+            noBase = "1.3.0 has no second look to lose; fails on a530d02's code", script = {
+            pass(1000); line("e2e4", "e7e5"); running = false
+            popup = Triple("White won by resignation", "top", 1); pass(6000)
+        }, check = {
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") }) "the result on the still screen was not logged" else null
+        }),
         // F18: another app opens the main screen with the bench extras. 1.3.0 starts the server for anyone, by reading:
         // MainActivity.onCreate() calls MaiaQnnServer.startEx() for bench_gpu_server with no check.
         s("F18", "bench-hook-needs-switch", noBase = "1.3.0 runs these hooks inside its main screen, which can't run on this computer", script = {
