@@ -35,6 +35,7 @@ object Markers {
         "F3" to listOf("MOVE_PAIR_RECAPTURE "),
         "F4" to listOf("LOOKBACK_KEPT ", "LOOKBACK_FORWARD ", "LOOKBACK_ARROW_HELD "),
         "F7" to listOf("CLOCK_ESTIMATED "),
+        "F10" to listOf("ARROW_WAITS_FOR_BOARD "),
         "F8" to listOf("RESULT_SEEN_ONCE ", "RESULT_BARE_SCORE_IGNORED ", "GAME_OVER_CLEARED ", "RESULT_IGNORED_PLAYED_ON ",
             "STILL_SCREEN_RECHECK why=result", "GAME_LOG_UPDATED ", "ARROW_WAITS_FOR_RESULT_CHECK "),
         "F5" to listOf("NEW_GAME_STARTPOS_CLOCKS_HELD ", "STILL_SCREEN_RECHECK why=startpos_clocks")

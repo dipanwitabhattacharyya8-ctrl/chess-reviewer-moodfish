@@ -680,12 +680,15 @@ class OverlayService : Service() {
 
     fun setLatestReview(review: MoveReview, autoShow: Boolean = true) {
         UciLogger.log("OVERLAY_REVIEW move=${review.moveUci} from=${review.fromSquare} to=${review.toSquare} resigned=${review.resigned} autoShow=$autoShow")
-        arrowTemporarilyHidden = false
+        // F10: a move that comes while the board is covered waits for the board, then shows when it matches again.
+        arrowTemporarilyHidden = !isBoardVisible
+        if (!isBoardVisible) UciLogger.log("ARROW_WAITS_FOR_BOARD why=move_while_covered move=${review.moveUci}")
         mainHandler.post {
             currentReview = review
             bubbleView?.hasMoveAvailable = true
             syncBubbleVisualState(lastStatus)
             if (autoShow && isAssistanceActive && isBoardVisible) {
+                arrowTemporarilyHidden = false
                 showReview(review)
             }
         }
@@ -735,6 +738,12 @@ class OverlayService : Service() {
     fun setBoardVisible(visible: Boolean) {
         if (isBoardVisible == visible) return
         isBoardVisible = visible
+        if (!visible && currentReview != null && !arrowTemporarilyHidden) {
+            // F10: the board is covered (the notification shade, another app). Its arrow comes back when the board does
+            // and still matches the move's position.
+            arrowTemporarilyHidden = true
+            UciLogger.log("ARROW_WAITS_FOR_BOARD why=board_covered move=${currentReview?.moveUci}")
+        }
         mainHandler.post {
             if (visible) {
                 bubbleView?.visibility = View.VISIBLE

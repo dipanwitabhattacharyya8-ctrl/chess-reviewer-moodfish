@@ -170,6 +170,16 @@ object Fixes {
             if (!log().any { it.startsWith("GAME_LOG_ADDED ") }) error("the result was not read")
             line("g1f3", "b8c6"); waitMove(); pass(400); markNow()
             glimpseStart(); line("f1c4", "f8c5"); waitMove()
-        }, check = { if (v.get(v.tracker, "gameOver") == true) "the game still counts as over after play went on" else keptGame(mark) })
+        }, check = { if (v.get(v.tracker, "gameOver") == true) "the game still counts as over after play went on" else keptGame(mark) }),
+        // F10 (a): the notification shade covers the board for a second while the arrow shows.
+        s("F10", "shade-over-arrow", blink = true, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)
+            boardGone = true; pass(1000); boardGone = false; pass(1500)
+        }, check = { if (v.call(v.service, "getArrowMask") == null) "no arrow 1.5 s after the board came back (move ${shownMove()})" else null }),
+        // F10 (b): Moodfish's move arrives while the shade is down.
+        s("F10", "move-while-covered", blink = true, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); play("b8c6"); pass(250)
+            boardGone = true; pass(4000); boardGone = false; pass(1500)
+        }, check = { if (v.call(v.service, "getArrowMask") == null) "no arrow 1.5 s after the board came back (move ${shownMove()})" else null })
     )
 }
