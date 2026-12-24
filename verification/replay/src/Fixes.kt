@@ -38,6 +38,11 @@ object Fixes {
         s("F1", "page-scrolls", script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(300)
             scroll(page.sq.toInt()); pass(1500)
-        }, check = { arrowOffSquare() })
+        }, check = { arrowOffSquare() }),
+        // F6: no clock and nothing else moving, so the opponent's move arrives as one picture.
+        s("F6", "still-screen", clock = null, script = {
+            // Something blinks while the user moves, so that move is seen; then the screen goes still.
+            blink = true; pass(1000); line("e2e4"); pass(1500); blink = false; pass(600); play("e7e5"); pass(1500)
+        }, check = { if (trackerMoves().size < 2) "the opponent's move e7e5 was not seen 1.5 s after it was played (moves: ${trackerMoves()})" else null })
     )
 }

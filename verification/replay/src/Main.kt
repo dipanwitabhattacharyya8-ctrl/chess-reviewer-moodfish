@@ -22,8 +22,13 @@ object Main {
         var explained = 0
         val sum = LinkedHashMap<String, LongArray>()
         fun add(name: String, r: Result) {
-            val a = sum.getOrPut(name) { LongArray(7) }
+            val a = sum.getOrPut(name) { LongArray(11) }
             a[0] += r.fullReads.toLong(); a[1] += r.calls.toLong(); a[2] += r.ocrPixels; a[3] += r.bytes; a[4] += r.ticks.toLong(); a[5] += r.goLines.toLong(); a[6] += r.frames.toLong()
+            // How the games went, to see whether a fix that changes them makes them better or worse.
+            a[7] += r.timed.count { it.second.startsWith("NEEDS_NEW_GAME ") }.toLong()
+            a[8] += r.timed.count { it.second.startsWith("NEW_GAME ") }.toLong()
+            a[9] += r.timed.count { it.second.startsWith("SHOW_MOVE ") }.toLong()
+            a[10] += (if (r.games.isEmpty()) 0 else r.games.split(" | ").size).toLong()
         }
         for (spec in specs) {
             if (o["record"] != null) {
@@ -34,8 +39,8 @@ object Main {
             val t0 = System.currentTimeMillis()
             fun one(classes: File, flags: List<String>, tag: String) = Result(Game(spec, classes, File(work, "${part[0]}/$tag"), flags, assets).run())
             val old = one(base, emptyList(), "old")
-            add("1.3.0", old)
-            for (f in old.failures) { println("ERROR in 1.3.0 ${spec.name}: $f"); bad++ }
+            add("base", old)
+            for (f in old.failures) { println("ERROR in base ${spec.name}: $f"); bad++ }
             val notes = mutableListOf<String>()
             var fixedBy = sortedSetOf<String>()
             for ((name, flags) in sets) {
@@ -57,7 +62,8 @@ object Main {
                 if (fixedBy.isNotEmpty()) ", changed on purpose by ${fixedBy.joinToString(" ")}" else "")
             notes.forEach { println(it) }
         }
-        for ((n, a) in sum) println("TOTAL $n fullReads=${a[0]} reads=${a[1]} readMP=${a[2] / 1_000_000} copiedMB=${a[3] / 1_000_000} ticks=${a[4]} go=${a[5]} frames=${a[6]}")
+        for ((n, a) in sum) println("TOTAL $n fullReads=${a[0]} reads=${a[1]} readMP=${a[2] / 1_000_000} copiedMB=${a[3] / 1_000_000} ticks=${a[4]} go=${a[5]} frames=${a[6]} " +
+            "needsNewGame=${a[7]} newGames=${a[8]} arrows=${a[9]} results=${a[10]}")
         println("CASES ${specs.size} BAD $bad FIXED $explained")
         exitProcess(if (bad == 0) 0 else 1)
     }
@@ -74,6 +80,10 @@ object Main {
                 val g = Game(spec, classes, File(work, "${part[0]}/fix-$tag"), emptyList(), assets)
                 return try {
                     g.run()
+                    if (System.getenv("FIX_DEBUG") != null) {
+                        println("---- $tag ${spec.name}"); g.trace.forEach { println("  $it") }
+                        synchronized(g.v.timedLog) { g.v.timedLog.filter { !it.second.startsWith("<<< info") }.forEach { println("  log ${it.first} ${it.second}") } }
+                    }
                     val failures = Sim.failures.map { it.toString() }
                     if (failures.isNotEmpty()) "app error: ${failures.first().take(300)}" else spec.check!!.invoke(g)
                 } catch (e: Throwable) {

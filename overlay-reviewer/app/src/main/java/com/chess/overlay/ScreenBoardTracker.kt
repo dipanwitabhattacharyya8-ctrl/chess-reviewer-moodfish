@@ -136,6 +136,9 @@ class ScreenBoardTracker(
     private var midGameStartposLogged = false
     private var pendingBoardSignature: String? = null
     private var lastFrameBoardBounds: Rect? = null
+    /** F6: the last picture of the screen, to look at again when no new one comes while something waits on it. */
+    private var lastPicture: Bitmap? = null
+    private var stillRecheckLogged: String? = null
     private var pollJob: Job? = null
     private var frameStatsJob: Job? = null
     private val framesAcquired = AtomicLong(0L)
@@ -263,6 +266,7 @@ class ScreenBoardTracker(
                     reusablePaddedBitmap?.recycle()
                     reusablePaddedBitmap = null
                     reusableRowCopy = null
+                    lastPicture = null
                 }
             }
         } catch (_: Exception) {
@@ -531,6 +535,10 @@ class ScreenBoardTracker(
             val reader = imageReader ?: return
             val image = reader.acquireLatestImage() ?: run {
                 framesNull.incrementAndGet()
+                val still = stillPictureToRecheck() ?: return
+                val bubbleRect = OverlayService.instance?.getBubbleScreenRect()
+                val arrowMask = OverlayService.instance?.getArrowMask()
+                processBoard(BitmapFrame(still) { vision.framePixels }, vision.detectBoard(still, bubbleRect, arrowMask), bubbleRect, arrowMask)
                 return
             }
             framesAcquired.incrementAndGet()
@@ -562,270 +570,216 @@ class ScreenBoardTracker(
                 Pair(BitmapFrame(bitmap!!) { vision.framePixels }, vision.detectBoard(bitmap, bubbleRect, arrowMask))
             }
             if (ReplayRecorder.active) ReplayRecorder.onDetected(detected, detected?.let { colorSignature(it) } ?: "")
-            if (detected == null) {
-                framesNoBoard.incrementAndGet()
-                onNoBoardDetected()
-                return
-            }
-            framesWithBoard.incrementAndGet()
+            processBoard(frame, detected, bubbleRect, arrowMask)
+            // F6: keep this picture to look at again if the screen stays still while something waits on it.
+            stillRecheckLogged = null
+            lastPicture = if (bitmap != null) bitmap else if (stillScreenWait() != null) imageToBitmap(image) else null
+        } finally {
+            heldImage?.close()
+            scanMutex.unlock()
+        }
+    }
 
-            boardBounds = detected.bounds
-            val boundsSteady = sameRect(lastFrameBoardBounds, detected.bounds)
-            lastFrameBoardBounds = Rect(detected.bounds)
-            consecutiveNoBoardScans = 0
-            if (boardNotFound) {
-                boardNotFound = false
-                emitStatus()
-            }
-            if (!hasActiveBoard) {
-                hasActiveBoard = true
-                OverlayService.instance?.setBoardVisible(true)
-            }
+    /** Everything done with one picture of the screen, new or looked at again (F6). */
+    private suspend fun processBoard(frame: ScreenFrame, detected: DetectedBoard?, bubbleRect: Rect?, arrowMask: OverlayArrowMask?) {
+        if (detected == null) {
+            framesNoBoard.incrementAndGet()
+            onNoBoardDetected()
+            return
+        }
+        framesWithBoard.incrementAndGet()
 
-            // Hide the arrow immediately if 4 or more squares stop matching the position it was made for.
-            // Dragging a piece changes only 1-2 squares, so the arrow stays during drags.
-            val activeRev = OverlayService.instance?.currentReview
-            if (activeRev?.boardSnapshot != null) {
-                val revDiffs = vision.countColorDiffs(activeRev.boardSnapshot, detected, activeRev.userIsWhite)
-                val drawnFor = OverlayService.instance?.arrowDrawnForBoard
-                if (revDiffs >= 4) {
-                    if (OverlayService.instance?.hideArrowTemporary() == true) {
-                        UciLogger.log("ARROW_HIDDEN_DIFF diffs=$revDiffs move=${activeRev.moveUci}")
-                    }
-                } else if (drawnFor != null && boardMovedFrom(drawnFor, detected.bounds) && OverlayService.instance?.isArrowShowing() == true) {
-                    // F1: the page scrolled under the arrow. Hide it while the board moves; draw it again where the board
-                    // is once two frames agree on the new place.
-                    if (!boundsSteady) {
-                        UciLogger.log("ARROW_HIDDEN_BOARD_MOVED from=$drawnFor to=${detected.bounds} move=${activeRev.moveUci}")
-                        OverlayService.instance?.hideArrowTemporary()
-                    } else if (revDiffs == 0 && OverlayService.instance?.isAssistanceActive == true && currentSnapshot?.board == activeRev.boardSnapshot) {
-                        UciLogger.log("ARROW_MOVED_WITH_BOARD from=$drawnFor to=${detected.bounds} move=${activeRev.moveUci}")
-                        OverlayService.instance?.redrawArrowForBoard(detected.bounds)
-                    }
-                } else if (revDiffs == 0 && OverlayService.instance?.isArrowHidden() == true &&
-                    OverlayService.instance?.isAssistanceActive == true &&
-                    currentSnapshot != null && currentSnapshot?.board == activeRev.boardSnapshot
-                ) {
-                    OverlayService.instance?.reshowCurrentReviewIfValid()
+        boardBounds = detected.bounds
+        val boundsSteady = sameRect(lastFrameBoardBounds, detected.bounds)
+        lastFrameBoardBounds = Rect(detected.bounds)
+        consecutiveNoBoardScans = 0
+        if (boardNotFound) {
+            boardNotFound = false
+            emitStatus()
+        }
+        if (!hasActiveBoard) {
+            hasActiveBoard = true
+            OverlayService.instance?.setBoardVisible(true)
+        }
+
+        // Hide the arrow immediately if 4 or more squares stop matching the position it was made for.
+        // Dragging a piece changes only 1-2 squares, so the arrow stays during drags.
+        val activeRev = OverlayService.instance?.currentReview
+        if (activeRev?.boardSnapshot != null) {
+            val revDiffs = vision.countColorDiffs(activeRev.boardSnapshot, detected, activeRev.userIsWhite)
+            val drawnFor = OverlayService.instance?.arrowDrawnForBoard
+            if (revDiffs >= 4) {
+                if (OverlayService.instance?.hideArrowTemporary() == true) {
+                    UciLogger.log("ARROW_HIDDEN_DIFF diffs=$revDiffs move=${activeRev.moveUci}")
                 }
+            } else if (drawnFor != null && boardMovedFrom(drawnFor, detected.bounds) && OverlayService.instance?.isArrowShowing() == true) {
+                // F1: the page scrolled under the arrow. Hide it while the board moves; draw it again where the board
+                // is once two frames agree on the new place.
+                if (!boundsSteady) {
+                    UciLogger.log("ARROW_HIDDEN_BOARD_MOVED from=$drawnFor to=${detected.bounds} move=${activeRev.moveUci}")
+                    OverlayService.instance?.hideArrowTemporary()
+                } else if (revDiffs == 0 && OverlayService.instance?.isAssistanceActive == true && currentSnapshot?.board == activeRev.boardSnapshot) {
+                    UciLogger.log("ARROW_MOVED_WITH_BOARD from=$drawnFor to=${detected.bounds} move=${activeRev.moveUci}")
+                    OverlayService.instance?.redrawArrowForBoard(detected.bounds)
+                }
+            } else if (revDiffs == 0 && OverlayService.instance?.isArrowHidden() == true &&
+                OverlayService.instance?.isAssistanceActive == true &&
+                currentSnapshot != null && currentSnapshot?.board == activeRev.boardSnapshot
+            ) {
+                OverlayService.instance?.reshowCurrentReviewIfValid()
             }
+        }
 
-            // 1. Standard starting position (exact 32-piece layout) begins a real new game — EXCEPT:
-            //    - legal repetitions back to startpos (CHECK.md A4)
-            //    - mid-game false startpos: allow NEW_GAME only if both clocks are back at a full starting time,
-            //      the last game ended, or (with no clocks visible) it stays continuously for 5 s.
-            val startOrientation = vision.detectStartingOrientation(detected)
-            if (startOrientation != null) {
-                val startBoard = buildStartingBoard()
-                val prev = currentSnapshot
-                if (prev == null || prev.board != startBoard || userIsWhite != startOrientation || !vision.isCalibrated || needsNewGame || gameOver) {
-                    val inMidGame = prev != null && prev.board != startBoard && moveList.isNotEmpty() &&
-                        vision.isCalibrated && userIsWhite == startOrientation && !needsNewGame && !gameOver && !gameResigned
-                    if (inMidGame) {
-                        val moverIsWhite = prev!!.sideToMoveIsWhite
-                        val singleNext = vision.inferNextBoardForSingleMove(
-                            prev.board,
-                            detected,
-                            userIsWhite,
-                            moverIsWhite = moverIsWhite,
-                            enPassantTarget = prev.enPassantTarget
-                        )
-                        val repMove = if (singleNext != null) {
-                            ChessBoardState.detectMove(prev.board, singleNext, moverIsWhite = moverIsWhite)
-                        } else null
+        // 1. Standard starting position (exact 32-piece layout) begins a real new game — EXCEPT:
+        //    - legal repetitions back to startpos (CHECK.md A4)
+        //    - mid-game false startpos: allow NEW_GAME only if both clocks are back at a full starting time,
+        //      the last game ended, or (with no clocks visible) it stays continuously for 5 s.
+        val startOrientation = vision.detectStartingOrientation(detected)
+        if (startOrientation != null) {
+            val startBoard = buildStartingBoard()
+            val prev = currentSnapshot
+            if (prev == null || prev.board != startBoard || userIsWhite != startOrientation || !vision.isCalibrated || needsNewGame || gameOver) {
+                val inMidGame = prev != null && prev.board != startBoard && moveList.isNotEmpty() &&
+                    vision.isCalibrated && userIsWhite == startOrientation && !needsNewGame && !gameOver && !gameResigned
+                if (inMidGame) {
+                    val moverIsWhite = prev!!.sideToMoveIsWhite
+                    val singleNext = vision.inferNextBoardForSingleMove(
+                        prev.board,
+                        detected,
+                        userIsWhite,
+                        moverIsWhite = moverIsWhite,
+                        enPassantTarget = prev.enPassantTarget
+                    )
+                    val repMove = if (singleNext != null) {
+                        ChessBoardState.detectMove(prev.board, singleNext, moverIsWhite = moverIsWhite)
+                    } else null
 
-                        val strips = clockReader.captureStrips(frame, boardBounds, bubbleRect)
-                        val clkReading = clockReader.readStrips(strips)
-                        val clockReset = isClockResetForNewGame(clkReading, moverIsWhite)
+                    val strips = clockReader.captureStrips(frame, boardBounds, bubbleRect)
+                    val clkReading = clockReader.readStrips(strips)
+                    val clockReset = isClockResetForNewGame(clkReading, moverIsWhite)
 
-                        if (singleNext != null && repMove != null) {
+                    if (singleNext != null && repMove != null) {
+                        if (!clockReset) {
+                            midGameStartposFirstSeenMs = 0L
+                            midGameStartposLogged = false
+                            if (moverIsWhite == userIsWhite && myTurnStartedAtMs > 0L) {
+                                lastMyClockElapsedMs = (System.currentTimeMillis() - myTurnStartedAtMs).coerceAtLeast(0L)
+                                myTurnStartedAtMs = 0L
+                            }
+                            evaluationGeneration.incrementAndGet()
+                            engine.requestStop()
+                            unrecognizedTransitionCount = 0
+                            val tag = if (moverIsWhite == userIsWhite) "MOVE_USER" else "MOVE_OPP"
+                            UciLogger.log("$tag ${repMove.uci} (ply=${moveList.size + 1}) [repetition to startpos, same game]")
+                            val nextSnap = advanceSnapshot(prev, repMove, nextSideIsWhite = !moverIsWhite, actualBoard = singleNext)
+                            recordMoveAndSnapshot(repMove.uci, nextSnap)
+                            OverlayService.instance?.clearReview()
+                            if (!checkAndHandleTerminal(nextSnap)) {
+                                lastGameStatus = if (moverIsWhite == userIsWhite) {
+                                    "Waiting for opponent (ply ${moveList.size})"
+                                } else {
+                                    "Opponent played ${repMove.uci}"
+                                }
+                                emitStatus()
+                                if (moverIsWhite != userIsWhite) {
+                                    evaluateCurrentTurnAsync(
+                                        nextSnap,
+                                        moveList.toList(),
+                                        activeConfig,
+                                        strips = null,
+                                        preReadClock = clkReading
+                                    )
+                                }
+                            }
+                            return
+                        } else {
+                            UciLogger.log("NEW_GAME_CLOCK_RESET prevMy=${myLastClockMs} currMy=${clkReading.myClockMs} prevOpp=${oppLastClockMs} currOpp=${clkReading.oppClockMs} init=$clockInitialMs")
+                        }
+                    } else {
+                        // Not 1 legal move away from prev.board (e.g. endgame or mid-game false startpos)
+                        if (clkReading.bothFound) {
                             if (!clockReset) {
                                 midGameStartposFirstSeenMs = 0L
                                 midGameStartposLogged = false
-                                if (moverIsWhite == userIsWhite && myTurnStartedAtMs > 0L) {
-                                    lastMyClockElapsedMs = (System.currentTimeMillis() - myTurnStartedAtMs).coerceAtLeast(0L)
-                                    myTurnStartedAtMs = 0L
+                                if (OverlayService.instance?.hideArrowTemporary() == true) {
+                                    UciLogger.log("ARROW_HIDDEN_STARTPOS_MIDGAME")
                                 }
-                                evaluationGeneration.incrementAndGet()
-                                engine.requestStop()
-                                unrecognizedTransitionCount = 0
-                                val tag = if (moverIsWhite == userIsWhite) "MOVE_USER" else "MOVE_OPP"
-                                UciLogger.log("$tag ${repMove.uci} (ply=${moveList.size + 1}) [repetition to startpos, same game]")
-                                val nextSnap = advanceSnapshot(prev, repMove, nextSideIsWhite = !moverIsWhite, actualBoard = singleNext)
-                                recordMoveAndSnapshot(repMove.uci, nextSnap)
-                                OverlayService.instance?.clearReview()
-                                if (!checkAndHandleTerminal(nextSnap)) {
-                                    lastGameStatus = if (moverIsWhite == userIsWhite) {
-                                        "Waiting for opponent (ply ${moveList.size})"
-                                    } else {
-                                        "Opponent played ${repMove.uci}"
-                                    }
-                                    emitStatus()
-                                    if (moverIsWhite != userIsWhite) {
-                                        evaluateCurrentTurnAsync(
-                                            nextSnap,
-                                            moveList.toList(),
-                                            activeConfig,
-                                            strips = null,
-                                            preReadClock = clkReading
-                                        )
-                                    }
+                                UciLogger.log("STARTPOS_IGNORED_CLOCKS my=${clkReading.myClockMs} opp=${clkReading.oppClockMs} init=$clockInitialMs plies=${moveList.size}")
+                                return
+                            }
+                            UciLogger.log("NEW_GAME_CLOCK_RESET prevMy=${myLastClockMs} currMy=${clkReading.myClockMs} prevOpp=${oppLastClockMs} currOpp=${clkReading.oppClockMs} init=$clockInitialMs")
+                        } else {
+                            val nowMs = System.currentTimeMillis()
+                            if (midGameStartposFirstSeenMs == 0L) {
+                                midGameStartposFirstSeenMs = nowMs
+                                midGameStartposLogged = false
+                            }
+                            val heldMs = nowMs - midGameStartposFirstSeenMs
+                            if (heldMs < STARTPOS_NO_CLOCK_HOLD_MS) {
+                                if (!midGameStartposLogged) {
+                                    midGameStartposLogged = true
+                                    UciLogger.log("STARTPOS_HOLDING_NO_CLOCK plies=${moveList.size} holdNeed=${STARTPOS_NO_CLOCK_HOLD_MS}ms")
                                 }
                                 return
-                            } else {
-                                UciLogger.log("NEW_GAME_CLOCK_RESET prevMy=${myLastClockMs} currMy=${clkReading.myClockMs} prevOpp=${oppLastClockMs} currOpp=${clkReading.oppClockMs} init=$clockInitialMs")
                             }
-                        } else {
-                            // Not 1 legal move away from prev.board (e.g. endgame or mid-game false startpos)
-                            if (clkReading.bothFound) {
-                                if (!clockReset) {
-                                    midGameStartposFirstSeenMs = 0L
-                                    midGameStartposLogged = false
-                                    if (OverlayService.instance?.hideArrowTemporary() == true) {
-                                        UciLogger.log("ARROW_HIDDEN_STARTPOS_MIDGAME")
-                                    }
-                                    UciLogger.log("STARTPOS_IGNORED_CLOCKS my=${clkReading.myClockMs} opp=${clkReading.oppClockMs} init=$clockInitialMs plies=${moveList.size}")
-                                    return
-                                }
-                                UciLogger.log("NEW_GAME_CLOCK_RESET prevMy=${myLastClockMs} currMy=${clkReading.myClockMs} prevOpp=${oppLastClockMs} currOpp=${clkReading.oppClockMs} init=$clockInitialMs")
-                            } else {
-                                val nowMs = System.currentTimeMillis()
-                                if (midGameStartposFirstSeenMs == 0L) {
-                                    midGameStartposFirstSeenMs = nowMs
-                                    midGameStartposLogged = false
-                                }
-                                val heldMs = nowMs - midGameStartposFirstSeenMs
-                                if (heldMs < STARTPOS_NO_CLOCK_HOLD_MS) {
-                                    if (!midGameStartposLogged) {
-                                        midGameStartposLogged = true
-                                        UciLogger.log("STARTPOS_HOLDING_NO_CLOCK plies=${moveList.size} holdNeed=${STARTPOS_NO_CLOCK_HOLD_MS}ms")
-                                    }
-                                    return
-                                }
-                                UciLogger.log("NEW_GAME_STARTPOS_HELD elapsed=${heldMs}ms plies=${moveList.size}")
-                            }
+                            UciLogger.log("NEW_GAME_STARTPOS_HELD elapsed=${heldMs}ms plies=${moveList.size}")
                         }
                     }
-
-                    midGameStartposFirstSeenMs = 0L
-                    midGameStartposLogged = false
-                    evaluationGeneration.incrementAndGet()
-                    engine.requestStop()
-
-                    // Keep the old active game stashed so it can come back on exact match or 1 legal move
-                    // (never stash a game already sitting on startpos, or move 1 of a real new game would hijack it).
-                    if (prev != null && prev.board != startBoard && moveList.isNotEmpty() && !gameOver && !gameResigned) {
-                        lastLostGame = buildSavedState()
-                        lastLostSnapshot = prev
-                        UciLogger.log("STASHED_ON_NEW_GAME plies=${moveList.size}")
-                    } else if (lastLostSnapshot?.board == startBoard) {
-                        lastLostGame = null
-                        lastLostSnapshot = null
-                    }
-
-                    userIsWhite = startOrientation
-                    vision.calibrateFromStartingPosition(detected, userIsWhite)
-                    pendingSavedGame = null
-                    pendingSavedSnapshot = null
-
-                    // Level and Mode apply only between games (locked for this game)
-                    activeConfig = PreferencesManager.getPendingConfig(context)
-                    pendingConfig = activeConfig
-                    resultLoggedForCurrentGame = false
-                    lastLogEntryId = null
-                    needsNewGame = false
-                    gameOver = false
-                    gameResigned = false
-
-                    resetClockState()
-                    unrecognizedTransitionCount = 0
-                    val newGameJob = resetGameState(startBoard, sideToMoveIsWhite = true, newEngineGame = true)
-                    lastNewGameJob = newGameJob
-                    sessionNewGameCount++
-                    UciLogger.log("NEW_GAME count=$sessionNewGameCount calibrated userIsWhite=$userIsWhite config=${activeConfig.displayLabel()} mode=${activeConfig.mode.uciValue}")
-                    lastGameStatus = if (userIsWhite) "New game (White) - thinking..." else "New game (Black) - waiting"
-                    OverlayService.instance?.hideResultBanner()
-                    OverlayService.instance?.clearReview()
-                    emitStatus()
-
-                    if (userIsWhite) {
-                        val strips = clockReader.captureStrips(frame, boardBounds, bubbleRect)
-                        evaluateCurrentTurnAsync(currentSnapshot!!, moveList.toList(), activeConfig, strips, waitForNewGameJob = newGameJob)
-                    }
-                }
-                return
-            }
-            midGameStartposFirstSeenMs = 0L
-            midGameStartposLogged = false
-
-            val prev = currentSnapshot
-            if (prev == null) {
-                val sig = colorSignature(detected)
-                if (sig != pendingBoardSignature) {
-                    pendingBoardSignature = sig
-                    return
-                }
-                pendingBoardSignature = null
-
-                val saved = pendingSavedGame
-                val savedSnap = pendingSavedSnapshot
-                if (saved != null && savedSnap != null) {
-                    val resumed = tryResumeSavedGame(saved, savedSnap, detected)
-                    if (resumed) {
-                        savedResumeMismatchCount = 0
-                        val snapNow = currentSnapshot
-                        if (snapNow != null && !checkAndHandleTerminal(snapNow) && snapNow.sideToMoveIsWhite == userIsWhite && !gameOver) {
-                            val strips = clockReader.captureStrips(frame, boardBounds, bubbleRect)
-                            evaluateCurrentTurnAsync(snapNow, moveList.toList(), activeConfig, strips)
-                        }
-                        return
-                    }
-                    savedResumeMismatchCount++
-                    if (savedResumeMismatchCount < 5) {
-                        // Tolerate app-switch transition frames before discarding a valid saved game
-                        return
-                    }
-                    savedResumeMismatchCount = 0
-                    pendingSavedGame = null
-                    pendingSavedSnapshot = null
-                    PreferencesManager.clearActiveGame(context)
                 }
 
-                // If a long popup/drag temporarily showed Needs a new game, auto-resume ONLY on exact match or 1 legal move
-                val lost = lastLostGame
-                val lostSnap = lastLostSnapshot
-                if (lost != null && lostSnap != null && tryResumeSavedGame(lost, lostSnap, detected)) {
-                    UciLogger.log("RESUMED_FROM_STASH plies=${moveList.size} [no ucinewgame]")
+                midGameStartposFirstSeenMs = 0L
+                midGameStartposLogged = false
+                evaluationGeneration.incrementAndGet()
+                engine.requestStop()
+
+                // Keep the old active game stashed so it can come back on exact match or 1 legal move
+                // (never stash a game already sitting on startpos, or move 1 of a real new game would hijack it).
+                if (prev != null && prev.board != startBoard && moveList.isNotEmpty() && !gameOver && !gameResigned) {
+                    lastLostGame = buildSavedState()
+                    lastLostSnapshot = prev
+                    UciLogger.log("STASHED_ON_NEW_GAME plies=${moveList.size}")
+                } else if (lastLostSnapshot?.board == startBoard) {
                     lastLostGame = null
                     lastLostSnapshot = null
-                    OverlayService.instance?.clearReview()
-                    val snapNow = currentSnapshot
-                    if (snapNow != null && !checkAndHandleTerminal(snapNow) && snapNow.sideToMoveIsWhite == userIsWhite && !gameOver) {
-                        val strips = clockReader.captureStrips(frame, boardBounds, bubbleRect)
-                        evaluateCurrentTurnAsync(snapNow, moveList.toList(), activeConfig, strips)
-                    }
-                    return
                 }
 
-                if (!needsNewGame) {
-                    markNeedsNewGame("Mid-game detected without saved move list")
-                }
-                return
-            }
+                userIsWhite = startOrientation
+                vision.calibrateFromStartingPosition(detected, userIsWhite)
+                pendingSavedGame = null
+                pendingSavedSnapshot = null
 
-            // 2. If board matches current tracked snapshot, scan result text every 3 s
-            if (vision.matchesObservedColors(prev.board, detected, userIsWhite)) {
-                pendingBoardSignature = null
+                // Level and Mode apply only between games (locked for this game)
+                activeConfig = PreferencesManager.getPendingConfig(context)
+                pendingConfig = activeConfig
+                resultLoggedForCurrentGame = false
+                lastLogEntryId = null
+                needsNewGame = false
+                gameOver = false
+                gameResigned = false
+
+                resetClockState()
                 unrecognizedTransitionCount = 0
-                if (!resultLoggedForCurrentGame && moveList.isNotEmpty() &&
-                    System.currentTimeMillis() - lastResultScanAtMs >= RESULT_SCAN_INTERVAL_MS
-                ) {
-                    triggerScreenResultScan(frame, bubbleRect, arrowMask, "periodic_3s")
-                }
-                return
-            }
+                val newGameJob = resetGameState(startBoard, sideToMoveIsWhite = true, newEngineGame = true)
+                lastNewGameJob = newGameJob
+                sessionNewGameCount++
+                UciLogger.log("NEW_GAME count=$sessionNewGameCount calibrated userIsWhite=$userIsWhite config=${activeConfig.displayLabel()} mode=${activeConfig.mode.uciValue}")
+                lastGameStatus = if (userIsWhite) "New game (White) - thinking..." else "New game (Black) - waiting"
+                OverlayService.instance?.hideResultBanner()
+                OverlayService.instance?.clearReview()
+                emitStatus()
 
-            // Require two consecutive matching frames (200 ms apart)
+                if (userIsWhite) {
+                    val strips = clockReader.captureStrips(frame, boardBounds, bubbleRect)
+                    evaluateCurrentTurnAsync(currentSnapshot!!, moveList.toList(), activeConfig, strips, waitForNewGameJob = newGameJob)
+                }
+            }
+            return
+        }
+        midGameStartposFirstSeenMs = 0L
+        midGameStartposLogged = false
+
+        val prev = currentSnapshot
+        if (prev == null) {
             val sig = colorSignature(detected)
             if (sig != pendingBoardSignature) {
                 pendingBoardSignature = sig
@@ -833,19 +787,12 @@ class ScreenBoardTracker(
             }
             pendingBoardSignature = null
 
-            // If a NEW_GAME started over an unfinished non-startpos game and no move has been played yet,
-            // recover the old stashed game when the board matches it exactly or by 1 legal move.
-            if (moveList.isEmpty()) {
-                val lost = lastLostGame
-                val lostSnap = lastLostSnapshot
-                if (lost != null && lostSnap != null && lostSnap.board != buildStartingBoard() &&
-                    tryResumeSavedGame(lost, lostSnap, detected)
-                ) {
-                    UciLogger.log("RESUMED_FROM_STASH plies=${moveList.size} [recovered after new game]")
-                    lastLostGame = null
-                    lastLostSnapshot = null
-                    unrecognizedTransitionCount = 0
-                    OverlayService.instance?.clearReview()
+            val saved = pendingSavedGame
+            val savedSnap = pendingSavedSnapshot
+            if (saved != null && savedSnap != null) {
+                val resumed = tryResumeSavedGame(saved, savedSnap, detected)
+                if (resumed) {
+                    savedResumeMismatchCount = 0
                     val snapNow = currentSnapshot
                     if (snapNow != null && !checkAndHandleTerminal(snapNow) && snapNow.sideToMoveIsWhite == userIsWhite && !gameOver) {
                         val strips = clockReader.captureStrips(frame, boardBounds, bubbleRect)
@@ -853,158 +800,227 @@ class ScreenBoardTracker(
                     }
                     return
                 }
+                savedResumeMismatchCount++
+                if (savedResumeMismatchCount < 5) {
+                    // Tolerate app-switch transition frames before discarding a valid saved game
+                    return
+                }
+                savedResumeMismatchCount = 0
+                pendingSavedGame = null
+                pendingSavedSnapshot = null
+                PreferencesManager.clearActiveGame(context)
             }
 
-            // 3. Single move detection runs BEFORE Undo so legal repetitions (e.g. Nf3 Nf6 Ng1) are recorded as moves (fixes M5)
-            val moverIsWhite = prev.sideToMoveIsWhite
-            val singleNext = vision.inferNextBoardForSingleMove(
-                prev.board,
-                detected,
-                userIsWhite,
-                moverIsWhite = moverIsWhite,
-                enPassantTarget = prev.enPassantTarget
-            )
-            if (singleNext != null) {
-                val move = ChessBoardState.detectMove(prev.board, singleNext, moverIsWhite = moverIsWhite)
-                if (move != null) {
-                    unrecognizedTransitionCount = 0
-                    if (moverIsWhite == userIsWhite) {
-                        if (myTurnStartedAtMs > 0L) {
-                            lastMyClockElapsedMs = (System.currentTimeMillis() - myTurnStartedAtMs).coerceAtLeast(0L)
-                            myTurnStartedAtMs = 0L
-                        }
-                        evaluationGeneration.incrementAndGet()
-                        engine.requestStop()
-                        UciLogger.log("MOVE_USER ${move.uci} (ply=${moveList.size + 1})")
-                        val nextSnap = advanceSnapshot(prev, move, nextSideIsWhite = !userIsWhite, actualBoard = singleNext)
-                        recordMoveAndSnapshot(move.uci, nextSnap)
-                        OverlayService.instance?.clearReview()
-                        if (!checkAndHandleTerminal(nextSnap)) {
-                            lastGameStatus = "Waiting for opponent (ply ${moveList.size})"
-                            emitStatus()
-                            triggerScreenResultScan(frame, bubbleRect, arrowMask, "after_user_move")
-                        }
-                        return
-                    } else {
-                        evaluationGeneration.incrementAndGet()
-                        engine.requestStop()
-                        UciLogger.log("MOVE_OPP ${move.uci} (ply=${moveList.size + 1})")
-                        val nextSnap = advanceSnapshot(prev, move, nextSideIsWhite = userIsWhite, actualBoard = singleNext)
-                        recordMoveAndSnapshot(move.uci, nextSnap)
-                        OverlayService.instance?.clearReview()
-                        if (!checkAndHandleTerminal(nextSnap)) {
-                            lastGameStatus = "Opponent played ${move.uci}"
-                            emitStatus()
-                            triggerScreenResultScan(frame, bubbleRect, arrowMask, "after_opp_move")
-                            val strips = clockReader.captureStrips(frame, boardBounds, bubbleRect)
-                            evaluateCurrentTurnAsync(nextSnap, moveList.toList(), activeConfig, strips)
-                        }
-                        return
-                    }
-                }
-            }
-
-            // 4. Undo / Back against history snapshots (checked only if not a legal single move for side to move; fixes M5)
-            val undoIdx = findHistoryMatchIndex(detected)
-            if (undoIdx != -1) {
-                unrecognizedTransitionCount = 0
-                val popped = history.size - 1 - undoIdx
-                UciLogger.log("UNDO detected: popping $popped ply (remaining=$undoIdx)")
-                evaluationGeneration.incrementAndGet()
-                engine.requestStop()
-                while (history.size - 1 > undoIdx) {
-                    history.removeLast()
-                }
-                while (moveList.size > undoIdx) {
-                    moveList.removeAt(moveList.lastIndex)
-                }
-                val restored = history.last()
-                currentSnapshot = restored
-                gameOver = false
-                gameResigned = false
-                persistGame()
+            // If a long popup/drag temporarily showed Needs a new game, auto-resume ONLY on exact match or 1 legal move
+            val lost = lastLostGame
+            val lostSnap = lastLostSnapshot
+            if (lost != null && lostSnap != null && tryResumeSavedGame(lost, lostSnap, detected)) {
+                UciLogger.log("RESUMED_FROM_STASH plies=${moveList.size} [no ucinewgame]")
+                lastLostGame = null
+                lastLostSnapshot = null
                 OverlayService.instance?.clearReview()
-                lastGameStatus = "Move undone (${moveList.size} plies)"
-                emitStatus()
-
-                if (restored.sideToMoveIsWhite == userIsWhite) {
+                val snapNow = currentSnapshot
+                if (snapNow != null && !checkAndHandleTerminal(snapNow) && snapNow.sideToMoveIsWhite == userIsWhite && !gameOver) {
                     val strips = clockReader.captureStrips(frame, boardBounds, bubbleRect)
-                    evaluateCurrentTurnAsync(restored, moveList.toList(), activeConfig, strips)
+                    evaluateCurrentTurnAsync(snapNow, moveList.toList(), activeConfig, strips)
                 }
                 return
             }
 
-            // 5. Simultaneous two-move interval
-            val twoMoves = vision.inferNextBoardForTwoMoves(prev.board, detected, userIsWhite, prev.sideToMoveIsWhite)
-            if (twoMoves != null) {
-                unrecognizedTransitionCount = 0
-                val (firstMove, secondMove, finalBoard) = twoMoves
-                val actualFirstWhite = firstMove.piece.isUpperCase()
-                if (actualFirstWhite == userIsWhite && myTurnStartedAtMs > 0L) {
-                    lastMyClockElapsedMs = (System.currentTimeMillis() - myTurnStartedAtMs).coerceAtLeast(0L)
-                    myTurnStartedAtMs = 0L
-                }
-                evaluationGeneration.incrementAndGet()
-                engine.requestStop()
-                val midBoard = ChessBoardState.applyMove(prev.board, firstMove)
-                val midSnap = advanceSnapshot(prev, firstMove, nextSideIsWhite = !actualFirstWhite, actualBoard = midBoard)
-                val finalSnap = advanceSnapshot(midSnap, secondMove, nextSideIsWhite = actualFirstWhite, actualBoard = finalBoard)
-                recordMoveAndSnapshot(firstMove.uci, midSnap)
-                recordMoveAndSnapshot(secondMove.uci, finalSnap)
-                UciLogger.log("MOVE_PAIR ${firstMove.uci} ${secondMove.uci} (plies=${moveList.size})")
-                OverlayService.instance?.clearReview()
+            if (!needsNewGame) {
+                markNeedsNewGame("Mid-game detected without saved move list")
+            }
+            return
+        }
 
-                if (!checkAndHandleTerminal(finalSnap)) {
-                    triggerScreenResultScan(frame, bubbleRect, arrowMask, "after_move_pair")
-                    if (finalSnap.sideToMoveIsWhite == userIsWhite) {
-                        val strips = clockReader.captureStrips(frame, boardBounds, bubbleRect)
-                        evaluateCurrentTurnAsync(finalSnap, moveList.toList(), activeConfig, strips)
-                    } else {
+        // 2. If board matches current tracked snapshot, scan result text every 3 s
+        if (vision.matchesObservedColors(prev.board, detected, userIsWhite)) {
+            pendingBoardSignature = null
+            unrecognizedTransitionCount = 0
+            if (!resultLoggedForCurrentGame && moveList.isNotEmpty() &&
+                System.currentTimeMillis() - lastResultScanAtMs >= RESULT_SCAN_INTERVAL_MS
+            ) {
+                triggerScreenResultScan(frame, bubbleRect, arrowMask, "periodic_3s")
+            }
+            return
+        }
+
+        // Require two consecutive matching frames (200 ms apart)
+        val sig = colorSignature(detected)
+        if (sig != pendingBoardSignature) {
+            pendingBoardSignature = sig
+            return
+        }
+        pendingBoardSignature = null
+
+        // If a NEW_GAME started over an unfinished non-startpos game and no move has been played yet,
+        // recover the old stashed game when the board matches it exactly or by 1 legal move.
+        if (moveList.isEmpty()) {
+            val lost = lastLostGame
+            val lostSnap = lastLostSnapshot
+            if (lost != null && lostSnap != null && lostSnap.board != buildStartingBoard() &&
+                tryResumeSavedGame(lost, lostSnap, detected)
+            ) {
+                UciLogger.log("RESUMED_FROM_STASH plies=${moveList.size} [recovered after new game]")
+                lastLostGame = null
+                lastLostSnapshot = null
+                unrecognizedTransitionCount = 0
+                OverlayService.instance?.clearReview()
+                val snapNow = currentSnapshot
+                if (snapNow != null && !checkAndHandleTerminal(snapNow) && snapNow.sideToMoveIsWhite == userIsWhite && !gameOver) {
+                    val strips = clockReader.captureStrips(frame, boardBounds, bubbleRect)
+                    evaluateCurrentTurnAsync(snapNow, moveList.toList(), activeConfig, strips)
+                }
+                return
+            }
+        }
+
+        // 3. Single move detection runs BEFORE Undo so legal repetitions (e.g. Nf3 Nf6 Ng1) are recorded as moves (fixes M5)
+        val moverIsWhite = prev.sideToMoveIsWhite
+        val singleNext = vision.inferNextBoardForSingleMove(
+            prev.board,
+            detected,
+            userIsWhite,
+            moverIsWhite = moverIsWhite,
+            enPassantTarget = prev.enPassantTarget
+        )
+        if (singleNext != null) {
+            val move = ChessBoardState.detectMove(prev.board, singleNext, moverIsWhite = moverIsWhite)
+            if (move != null) {
+                unrecognizedTransitionCount = 0
+                if (moverIsWhite == userIsWhite) {
+                    if (myTurnStartedAtMs > 0L) {
+                        lastMyClockElapsedMs = (System.currentTimeMillis() - myTurnStartedAtMs).coerceAtLeast(0L)
+                        myTurnStartedAtMs = 0L
+                    }
+                    evaluationGeneration.incrementAndGet()
+                    engine.requestStop()
+                    UciLogger.log("MOVE_USER ${move.uci} (ply=${moveList.size + 1})")
+                    val nextSnap = advanceSnapshot(prev, move, nextSideIsWhite = !userIsWhite, actualBoard = singleNext)
+                    recordMoveAndSnapshot(move.uci, nextSnap)
+                    OverlayService.instance?.clearReview()
+                    if (!checkAndHandleTerminal(nextSnap)) {
                         lastGameStatus = "Waiting for opponent (ply ${moveList.size})"
                         emitStatus()
+                        triggerScreenResultScan(frame, bubbleRect, arrowMask, "after_user_move")
                     }
+                    return
+                } else {
+                    evaluationGeneration.incrementAndGet()
+                    engine.requestStop()
+                    UciLogger.log("MOVE_OPP ${move.uci} (ply=${moveList.size + 1})")
+                    val nextSnap = advanceSnapshot(prev, move, nextSideIsWhite = userIsWhite, actualBoard = singleNext)
+                    recordMoveAndSnapshot(move.uci, nextSnap)
+                    OverlayService.instance?.clearReview()
+                    if (!checkAndHandleTerminal(nextSnap)) {
+                        lastGameStatus = "Opponent played ${move.uci}"
+                        emitStatus()
+                        triggerScreenResultScan(frame, bubbleRect, arrowMask, "after_opp_move")
+                        val strips = clockReader.captureStrips(frame, boardBounds, bubbleRect)
+                        evaluateCurrentTurnAsync(nextSnap, moveList.toList(), activeConfig, strips)
+                    }
+                    return
                 }
-                return
             }
+        }
 
-            // 6. Unrecognized transition or reset: tolerate brief popups/animations/drags before wiping game
-            unrecognizedTransitionCount++
-            if (unrecognizedTransitionCount < MAX_UNRECOGNIZED_SCANS) {
-                if (unrecognizedTransitionCount == 1) {
-                    val sampleDiffs = vision.countColorDiffs(prev.board, detected, userIsWhite)
-                    UciLogger.log("TRANSIENT_DIFF count=$unrecognizedTransitionCount/$MAX_UNRECOGNIZED_SCANS diffs=$sampleDiffs (holding)")
-                }
-                return
-            }
+        // 4. Undo / Back against history snapshots (checked only if not a legal single move for side to move; fixes M5)
+        val undoIdx = findHistoryMatchIndex(detected)
+        if (undoIdx != -1) {
             unrecognizedTransitionCount = 0
-            val diffSq = mutableListOf<String>()
-            for (file in 'a'..'h') {
-                for (rank in '1'..'8') {
-                    val sq = "$file$rank"
-                    val fIdx = file - 'a'
-                    val rIdx = rank - '1'
-                    val col = if (userIsWhite) fIdx else 7 - fIdx
-                    val row = if (userIsWhite) 7 - rIdx else rIdx
-                    val obs = detected.squareColors[row][col]
-                    val exp = when {
-                        prev.board[sq] == null -> SquareColor.EMPTY
-                        prev.board[sq]!!.isUpperCase() -> SquareColor.WHITE
-                        else -> SquareColor.BLACK
-                    }
-                    if (obs != SquareColor.OCCLUDED && obs != exp) {
-                        diffSq.add("$sq:$exp->$obs")
-                    }
+            val popped = history.size - 1 - undoIdx
+            UciLogger.log("UNDO detected: popping $popped ply (remaining=$undoIdx)")
+            evaluationGeneration.incrementAndGet()
+            engine.requestStop()
+            while (history.size - 1 > undoIdx) {
+                history.removeLast()
+            }
+            while (moveList.size > undoIdx) {
+                moveList.removeAt(moveList.lastIndex)
+            }
+            val restored = history.last()
+            currentSnapshot = restored
+            gameOver = false
+            gameResigned = false
+            persistGame()
+            OverlayService.instance?.clearReview()
+            lastGameStatus = "Move undone (${moveList.size} plies)"
+            emitStatus()
+
+            if (restored.sideToMoveIsWhite == userIsWhite) {
+                val strips = clockReader.captureStrips(frame, boardBounds, bubbleRect)
+                evaluateCurrentTurnAsync(restored, moveList.toList(), activeConfig, strips)
+            }
+            return
+        }
+
+        // 5. Simultaneous two-move interval
+        val twoMoves = vision.inferNextBoardForTwoMoves(prev.board, detected, userIsWhite, prev.sideToMoveIsWhite)
+        if (twoMoves != null) {
+            unrecognizedTransitionCount = 0
+            val (firstMove, secondMove, finalBoard) = twoMoves
+            val actualFirstWhite = firstMove.piece.isUpperCase()
+            if (actualFirstWhite == userIsWhite && myTurnStartedAtMs > 0L) {
+                lastMyClockElapsedMs = (System.currentTimeMillis() - myTurnStartedAtMs).coerceAtLeast(0L)
+                myTurnStartedAtMs = 0L
+            }
+            evaluationGeneration.incrementAndGet()
+            engine.requestStop()
+            val midBoard = ChessBoardState.applyMove(prev.board, firstMove)
+            val midSnap = advanceSnapshot(prev, firstMove, nextSideIsWhite = !actualFirstWhite, actualBoard = midBoard)
+            val finalSnap = advanceSnapshot(midSnap, secondMove, nextSideIsWhite = actualFirstWhite, actualBoard = finalBoard)
+            recordMoveAndSnapshot(firstMove.uci, midSnap)
+            recordMoveAndSnapshot(secondMove.uci, finalSnap)
+            UciLogger.log("MOVE_PAIR ${firstMove.uci} ${secondMove.uci} (plies=${moveList.size})")
+            OverlayService.instance?.clearReview()
+
+            if (!checkAndHandleTerminal(finalSnap)) {
+                triggerScreenResultScan(frame, bubbleRect, arrowMask, "after_move_pair")
+                if (finalSnap.sideToMoveIsWhite == userIsWhite) {
+                    val strips = clockReader.captureStrips(frame, boardBounds, bubbleRect)
+                    evaluateCurrentTurnAsync(finalSnap, moveList.toList(), activeConfig, strips)
+                } else {
+                    lastGameStatus = "Waiting for opponent (ply ${moveList.size})"
+                    emitStatus()
                 }
             }
-            val diffs = diffSq.size
-            if (diffs > 4) {
-                markNeedsNewGame("Board changed by $diffs squares (lost move order) ${diffSq.take(12)}")
-            } else {
-                markNeedsNewGame("Ambiguous board transition (lost move order) ${diffSq.take(12)}")
+            return
+        }
+
+        // 6. Unrecognized transition or reset: tolerate brief popups/animations/drags before wiping game
+        unrecognizedTransitionCount++
+        if (unrecognizedTransitionCount < MAX_UNRECOGNIZED_SCANS) {
+            if (unrecognizedTransitionCount == 1) {
+                val sampleDiffs = vision.countColorDiffs(prev.board, detected, userIsWhite)
+                UciLogger.log("TRANSIENT_DIFF count=$unrecognizedTransitionCount/$MAX_UNRECOGNIZED_SCANS diffs=$sampleDiffs (holding)")
             }
-        } finally {
-            heldImage?.close()
-            scanMutex.unlock()
+            return
+        }
+        unrecognizedTransitionCount = 0
+        val diffSq = mutableListOf<String>()
+        for (file in 'a'..'h') {
+            for (rank in '1'..'8') {
+                val sq = "$file$rank"
+                val fIdx = file - 'a'
+                val rIdx = rank - '1'
+                val col = if (userIsWhite) fIdx else 7 - fIdx
+                val row = if (userIsWhite) 7 - rIdx else rIdx
+                val obs = detected.squareColors[row][col]
+                val exp = when {
+                    prev.board[sq] == null -> SquareColor.EMPTY
+                    prev.board[sq]!!.isUpperCase() -> SquareColor.WHITE
+                    else -> SquareColor.BLACK
+                }
+                if (obs != SquareColor.OCCLUDED && obs != exp) {
+                    diffSq.add("$sq:$exp->$obs")
+                }
+            }
+        }
+        val diffs = diffSq.size
+        if (diffs > 4) {
+            markNeedsNewGame("Board changed by $diffs squares (lost move order) ${diffSq.take(12)}")
+        } else {
+            markNeedsNewGame("Ambiguous board transition (lost move order) ${diffSq.take(12)}")
         }
     }
 
@@ -1170,6 +1186,30 @@ class ScreenBoardTracker(
             history.clear()
             OverlayService.instance?.clearReview()
         }
+    }
+
+    /**
+     * F6: what waits on the next picture, if anything does. Android sends a picture only when the screen changes, so on a
+     * still screen the second matching look never came. Not for the user's own move: a piece held still mid-drag over a
+     * square could then count as played.
+     */
+    private fun stillScreenWait(): String? {
+        val snap = currentSnapshot
+        return when {
+            pendingBoardSignature != null && (snap == null || snap.sideToMoveIsWhite != userIsWhite) -> "first_match"
+            midGameStartposFirstSeenMs != 0L -> "startpos_hold"
+            else -> null
+        }
+    }
+
+    private fun stillPictureToRecheck(): Bitmap? {
+        val pic = lastPicture?.takeIf { !it.isRecycled } ?: return null
+        val why = stillScreenWait() ?: return null
+        if (stillRecheckLogged != why) {
+            stillRecheckLogged = why
+            UciLogger.log("STILL_SCREEN_RECHECK why=$why plies=${moveList.size}")
+        }
+        return pic
     }
 
     private fun sameRect(a: Rect?, b: Rect): Boolean =
