@@ -353,6 +353,9 @@ class ScreenBoardTracker(
 
     fun currentBoardBounds(): Rect = Rect(boardBounds)
 
+    /** F17: whether the search with this number is still the current one (no move or new search since). */
+    fun isEvaluationCurrent(gen: Long): Boolean = gen == evaluationGeneration.get()
+
     fun getSquareBounds(sq: String): Rect {
         val bb = boardBounds
         return ChessBoardState.getSquareRect(sq, bb.left, bb.top, bb.right, bb.bottom, userIsWhite)
@@ -1888,7 +1891,7 @@ class ScreenBoardTracker(
                 if (!result.isNoneMove && result.bestMoveUci.length >= 4) {
                     val fromPiece = snapshot.board[result.from]
                     if (fromPiece != null && fromPiece.isUpperCase() == userIsWhite) {
-                        val rev = MoveReview(result.from, result.to, result.bestMoveUci, resigned = true, boardSnapshot = HashMap(snapshot.board), userIsWhite = userIsWhite)
+                        val rev = MoveReview(result.from, result.to, result.bestMoveUci, resigned = true, boardSnapshot = HashMap(snapshot.board), userIsWhite = userIsWhite, evalGeneration = gen)
                         overlay.setLatestReview(rev, autoShow = true)
                     } else {
                         UciLogger.log("REJECT_BAD_ARROW move=${result.bestMoveUci} from=${result.from} piece=${fromPiece ?: "EMPTY"} userIsWhite=$userIsWhite resigned=true")
@@ -1940,7 +1943,7 @@ class ScreenBoardTracker(
             }
             lastGameStatus = "Moodfish's move: ${result.bestMoveUci}"
             UciLogger.log("SHOW_MOVE ${result.bestMoveUci} plies=${movesSoFar.size} clock=${clockArgs != null}")
-            val rev = MoveReview(result.from, result.to, result.bestMoveUci, resigned = false, boardSnapshot = HashMap(snapshot.board), userIsWhite = userIsWhite)
+            val rev = MoveReview(result.from, result.to, result.bestMoveUci, resigned = false, boardSnapshot = HashMap(snapshot.board), userIsWhite = userIsWhite, evalGeneration = gen)
             overlay.setLatestReview(rev, autoShow = true)
             emitStatus()
         }

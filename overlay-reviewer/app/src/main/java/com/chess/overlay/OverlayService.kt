@@ -41,7 +41,9 @@ data class MoveReview(
     val moveUci: String,
     val resigned: Boolean = false,
     val boardSnapshot: Map<String, Char>? = null,
-    val userIsWhite: Boolean = true
+    val userIsWhite: Boolean = true,
+    /** F17: the search this move came from; the arrow is drawn only while that search is still the current one. */
+    val evalGeneration: Long = -1L
 )
 
 class OverlayService : Service() {
@@ -685,6 +687,12 @@ class OverlayService : Service() {
         arrowTemporarilyHidden = !isBoardVisible
         if (!isBoardVisible) UciLogger.log("ARROW_WAITS_FOR_BOARD why=move_while_covered move=${review.moveUci}")
         mainHandler.post {
+            // F17: a move seen between the tracker's last check and this post makes the arrow out of date. Drawn now, it
+            // would stay: a move changes 2 squares and hiding needs 4.
+            if (review.evalGeneration >= 0L && boardTracker?.isEvaluationCurrent(review.evalGeneration) == false) {
+                UciLogger.log("ARROW_DROPPED_STALE move=${review.moveUci}")
+                return@post
+            }
             currentReview = review
             bubbleView?.hasMoveAvailable = true
             syncBubbleVisualState(lastStatus)

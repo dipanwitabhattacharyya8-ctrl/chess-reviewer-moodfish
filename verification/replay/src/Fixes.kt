@@ -272,6 +272,17 @@ object Fixes {
         s("CC3", "damaged-cache", aiChip = true, assets = chipAssets(GRAPH),
             prepare = { File(it, "maia3-79m-split-nopow.graph").writeBytes(GRAPH); File(it, "maia79_snp_htp_fp16.onnx").writeText("BAD") },
             script = { pass(1500) },
-            check = { if (chipSocket() == null) "the AI chip fell back to the CPU (${log().filter { it.startsWith("AI_CHIP") }})" else null })
+            check = { if (chipSocket() == null) "the AI chip fell back to the CPU (${log().filter { it.startsWith("AI_CHIP") }})" else null }),
+        // F17: Moodfish's move reaches the screen's thread only after the user's own move was seen, as when the user moves
+        // in the instant between the tracker's last check and the drawing. The replay runs one step at a time, so the
+        // test hands the overlay that late move itself, the way the search's last step does.
+        s("F17", "arrow-after-move", blink = true, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400)
+            val rev = v.call(v.service, "getCurrentReview") ?: error("no arrow to start with")
+            play(shownMove()!!); pass(600)
+            if (trackerMoves().size != 3) error("the user's move was not seen")
+            v.service.javaClass.methods.first { it.name == "setLatestReview" }.invoke(v.service, rev, true)
+            Sim.drain(); pass(600)
+        }, check = { v.call(v.service, "getArrowMask")?.let { "an arrow for the move just played (${shownMove()}) is drawn after the move" } })
     )
 }

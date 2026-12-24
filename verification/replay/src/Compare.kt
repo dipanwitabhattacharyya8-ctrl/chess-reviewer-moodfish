@@ -37,6 +37,7 @@ object Markers {
         "F7" to listOf("CLOCK_ESTIMATED "),
         "F10" to listOf("ARROW_WAITS_FOR_BOARD "),
         "F11" to listOf("RESUME_EVAL "),
+        "F17" to listOf("ARROW_DROPPED_STALE "),
         "CC1" to listOf("START_ABORTED_SHUTDOWN "),
         "CC2" to listOf("AI_CHIP_STOP_"),
         "CC3" to listOf("AI_CHIP_GRAPH_REFRESHED ", "AI_CHIP_CACHE_RETRY "),
