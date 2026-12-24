@@ -128,6 +128,9 @@ class ScreenBoardTracker(
     private var oppLastClockMs: Long? = null
     private var myTurnStartedAtMs: Long = 0L
     private var lastMyClockElapsedMs: Long? = null
+    /** F7: when both clocks were last read (or estimated), and whether that was an estimate. */
+    private var lastClockReadAtMs = 0L
+    private var lastClockWasEstimate = false
 
     @Volatile
     var hasActiveBoard: Boolean = false
@@ -1513,6 +1516,8 @@ class ScreenBoardTracker(
         oppLastClockMs = null
         myTurnStartedAtMs = 0L
         lastMyClockElapsedMs = null
+        lastClockReadAtMs = 0L
+        lastClockWasEstimate = false
         lastClockSummary = "No clock read yet"
     }
 
@@ -1683,10 +1688,26 @@ class ScreenBoardTracker(
                 emitStatus()
                 return@launch
             }
-            if (reading.bothFound) {
-                val myMs = reading.myClockMs!!
-                val oppMs = reading.oppClockMs!!
-                if (!hasClock) {
+            // F7: a game with a clock where one clock can't be read now: estimate it from the last reading and the time
+            // since, rather than telling Moodfish to think 3 s whatever the clock says.
+            val estimate = if (!reading.bothFound && hasClock && myLastClockMs != null && oppLastClockMs != null && lastClockReadAtMs > 0L) {
+                val nowMs = System.currentTimeMillis()
+                val myTurn = lastMyClockElapsedMs ?: 0L
+                val myEst = reading.myClockMs ?: (myLastClockMs!! - myTurn + clockIncMs).coerceAtLeast(1L)
+                val oppEst = reading.oppClockMs ?: (oppLastClockMs!! - (nowMs - lastClockReadAtMs - myTurn).coerceAtLeast(0L) + clockIncMs).coerceAtLeast(1L)
+                val unread = if (reading.myClockMs == null && reading.oppClockMs == null) "both" else if (reading.myClockMs == null) "my" else "opp"
+                UciLogger.log("CLOCK_ESTIMATED unread=$unread my=$myEst opp=$oppEst lastMy=$myLastClockMs lastOpp=$oppLastClockMs sinceRead=${nowMs - lastClockReadAtMs}ms")
+                myEst to oppEst
+            } else null
+            if (reading.bothFound || estimate != null) {
+                val myMs = reading.myClockMs ?: estimate!!.first
+                val oppMs = reading.oppClockMs ?: estimate!!.second
+                val wasEstimate = lastClockWasEstimate
+                lastClockWasEstimate = estimate != null
+                lastClockReadAtMs = System.currentTimeMillis()
+                if (estimate != null || wasEstimate) {
+                    // no increment is learned from an estimate
+                } else if (!hasClock) {
                     hasClock = true
                     clockInitialMs = maxOf(myMs, oppMs)
                 } else if (myLastClockMs != null && myLastClockMs!! < (clockInitialMs ?: Long.MAX_VALUE)) {
@@ -1718,7 +1739,8 @@ class ScreenBoardTracker(
                 clockArgs = args
                 timeoutMs = maxOf(ChessEngine.MIN_STUCK_TIMEOUT_MS, myMs + CLOCK_TIMEOUT_GRACE_MS)
                 val bufText = if (myMs >= ClockReader.LOW_CLOCK_THRESHOLD_MS) "-2s" else "-${myMs - args.myReportedClockMs}ms"
-                lastClockSummary = "Me ${formatClock(myMs)} ($bufText→${formatClock(args.myReportedClockMs)}) | Opp ${formatClock(oppMs)} | +${clockIncMs / 1000}s"
+                lastClockSummary = "Me ${formatClock(myMs)} ($bufText→${formatClock(args.myReportedClockMs)}) | Opp ${formatClock(oppMs)} | +${clockIncMs / 1000}s" +
+                    if (estimate != null) " (estimated)" else ""
             } else {
                 clockArgs = null
                 timeoutMs = ChessEngine.MIN_STUCK_TIMEOUT_MS

@@ -133,6 +133,15 @@ object Fixes {
                 shownMove() == null -> "no arrow for White's first move"
                 else -> null
             }
+        }),
+        // F7: a 1-minute game; the opponent's clock can't be read when the user's turn starts with 30 s left.
+        s("F7", "one-clock-unread", clock = 60_000, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)
+            myMs = 30_000; play("f1c4"); pass(900)
+            oppClockHidden = true; play("f8c5"); pass(600); waitMove()
+        }, check = {
+            val go = FakeEngine.trace.lastOrNull { it.contains(" go ") } ?: ""
+            if (" wtime " !in go) "with one clock unread Moodfish was told: ${go.substringAfter(' ')}" else null
         })
     )
 }
