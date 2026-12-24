@@ -597,6 +597,7 @@ class OverlayService : Service() {
             Toast.makeText(this, "Moodfish Overlay paused", Toast.LENGTH_SHORT).show()
         } else {
             syncBubbleVisualState(lastStatus)
+            boardTracker?.onAssistanceResumed()
             Toast.makeText(this, "Moodfish Overlay active", Toast.LENGTH_SHORT).show()
         }
     }

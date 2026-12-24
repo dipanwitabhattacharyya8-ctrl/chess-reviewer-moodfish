@@ -183,6 +183,8 @@ class ScreenBoardTracker(
     @Volatile
     private var lastNewGameJob: Job? = null
     @Volatile
+    private var resumeEvalRequested = false
+    @Volatile
     private var sessionNewGameCount = 0
 
     private val projectionCallback = object : MediaProjection.Callback() {
@@ -326,6 +328,27 @@ class ScreenBoardTracker(
         if (ReplayRecorder.active) ReplayRecorder.onPendingConfig(pendingConfig)
         UciLogger.log("PENDING_CONFIG_SET config=${pendingConfig.displayLabel()} mode=${pendingConfig.mode.uciValue} (applies next game; active=${activeConfig.displayLabel()})")
         emitStatus()
+    }
+
+    /** F11 (Claude Code): turns that began while paused were never sent to Moodfish; the next matching frame asks for the move. */
+    fun onAssistanceResumed() {
+        resumeEvalRequested = true
+    }
+
+    /** Call only from processBoard() with a frame that matches the tracked position. */
+    private fun evaluateIfResumed(snapshot: BoardSnapshot, frame: ScreenFrame, bubbleRect: Rect?) {
+        if (!resumeEvalRequested) return
+        val overlay = OverlayService.instance ?: return
+        when (engine.currentState) {
+            EngineState.LOADING, EngineState.THINKING, EngineState.RESTARTING -> return // decide once it settles
+            else -> {}
+        }
+        resumeEvalRequested = false
+        if (!overlay.isAssistanceActive || overlay.currentReview != null || gameOver || gameResigned || needsNewGame) return
+        if (snapshot.sideToMoveIsWhite != userIsWhite) return
+        UciLogger.log("RESUME_EVAL plies=${moveList.size}")
+        val strips = clockReader.captureStrips(frame, boardBounds, bubbleRect)
+        evaluateCurrentTurnAsync(snapshot, moveList.toList(), activeConfig, strips)
     }
 
     fun currentBoardBounds(): Rect = Rect(boardBounds)
@@ -916,6 +939,7 @@ class ScreenBoardTracker(
                 }
             } else {
                 startposWaitsSecondLook = false
+                evaluateIfResumed(prev!!, frame, bubbleRect)
             }
             return
         }
@@ -987,6 +1011,7 @@ class ScreenBoardTracker(
             ) {
                 triggerScreenResultScan(frame, bubbleRect, arrowMask, "periodic_3s")
             }
+            evaluateIfResumed(prev, frame, bubbleRect)
             return
         }
 

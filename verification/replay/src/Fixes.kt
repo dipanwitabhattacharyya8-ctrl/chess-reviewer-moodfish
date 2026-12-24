@@ -65,6 +65,12 @@ object Fixes {
         }
     }
 
+    /** A long-press on the bubble: pause, or resume. */
+    private fun Game.togglePause() {
+        v.service.javaClass.getDeclaredMethod("toggleAssistance").apply { isAccessible = true }.invoke(v.service)
+        Sim.drain()
+    }
+
     private var mark = 0
     private var markLog = 0
     private fun Game.markNow() { mark = newGames(); markLog = log().size }
@@ -180,6 +186,17 @@ object Fixes {
         s("F10", "move-while-covered", blink = true, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); play("b8c6"); pass(250)
             boardGone = true; pass(4000); boardGone = false; pass(1500)
-        }, check = { if (v.call(v.service, "getArrowMask") == null) "no arrow 1.5 s after the board came back (move ${shownMove()})" else null })
+        }, check = { if (v.call(v.service, "getArrowMask") == null) "no arrow 1.5 s after the board came back (move ${shownMove()})" else null }),
+        // F11: the user pauses with a long-press, the opponent moves, the user resumes.
+        s("F11", "resume-on-my-turn", blink = true, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(800)
+            togglePause(); pass(500); play("b8c6"); pass(1500); togglePause(); pass(2500)
+        }, check = {
+            when {
+                trackerMoves() != moves -> "the app has ${trackerMoves()}"
+                shownMove() == null -> "no move 2.5 s after resuming on the user's turn"
+                else -> null
+            }
+        })
     )
 }
