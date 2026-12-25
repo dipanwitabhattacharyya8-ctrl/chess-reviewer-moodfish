@@ -956,6 +956,13 @@ class ScreenBoardTracker(
                 evaluationGeneration.incrementAndGet()
                 engine.requestStop()
 
+                // F33: a result was read once and then the next game was there, too soon for the second look: the old game did end.
+                // Before the old game is stashed below, so that it is kept as a finished one (F27).
+                pendingResult?.takeIf { it.ranOn == 0 && it.plies == moveList.size && !gameOver && !resultLoggedForCurrentGame }?.let {
+                    UciLogger.log("RESULT_THEN_NEW_GAME label='${it.found.displayLabel}' match='${it.found.matchedText}'")
+                    logGameResult(it.found.resultLabel, it.found.endedBy, it.found.displayLabel)
+                }
+
                 // Keep the old active game stashed so it can come back on exact match or 1 legal move
                 // (never stash a game already sitting on startpos, or move 1 of a real new game would hijack it).
                 if (prev != null && prev.board != startBoard && moveList.isNotEmpty() && !gameOver && !gameResigned) {
@@ -969,7 +976,7 @@ class ScreenBoardTracker(
                     UciLogger.log("STASHED_ON_NEW_GAME_AFTER_RESULT plies=${moveList.size} over=$gameOver resigned=$gameResigned")
                 } else if (prev == null && kept?.why == "saved_game" && pendingSavedGame!!.moves.size > 2) {
                     // F24: a saved game that never came back on the screen is kept too, in case this is only a glimpse.
-                    lastLostGame = pendingSavedGame
+                    lastLostGame = pendingSavedGame!!.copy(resultLogged = resultLoggedForCurrentGame)
                     lastLostSnapshot = pendingSavedSnapshot
                     UciLogger.log("STASHED_ON_NEW_GAME saved plies=${pendingSavedGame!!.moves.size}")
                 } else if (lastLostSnapshot?.board == startBoard) {
@@ -981,12 +988,6 @@ class ScreenBoardTracker(
                 vision.calibrateFromStartingPosition(detected, userIsWhite)
                 pendingSavedGame = null
                 pendingSavedSnapshot = null
-
-                // F33: a result was read once and then the next game was there, too soon for the second look: the old game did end.
-                pendingResult?.takeIf { it.ranOn == 0 && it.plies == moveList.size && !gameOver && !resultLoggedForCurrentGame }?.let {
-                    UciLogger.log("RESULT_THEN_NEW_GAME label='${it.found.displayLabel}' match='${it.found.matchedText}'")
-                    logGameResult(it.found.resultLabel, it.found.endedBy, it.found.displayLabel)
-                }
 
                 // Level and Mode apply only between games (locked for this game)
                 activeConfig = PreferencesManager.getPendingConfig(context)
@@ -1685,6 +1686,9 @@ class ScreenBoardTracker(
         val asKept = above(my, g.myLastMs) || above(opp, g.oppLastMs)
         val swapped = above(my, g.oppLastMs) || above(opp, g.myLastMs) // the kept game, shown from the other side
         if (asKept && (g.userIsWhite == startWhite || swapped)) return true
+        // Neither clock above its last reading, and neither far below it: that may be the kept game going on.
+        fun goesOn(now: Long, last: Long?) = last != null && now <= last + g.incMs + 1_000L && now >= last - 90_000L
+        if ((goesOn(my, g.myLastMs) && goesOn(opp, g.oppLastMs)) || (goesOn(my, g.oppLastMs) && goesOn(opp, g.myLastMs))) return false
         val white = if (startWhite) my else opp
         val black = if (startWhite) opp else my
         return isStandardStartingClockMs(black) && white >= black - 60_000L && white <= black + 1_000L &&
@@ -1982,9 +1986,9 @@ class ScreenBoardTracker(
             }
             // F7: a game with a clock where one clock can't be read now: estimate it from the last reading and the time
             // since, rather than telling Moodfish to think 3 s whatever the clock says.
-            // F28: only from the turn before. After a pause of several turns nobody knows how the time was split.
+            // F28: the owner's own clock only from the turn before. After a pause of several turns nobody knows how the time was split.
             val estimate = if (!reading.bothFound && hasClock && myLastClockMs != null && oppLastClockMs != null && lastClockReadAtMs > 0L &&
-                movesSoFar.size - lastClockPlies <= 2
+                (reading.myClockMs != null || movesSoFar.size - lastClockPlies <= 2)
             ) {
                 val nowMs = System.currentTimeMillis()
                 val myTurn = lastMyClockElapsedMs ?: 0L

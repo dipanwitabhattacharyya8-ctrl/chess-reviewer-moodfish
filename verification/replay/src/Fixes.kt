@@ -497,6 +497,28 @@ object Fixes {
             var n = 0; while (log().none { it.startsWith("RESULT_SEEN_ONCE ") } && n++ < 40) pass(200)
             boardGone = true; pass(40000); newGame(); boardGone = false; pass(6000)
         }, check = { val n = log().count { it.startsWith("GAME_LOG_ADDED ") }; if (n != 1) "$n of 1 finished games are in the Game Log" else if (shownMove() == null) "no arrow in the new game" else null }),
+        // F24: the start position flashes from the other side while the kept game's clocks happen to look like the start of a 5-minute game.
+        s("F24", "glimpse-at-five-minutes", white = false, blink = true, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); myMs = 282_000; oppMs = 301_400; line("f1c4"); waitMove(); pass(400); markNow()
+            glimpseStart(flipped = true); line("g8f6", "d2d3"); waitMove()
+        }, check = { keptGame(mark) }),
+        // F28: the opponent's clock can't be read for the rest of the game, and one of the owner's turns passes while paused.
+        s("F28", "opponent-clock-unread-and-a-pause", clock = 300_000, blink = true, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); oppClockHidden = true
+            play("f1c4"); pass(900); play("f8c5"); pass(600); waitMove(); pass(400)
+            play("d2d3"); pass(800); togglePause(); play("d7d6"); pass(3000); play("c2c3"); pass(900); play("g8f6"); pass(500); togglePause(); pass(2500)
+            waitMove(); pass(400); play("b1d2"); pass(900); play("e8g8"); pass(600); waitMove(); pass(400)
+        }, check = { FakeEngine.trace.lastOrNull { it.contains(" go movetime") }?.let { "Moodfish was told to think 3 s whatever its clock says: ${it.substringAfter(" go ")}" } }),
+        // F33 and F27 together: an abort read once, then a new game with the same first move.
+        s("F33", "abort-read-once-same-first-move", white = false, blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code, which loses the result", script = {
+            pass(1000); play("e2e4"); pass(600); waitMove(); pass(400); running = false
+            popup = Triple("Game aborted", "top", 1)
+            var n = 0; while (log().none { it.startsWith("RESULT_SEEN_ONCE ") } && n++ < 40) pass(200)
+            newGame(); pass(4500); play("e2e4"); pass(1500)
+        }, check = {
+            if (log().count { it.startsWith("GAME_LOG_ADDED ") } != 1) "the aborted game is not in the Game Log"
+            else log().firstOrNull { it.startsWith("RESUMED_FROM_STASH") }?.let { "the new game was taken for the aborted one: $it" }
+        }),
         // F18: another app opens the main screen with the bench extras. 1.3.0 starts the server for anyone, by reading:
         // MainActivity.onCreate() calls MaiaQnnServer.startEx() for bench_gpu_server with no check.
         s("F18", "bench-hook-needs-switch", noBase = "1.3.0 runs these hooks inside its main screen, which can't run on this computer", script = {
