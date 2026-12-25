@@ -105,6 +105,10 @@ class DirectFrameTest {
                 }
                 assertEquals(listOf(old.topRange, old.botRange, old.topBubbleLocal, old.botBubbleLocal), listOf(new.topRange, new.botRange, new.topBubbleLocal, new.botBubbleLocal))
                 assertArrayEquals(b.raw(), f.copy().raw())
+                val reused = Bitmap.createBitmap(400, 900, Bitmap.Config.ARGB_8888)
+                f.copyInto(reused)
+                f.copyInto(reused) // the bitmap and the row buffer are used again and again
+                assertArrayEquals(b.raw(), reused.raw())
                 assertEquals(b.getPixel(399, 899), f.argb(399, 899))
             }
         }

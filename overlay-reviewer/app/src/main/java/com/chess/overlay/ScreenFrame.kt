@@ -104,4 +104,24 @@ class DirectFrame private constructor(
     }
 
     override fun copy(): Bitmap = cutRows(0, height)
+
+    /** The whole picture, written into [out] (a bitmap of the same size). */
+    fun copyInto(out: Bitmap) {
+        val rowBytes = width * 4
+        val src = bytes.duplicate()
+        if (rowStride == rowBytes) {
+            src.position(0)
+            src.limit(height * rowBytes)
+            out.copyPixelsFromBuffer(src)
+            return
+        }
+        val packed = rowBuffer.of(rowBytes * height)
+        for (r in 0 until height) {
+            src.limit(r * rowStride + rowBytes)
+            src.position(r * rowStride)
+            packed.put(src)
+        }
+        packed.flip()
+        out.copyPixelsFromBuffer(packed)
+    }
 }

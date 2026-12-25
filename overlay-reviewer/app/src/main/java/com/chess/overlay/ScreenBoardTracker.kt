@@ -57,6 +57,7 @@ class ScreenBoardTracker(
         private const val LOOKBACK_CONFIRM_MS = 3_000L
         private const val STARTPOS_CLOCKS_HOLD_MS = 3_000L
         private const val RESULT_CONFIRM_MS = 1_000L
+        private const val STILL_AFTER_MS = 1_200L // a running clock changes the picture more often than this
         private const val BOARD_NOT_FOUND_SCANS = 10
         private const val FRAME_STATS_INTERVAL_MS = 60_000L
         private val STANDARD_STARTING_SECS = longArrayOf(15, 30, 45, 60, 120, 180, 240, 300, 420, 480, 600, 900, 1200, 1800, 2700, 3600)
@@ -156,6 +157,11 @@ class ScreenBoardTracker(
     /** F6: the last picture of the screen, to look at again when no new one comes while something waits on it. */
     @Volatile private var lastPicture: Bitmap? = null
     private var stillRecheckLogged: String? = null
+    private var lastPictureAtMs = 0L
+    /** F20: the last picture shows the tracked position, so its text may be read for a result. */
+    @Volatile private var pictureShowsGame = false
+    /** F20: ... but it came less than 3 s after the last text scan, so nothing has read it yet. */
+    @Volatile private var pictureWaitsForScan = false
     /** F22: the board moved since the arrow was drawn; the arrow comes back once two looks agree on the board's place. */
     private var arrowWaitsForSteadyBoard = false
     private var pollJob: Job? = null
@@ -497,7 +503,13 @@ class ScreenBoardTracker(
     }
 
     private fun triggerScreenResultScan(frame: ScreenFrame, bubbleRect: Rect?, arrowMask: OverlayArrowMask?, triggerReason: String) {
-        if (resultScanInFlight || resultLoggedForCurrentGame || moveList.isEmpty() || !hasActiveBoard) return
+        pictureShowsGame = true
+        pictureWaitsForScan = false
+        if (resultLoggedForCurrentGame || moveList.isEmpty() || !hasActiveBoard) return
+        if (resultScanInFlight) {
+            pictureWaitsForScan = true
+            return
+        }
         lastResultScanAtMs = System.currentTimeMillis()
         val worth = if (pendingResult != null) null else askResultGate(frame, bubbleRect, arrowMask)
         if (worth != null && !worth.readText && !worth.readClocks) return
@@ -668,13 +680,14 @@ class ScreenBoardTracker(
             val reader = imageReader ?: return
             val image = reader.acquireLatestImage() ?: run {
                 framesNull.incrementAndGet()
-                val still = stillPictureToRecheck() ?: return
+                val still = stillPictureToRecheck() ?: return scanStillPictureIfDue()
                 val bubbleRect = OverlayService.instance?.getBubbleScreenRect()
                 val arrowMask = OverlayService.instance?.getArrowMask()
                 processBoard(BitmapFrame(still) { vision.framePixels }, vision.detectBoard(still, bubbleRect, arrowMask), bubbleRect, arrowMask)
                 return
             }
             framesAcquired.incrementAndGet()
+            lastPictureAtMs = System.currentTimeMillis()
             if (ReplayRecorder.active) ReplayRecorder.onImage(image)
             if (switches.readCaptureInPlace) heldImage = image // read where it is; closed when this tick ends
             val direct = if (switches.readCaptureInPlace) DirectFrame.of(image, screenWidth, screenHeight, stripRows) else null
@@ -706,7 +719,11 @@ class ScreenBoardTracker(
             processBoard(frame, detected, bubbleRect, arrowMask)
             // F6: keep this picture to look at again if the screen stays still while something waits on it.
             stillRecheckLogged = null
-            lastPicture = if (bitmap != null) bitmap else if (stillScreenWait() != null) imageToBitmap(image) else null
+            lastPicture = when {
+                bitmap != null -> bitmap
+                stillScreenWait() != null || pictureWaitsForScan || pendingResult != null -> keepPicture(image, direct!!)
+                else -> null
+            }
         } finally {
             heldImage?.close()
             scanMutex.unlock()
@@ -715,6 +732,8 @@ class ScreenBoardTracker(
 
     /** Everything done with one picture of the screen, new or looked at again (F6). */
     private suspend fun processBoard(frame: ScreenFrame, detected: DetectedBoard?, bubbleRect: Rect?, arrowMask: OverlayArrowMask?) {
+        pictureShowsGame = false
+        pictureWaitsForScan = false
         arrowWaitsForSteadyBoard = false
         if (detected == null) {
             framesNoBoard.incrementAndGet()
@@ -1038,10 +1057,13 @@ class ScreenBoardTracker(
         if (vision.matchesObservedColors(prev.board, detected, userIsWhite)) {
             pendingBoardSignature = null
             unrecognizedTransitionCount = 0
-            if (!resultLoggedForCurrentGame && moveList.isNotEmpty() &&
-                System.currentTimeMillis() - lastResultScanAtMs >= RESULT_SCAN_INTERVAL_MS
-            ) {
-                triggerScreenResultScan(frame, bubbleRect, arrowMask, "periodic_3s")
+            pictureShowsGame = true
+            if (!resultLoggedForCurrentGame && moveList.isNotEmpty()) {
+                if (System.currentTimeMillis() - lastResultScanAtMs >= RESULT_SCAN_INTERVAL_MS) {
+                    triggerScreenResultScan(frame, bubbleRect, arrowMask, "periodic_3s")
+                } else {
+                    pictureWaitsForScan = true
+                }
             }
             evaluateIfResumed(prev, frame, bubbleRect)
             return
@@ -1448,7 +1470,6 @@ class ScreenBoardTracker(
             startposWaitsSecondLook -> "startpos"
             midGameStartposFirstSeenMs != 0L -> "startpos_hold"
             startposClocksSince != 0L -> "startpos_clocks"
-            pendingResult != null -> "result"
             arrowWaitsForSteadyBoard -> "arrow_place"
             else -> null
         }
@@ -1462,6 +1483,39 @@ class ScreenBoardTracker(
     private fun keepForStillRecheck(copy: Bitmap?) {
         if (copy == null || !switches.readCaptureInPlace || pendingResult == null || imageReader == null) return
         if (lastPicture == null) lastPicture = copy
+    }
+
+    /**
+     * F20: a result often comes with the last change on the screen. If that was less than 3 s after the last text scan,
+     * nothing read it, and Android sends no other picture of a still screen. So read the kept picture when the 3 s are over
+     * (or 1 s after a first look at a result, F8). Only its text and clocks are read, not the board: a piece held still
+     * mid-drag can't count as played.
+     */
+    private fun scanStillPictureIfDue() {
+        val why = if (pendingResult != null) "result" else if (pictureWaitsForScan) "result_due" else return
+        if (!pictureShowsGame || resultScanInFlight || resultLoggedForCurrentGame || !hasActiveBoard || moveList.isEmpty()) return
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastResultScanAtMs < RESULT_SCAN_INTERVAL_MS) return
+        // A second look needs a picture newer than the first one, or a screen that has really stopped: on the first look's own
+        // picture a running clock would seem to stand still.
+        val newerThanFirstLook = pendingResult?.let { lastPictureAtMs > it.atMs } == true
+        if (nowMs - lastPictureAtMs < STILL_AFTER_MS && !newerThanFirstLook) return
+        val pic = lastPicture?.takeIf { !it.isRecycled } ?: return
+        if (stillRecheckLogged != why) {
+            stillRecheckLogged = why
+            UciLogger.log("STILL_SCREEN_RECHECK why=$why plies=${moveList.size}")
+        }
+        val frame = BitmapFrame(pic) { if (switches.readCaptureInPlace) null else vision.framePixels }
+        triggerScreenResultScan(frame, OverlayService.instance?.getBubbleScreenRect(), OverlayService.instance?.getArrowMask(), "still_screen")
+    }
+
+    /** With C2+C3 on: a copy of this tick's picture for a later look. One plain copy, cheaper than [imageToBitmap]. */
+    private fun keepPicture(image: android.media.Image, direct: DirectFrame): Bitmap? {
+        if (direct.sawTransparent) return imageToBitmap(image)
+        val bmp = reusableBitmap?.takeIf { !it.isRecycled && it.width == screenWidth && it.height == screenHeight }
+            ?: Bitmap.createBitmap(screenWidth, screenHeight, Bitmap.Config.ARGB_8888).also { reusableBitmap = it }
+        direct.copyInto(bmp)
+        return bmp
     }
 
     private fun stillPictureToRecheck(): Bitmap? {
