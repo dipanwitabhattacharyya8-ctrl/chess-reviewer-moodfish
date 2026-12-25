@@ -116,6 +116,21 @@ object Fixes {
     private var markLog = 0
     private fun Game.markNow() { mark = newGames(); markLog = log().size }
     private var shownAt = 0L
+    private var seenMoving = 0
+
+    /** Scrolls the page slowly under the arrow, then leaves it still. */
+    private fun Game.slowScroll() {
+        pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(600); seenMoving = 0
+        repeat(12) { n -> scroll(-14); pass(200); if (n > 0 && v.call(v.service, "getArrowMask") != null) seenMoving++ }
+        pass(1500)
+    }
+
+    private fun Game.scrolledArrow(): String? = when {
+        seenMoving > 0 -> "the arrow showed at $seenMoving of 11 looks while the board moved"
+        v.call(v.service, "getArrowMask") == null -> "no arrow 1.5 s after the board stopped"
+        log().none { it.startsWith("ARROW_MOVED_WITH_BOARD ") } -> "no ARROW_MOVED_WITH_BOARD line"
+        else -> arrowOffSquare()
+    }
 
     /** Checks that a result shown at [shownAt] was logged within [ms]. */
     private fun Game.resultWithin(ms: Long): String? {
@@ -313,6 +328,10 @@ object Fixes {
             while (log().none { it.startsWith("RESULT_NOT_CONFIRMED ") } && n++ < 30) pass(200)
             popup = result; shownAt = Sim.now; pass(10000)
         }, check = { resultWithin(6000) }),
+        // F22: a slow scroll, with a running clock and on a page where nothing else moves.
+        s("F22", "slow-scroll", script = { slowScroll() }, check = { scrolledArrow() }),
+        s("F22", "slow-scroll-still-page", clock = null, script = { slowScroll() }, check = { scrolledArrow() }),
+        s("F22", "slow-scroll-switches", clock = null, flags = listOf("battery_c1", "battery_c9", "battery_c10", "battery_c2c3"), script = { slowScroll() }, check = { scrolledArrow() }),
         // F23: the page always shows a result-like text. It may hold the first arrow back for a moment, no later one.
         s("F23", "text-on-the-page", script = {
             pass(1000); line("e2e4", "e7e5"); popup = Triple("White wins 54%", "top", 1)

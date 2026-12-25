@@ -156,6 +156,8 @@ class ScreenBoardTracker(
     /** F6: the last picture of the screen, to look at again when no new one comes while something waits on it. */
     @Volatile private var lastPicture: Bitmap? = null
     private var stillRecheckLogged: String? = null
+    /** F22: the board moved since the arrow was drawn; the arrow comes back once two looks agree on the board's place. */
+    private var arrowWaitsForSteadyBoard = false
     private var pollJob: Job? = null
     private var frameStatsJob: Job? = null
     private val framesAcquired = AtomicLong(0L)
@@ -713,6 +715,7 @@ class ScreenBoardTracker(
 
     /** Everything done with one picture of the screen, new or looked at again (F6). */
     private suspend fun processBoard(frame: ScreenFrame, detected: DetectedBoard?, bubbleRect: Rect?, arrowMask: OverlayArrowMask?) {
+        arrowWaitsForSteadyBoard = false
         if (detected == null) {
             framesNoBoard.incrementAndGet()
             onNoBoardDetected()
@@ -749,6 +752,7 @@ class ScreenBoardTracker(
                 if (!boundsSteady) {
                     UciLogger.log("ARROW_HIDDEN_BOARD_MOVED from=$drawnFor to=${detected.bounds} move=${activeRev.moveUci}")
                     OverlayService.instance?.hideArrowTemporary()
+                    arrowWaitsForSteadyBoard = revDiffs == 0
                 } else if (revDiffs == 0 && OverlayService.instance?.isAssistanceActive == true && currentSnapshot?.board == activeRev.boardSnapshot) {
                     UciLogger.log("ARROW_MOVED_WITH_BOARD from=$drawnFor to=${detected.bounds} move=${activeRev.moveUci}")
                     OverlayService.instance?.redrawArrowForBoard(detected.bounds)
@@ -757,7 +761,13 @@ class ScreenBoardTracker(
                 OverlayService.instance?.isAssistanceActive == true &&
                 currentSnapshot != null && currentSnapshot?.board == activeRev.boardSnapshot
             ) {
-                OverlayService.instance?.reshowCurrentReviewIfValid()
+                val moved = drawnFor != null && boardMovedFrom(drawnFor, detected.bounds)
+                if (moved && !boundsSteady) {
+                    arrowWaitsForSteadyBoard = true // F22: still scrolling
+                } else {
+                    if (moved) UciLogger.log("ARROW_MOVED_WITH_BOARD from=$drawnFor to=${detected.bounds} move=${activeRev.moveUci}")
+                    OverlayService.instance?.reshowCurrentReviewIfValid()
+                }
             }
         }
 
@@ -1439,6 +1449,7 @@ class ScreenBoardTracker(
             midGameStartposFirstSeenMs != 0L -> "startpos_hold"
             startposClocksSince != 0L -> "startpos_clocks"
             pendingResult != null -> "result"
+            arrowWaitsForSteadyBoard -> "arrow_place"
             else -> null
         }
     }
