@@ -117,6 +117,18 @@ object Fixes {
     private fun Game.markNow() { mark = newGames(); markLog = log().size }
     private var shownAt = 0L
 
+    /** Looks [n] plies back for [ms] while the clock of the side to move runs on, then returns to the live move. */
+    private fun Game.lookBack(n: Int, ms: Long) {
+        val full = moves; val mine = pos.white == userWhite; val m = left(true); val o = left(false)
+        running = false; myMs = m; oppMs = o
+        setPosition(full.dropLast(n)); pass(ms); setPosition(full)
+        if (mine) myMs -= ms else oppMs -= ms
+        running = true
+    }
+
+    /** F25: the game has no increment, so Moodfish must not be told one. */
+    private fun Game.falseIncrement(): String? = FakeEngine.trace.lastOrNull { it.contains(" go ") && !it.contains("winc 0 binc 0") }?.let { "Moodfish was told an increment in a game without one: ${it.substringAfter(" go ")}" }
+
     /** F24: the page's new game is tracked from its first move, and Moodfish answered. */
     private fun Game.newGameFound(): String? = when {
         trackerMoves() != moves -> "the new game is not tracked: app has ${trackerMoves()}, page has $moves" + (if (log().any { it.startsWith("NEEDS_NEW_GAME ") }) " (Needs a new game)" else "")
@@ -402,6 +414,16 @@ object Fixes {
             restartAfter("e2e4", "e7e5", "g1f3", "b8c6")
             val k = moves; setPosition(emptyList()); boardGone = false; pass(700); setPosition(k); pass(2500); waitMove()
         }, check = { newGameFound() }),
+        // F25: looking back at an earlier move must not teach an increment.
+        s("F25", "look-back-on-my-turn", blink = true, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(6000); play("f1c4"); pass(800); play("f8c5"); pass(600); waitMove(); pass(1500)
+            lookBack(2, 1500); pass(600); waitMove(); pass(500)
+        }, check = { falseIncrement() ?: if (trackerMoves() != moves) "the game was not kept" else null }),
+        s("F25", "look-back-on-their-turn", blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(5000); play("f1c4"); pass(800)
+            lookBack(1, 1200); pass(800); play("f8c5"); pass(600); waitMove(); pass(500)
+            play("d2d3"); pass(900); play("d7d6"); pass(600); waitMove(); pass(500)
+        }, check = { falseIncrement() ?: if (trackerMoves() != moves) "the game was not kept" else null }),
         // F18: another app opens the main screen with the bench extras. 1.3.0 starts the server for anyone, by reading:
         // MainActivity.onCreate() calls MaiaQnnServer.startEx() for bench_gpu_server with no check.
         s("F18", "bench-hook-needs-switch", noBase = "1.3.0 runs these hooks inside its main screen, which can't run on this computer", script = {

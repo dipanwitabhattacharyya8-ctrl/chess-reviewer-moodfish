@@ -1891,6 +1891,9 @@ class ScreenBoardTracker(
         }
 
         val gen = evaluationGeneration.incrementAndGet()
+        // F25: the clocks were already read in this turn (a look back, a resume). The time between two reads of one turn says
+        // nothing about an increment, and a wrong one stays for the rest of the game.
+        val readBefore = myTurnStartedAtMs > 0L
         myTurnStartedAtMs = System.currentTimeMillis()
 
         trackerScope.launch {
@@ -1953,6 +1956,8 @@ class ScreenBoardTracker(
                 } else if (!hasClock) {
                     hasClock = true
                     clockInitialMs = maxOf(myMs, oppMs)
+                } else if (readBefore) {
+                    // no increment is learned within one turn
                 } else if (myLastClockMs != null && myLastClockMs!! < (clockInitialMs ?: Long.MAX_VALUE)) {
                     // Only infer increment after my clock has actually started ticking down from initial time
                     clockIncMs = ClockReader.inferIncrementMs(
