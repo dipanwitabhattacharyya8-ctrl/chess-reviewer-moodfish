@@ -48,7 +48,8 @@ object Markers {
         "F20" to listOf("STILL_SCREEN_RECHECK why=result_due"),
         "F22" to listOf("STILL_SCREEN_RECHECK why=arrow_place"),
         "F23" to listOf("RESULT_TEXT_ON_PAGE "),
-        "F24" to listOf("STARTPOS_GUARD_OFF ")
+        "F24" to listOf("STARTPOS_GUARD_OFF "),
+        "F33" to listOf("RESULT_THEN_NEW_GAME ")
     )
 
     /** The fix whose marker matches the line, the longest marker winning (a fix may give F6's recheck its own reason). */

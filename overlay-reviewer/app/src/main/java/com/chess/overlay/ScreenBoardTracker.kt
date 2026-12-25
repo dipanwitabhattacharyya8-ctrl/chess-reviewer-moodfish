@@ -180,7 +180,7 @@ class ScreenBoardTracker(
     private var resultScanInFlight = false
     /** F8: a result read once, waiting for a second read about 1 s later before it counts. */
     private data class ResultSighting(
-        val key: String, val plies: Int, val atMs: Long, val myMs: Long?, val oppMs: Long?,
+        val key: String, val plies: Int, val atMs: Long, val myMs: Long?, val oppMs: Long?, val found: DetectedGameResult,
         /** How often it was read again with the clocks running on. */
         val ranOn: Int = 0,
         val holdsArrow: Boolean = true
@@ -624,7 +624,7 @@ class ScreenBoardTracker(
             UciLogger.log("RESULT_SEEN_ONCE label='${found.displayLabel}' match='${found.matchedText}' plies=$plies")
             val clk = strips?.let { clockReader.readStrips(it) }
             val pageText = key in pageTexts
-            pendingResult = ResultSighting(key, plies, nowMs, clk?.myClockMs, clk?.oppClockMs, ranOn = if (pageText) 1 else 0, holdsArrow = !pageText)
+            pendingResult = ResultSighting(key, plies, nowMs, clk?.myClockMs, clk?.oppClockMs, found, ranOn = if (pageText) 1 else 0, holdsArrow = !pageText)
             if (!pageText) lastResultScanAtMs = nowMs - RESULT_SCAN_INTERVAL_MS + RESULT_CONFIRM_MS
             return false
         }
@@ -981,6 +981,12 @@ class ScreenBoardTracker(
                 vision.calibrateFromStartingPosition(detected, userIsWhite)
                 pendingSavedGame = null
                 pendingSavedSnapshot = null
+
+                // F33: a result was read once and then the next game was there, too soon for the second look: the old game did end.
+                pendingResult?.takeIf { it.ranOn == 0 && it.plies == moveList.size && !gameOver && !resultLoggedForCurrentGame }?.let {
+                    UciLogger.log("RESULT_THEN_NEW_GAME label='${it.found.displayLabel}' match='${it.found.matchedText}'")
+                    logGameResult(it.found.resultLabel, it.found.endedBy, it.found.displayLabel)
+                }
 
                 // Level and Mode apply only between games (locked for this game)
                 activeConfig = PreferencesManager.getPendingConfig(context)

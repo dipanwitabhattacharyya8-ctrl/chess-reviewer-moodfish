@@ -486,6 +486,17 @@ object Fixes {
         }, check = {
             if (log().none { it.startsWith("GAME_LOG_") && it.contains("endedBy='resignation'") }) "the Game Log still has the misread time out, not the real result" else null
         }),
+        // F33: the owner starts the next game right after the result was first read, or leaves the page and starts it later.
+        s("F33", "quick-rematch", blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); running = false; popup = Triple("White won by resignation", "top", 1)
+            var n = 0; while (log().none { it.startsWith("RESULT_SEEN_ONCE ") } && n++ < 40) pass(200)
+            newGame(); pass(6000)
+        }, check = { val n = log().count { it.startsWith("GAME_LOG_ADDED ") }; if (n != 1) "$n of 1 finished games are in the Game Log" else if (shownMove() == null) "no arrow in the new game" else null }),
+        s("F33", "leaves-then-new-game", blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); running = false; popup = Triple("White won by resignation", "top", 1)
+            var n = 0; while (log().none { it.startsWith("RESULT_SEEN_ONCE ") } && n++ < 40) pass(200)
+            boardGone = true; pass(40000); newGame(); boardGone = false; pass(6000)
+        }, check = { val n = log().count { it.startsWith("GAME_LOG_ADDED ") }; if (n != 1) "$n of 1 finished games are in the Game Log" else if (shownMove() == null) "no arrow in the new game" else null }),
         // F18: another app opens the main screen with the bench extras. 1.3.0 starts the server for anyone, by reading:
         // MainActivity.onCreate() calls MaiaQnnServer.startEx() for bench_gpu_server with no check.
         s("F18", "bench-hook-needs-switch", noBase = "1.3.0 runs these hooks inside its main screen, which can't run on this computer", script = {
