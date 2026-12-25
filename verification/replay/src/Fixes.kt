@@ -424,6 +424,15 @@ object Fixes {
             lookBack(1, 1200); pass(800); play("f8c5"); pass(600); waitMove(); pass(500)
             play("d2d3"); pass(900); play("d7d6"); pass(600); waitMove(); pass(500)
         }, check = { falseIncrement() ?: if (trackerMoves() != moves) "the game was not kept" else null }),
+        // F26: the opponent moves while the owner looks back three plies, on a running clock and on a still page.
+        s("F26", "opponent-moves-during-look-back", blink = true, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(400); play("d2d3"); pass(800)
+            val full = moves; setPosition(full.dropLast(3)); pass(1500); setPosition(full + "d7d6"); pass(2500); waitMove()
+        }, check = { newGameFound() }),
+        s("F26", "opponent-moves-during-look-back-still", clock = null, script = {
+            blink = true; pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(400); play("d2d3"); pass(800)
+            val full = moves; setPosition(full.dropLast(3)); pass(1500); blink = false; pass(400); setPosition(full + "d7d6"); pass(2500); waitMove()
+        }, check = { newGameFound() }),
         // F18: another app opens the main screen with the bench extras. 1.3.0 starts the server for anyone, by reading:
         // MainActivity.onCreate() calls MaiaQnnServer.startEx() for bench_gpu_server with no check.
         s("F18", "bench-hook-needs-switch", noBase = "1.3.0 runs these hooks inside its main screen, which can't run on this computer", script = {

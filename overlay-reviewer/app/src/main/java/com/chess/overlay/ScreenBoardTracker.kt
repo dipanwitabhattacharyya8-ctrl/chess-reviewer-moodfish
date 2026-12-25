@@ -1264,6 +1264,25 @@ class ScreenBoardTracker(
             return
         }
 
+        // F26: the opponent moved while an earlier position was on the screen, and the page jumped to the live game with that
+        // move on it. Put the kept moves back and look at the same picture from there.
+        if (lookBackTail.isNotEmpty()) {
+            val live = lookBackTail.last().second
+            val next = vision.inferNextBoardForSingleMove(live.board, detected, userIsWhite, moverIsWhite = live.sideToMoveIsWhite, enPassantTarget = live.enPassantTarget)
+            if (next != null && ChessBoardState.detectMove(live.board, next, moverIsWhite = live.sideToMoveIsWhite) != null) {
+                UciLogger.log("LOOKBACK_FORWARD restored=${lookBackTail.size} plies=${moveList.size + lookBackTail.size} (live game moved on)")
+                evaluationGeneration.incrementAndGet()
+                engine.requestStop()
+                unrecognizedTransitionCount = 0
+                val back = lookBackTail.toList()
+                lookBackTail.clear()
+                for ((uci, snap) in back) recordMoveAndSnapshot(uci, snap)
+                OverlayService.instance?.clearReview()
+                pendingBoardSignature = sig // two looks already agree on this board
+                return processBoard(frame, detected, bubbleRect, arrowMask)
+            }
+        }
+
         // 6. Unrecognized transition or reset: tolerate brief popups/animations/drags before wiping game
         unrecognizedTransitionCount++
         if (unrecognizedTransitionCount < MAX_UNRECOGNIZED_SCANS) {
