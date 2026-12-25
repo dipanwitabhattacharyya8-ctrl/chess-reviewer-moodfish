@@ -457,6 +457,15 @@ object Fixes {
         s("F29", "text-on-the-page-all", flags = listOf("battery_c1", "battery_c9", "battery_c10", "battery_c2c3"), script = {
             pass(1000); line("e2e4", "e7e5"); popup = Triple("White wins 54%", "top", 1); line("g1f3", "b8c6", "f1c4", "f8c5"); waitMove()
         }, check = { falseResult() }),
+        // F30: with C2+C3 on, a slow text read ends after newer pictures came. The kept picture must be the newest one.
+        s("F30", "text-gone-before-the-read-ends", clock = null, blink = true, flags = listOf("battery_c2c3"), noBase = "1.3.0 has no second look; fails on cec18a9's code", script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); blink = false; pass(4500)
+            v.ocr.delayMs = 500; popup = Triple("White won by resignation", "top", 1); pass(200); popup = null; pass(6000)
+        }, check = { if (log().any { it.startsWith("GAME_LOG_ADDED ") }) "a text that had gone was logged as the result" else null }),
+        s("F30", "move-during-a-slow-read", clock = null, blink = true, flags = listOf("battery_c2c3"), noBase = "1.3.0 has no second look; fails on cec18a9's code", script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(900); blink = false; pass(4500)
+            v.ocr.delayMs = 1500; popup = Triple("White wins 54%", "top", 1); pass(200); v.ocr.delayMs = 0; popup = null; play("b8c6"); pass(8000)
+        }, check = { log().firstOrNull { it.startsWith("UNDO ") }?.let { "a played move was taken back: $it" } }),
         // F18: another app opens the main screen with the bench extras. 1.3.0 starts the server for anyone, by reading:
         // MainActivity.onCreate() calls MaiaQnnServer.startEx() for bench_gpu_server with no check.
         s("F18", "bench-hook-needs-switch", noBase = "1.3.0 runs these hooks inside its main screen, which can't run on this computer", script = {

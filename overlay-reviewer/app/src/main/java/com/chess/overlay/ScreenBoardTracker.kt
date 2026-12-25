@@ -728,9 +728,11 @@ class ScreenBoardTracker(
             processBoard(frame, detected, bubbleRect, arrowMask)
             // F6: keep this picture to look at again if the screen stays still while something waits on it.
             stillRecheckLogged = null
+            // F30: also while a text read is under way (asked first: it ends after pendingResult is set). Otherwise the read would
+            // leave its own, older picture here, and that one would be looked at in place of the screen.
             lastPicture = when {
                 bitmap != null -> bitmap
-                stillScreenWait() != null || pictureWaitsForScan || pendingResult != null -> keepPicture(image, direct!!)
+                resultScanInFlight || stillScreenWait() != null || pictureWaitsForScan || pendingResult != null -> keepPicture(image, direct!!)
                 else -> null
             }
         } finally {
@@ -1535,6 +1537,7 @@ class ScreenBoardTracker(
      */
     private fun scanStillPictureIfDue() {
         val why = if (pendingResult != null) "result" else if (pictureWaitsForScan) "result_due" else return
+        if (why == "result" && lastPicture != null) logStillRecheck(why)
         if (!pictureShowsGame || resultScanInFlight || resultLoggedForCurrentGame || !hasActiveBoard || moveList.isEmpty()) return
         val nowMs = System.currentTimeMillis()
         if (nowMs - lastResultScanAtMs < RESULT_SCAN_INTERVAL_MS) return
@@ -1543,12 +1546,15 @@ class ScreenBoardTracker(
         val newerThanFirstLook = pendingResult?.let { lastPictureAtMs > it.atMs } == true
         if (nowMs - lastPictureAtMs < STILL_AFTER_MS && !newerThanFirstLook) return
         val pic = lastPicture?.takeIf { !it.isRecycled } ?: return
-        if (stillRecheckLogged != why) {
-            stillRecheckLogged = why
-            UciLogger.log("STILL_SCREEN_RECHECK why=$why plies=${moveList.size}")
-        }
+        logStillRecheck(why)
         val frame = BitmapFrame(pic) { if (switches.readCaptureInPlace) null else vision.framePixels }
-        triggerScreenResultScan(frame, OverlayService.instance?.getBubbleScreenRect(), OverlayService.instance?.getArrowMask(), "still_screen")
+        triggerScreenResultScan(frame, OverlayService.instance?.getBubbleScreenRect(), OverlayService.instance?.getArrowMask(), "periodic_3s")
+    }
+
+    private fun logStillRecheck(why: String) {
+        if (stillRecheckLogged == why) return
+        stillRecheckLogged = why
+        UciLogger.log("STILL_SCREEN_RECHECK why=$why plies=${moveList.size}")
     }
 
     /** With C2+C3 on: a copy of this tick's picture for a later look. One plain copy, cheaper than [imageToBitmap]. */
@@ -1562,11 +1568,7 @@ class ScreenBoardTracker(
 
     private fun stillPictureToRecheck(): Bitmap? {
         val pic = lastPicture?.takeIf { !it.isRecycled } ?: return null
-        val why = stillScreenWait() ?: return null
-        if (stillRecheckLogged != why) {
-            stillRecheckLogged = why
-            UciLogger.log("STILL_SCREEN_RECHECK why=$why plies=${moveList.size}")
-        }
+        logStillRecheck(stillScreenWait() ?: return null)
         return pic
     }
 
