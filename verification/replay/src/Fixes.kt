@@ -115,6 +115,14 @@ object Fixes {
     private var benchResults = listOf<Boolean>()
     private var markLog = 0
     private fun Game.markNow() { mark = newGames(); markLog = log().size }
+    private var shownAt = 0L
+
+    /** Checks that a result shown at [shownAt] was logged within [ms]. */
+    private fun Game.resultWithin(ms: Long): String? {
+        val at = synchronized(v.timedLog) { v.timedLog.firstOrNull { it.second.startsWith("GAME_LOG_ADDED ") } }?.let { it.first.toString().toLong() - shownAt }
+        return if (at == null) "the result was never logged" else if (at > ms) "the result was logged only after $at ms" else null
+    }
+
 
     fun all(): List<Spec> = listOf(
         // F1: the page scrolls one square while the arrow shows.
@@ -295,6 +303,16 @@ object Fixes {
         }, check = {
             if (log().none { it.startsWith("GAME_LOG_ADDED ") }) "the result on the still screen was not logged" else null
         }),
+        // F21: with C1 on, something covers the result at the second look, then goes away.
+        s("F21", "covered-at-second-look", blink = true, flags = listOf("battery_c1"), noBase = "1.3.0 has no second look and no C1; fails on cec18a9's code", script = {
+            pass(1000); line("e2e4", "e7e5"); running = false
+            val result = Triple("White won by resignation", "top", 1)
+            popup = result; var n = 0
+            while (log().none { it.startsWith("RESULT_SEEN_ONCE ") } && n++ < 40) pass(200)
+            popup = Triple("New message", "top", 2); n = 0
+            while (log().none { it.startsWith("RESULT_NOT_CONFIRMED ") } && n++ < 30) pass(200)
+            popup = result; shownAt = Sim.now; pass(10000)
+        }, check = { resultWithin(6000) }),
         // F18: another app opens the main screen with the bench extras. 1.3.0 starts the server for anyone, by reading:
         // MainActivity.onCreate() calls MaiaQnnServer.startEx() for bench_gpu_server with no check.
         s("F18", "bench-hook-needs-switch", noBase = "1.3.0 runs these hooks inside its main screen, which can't run on this computer", script = {

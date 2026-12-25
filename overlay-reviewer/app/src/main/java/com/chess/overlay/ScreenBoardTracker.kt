@@ -535,12 +535,14 @@ class ScreenBoardTracker(
                     strips?.botStrip?.recycle()
                     return@launch
                 }
-                if (copy != null && found == null && !resultReader.lastReadFailed) resultGate?.onNoResultText()
+                // F21: the gate may only take over a picture it was asked about. A second look (F8) reads without asking it, and
+                // the gate would then count the picture of the first look, with the result on it, as read and empty.
+                if (worth != null && copy != null && found == null && !resultReader.lastReadFailed) resultGate?.onNoResultText()
                 if (strips == null) return@launch
 
                 // 0:00 clock loss detection (fires even on ply 1 when both clocks are visible and one is 0:00 while the other is > 0)
                 val clk = clockReader.readStrips(strips)
-                resultGate?.onClocksRead(clk, ofCheckedFrame = true)
+                resultGate?.onClocksRead(clk, ofCheckedFrame = worth != null)
                 if (!resultLoggedForCurrentGame && clk.bothFound) {
                     val myZero = clk.myClockMs == 0L && clk.myRawText.contains("0:00")
                     val oppZero = clk.oppClockMs == 0L && clk.oppRawText.contains("0:00")
