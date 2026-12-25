@@ -450,6 +450,13 @@ object Fixes {
             val told = Regex("wtime (\\d+)").find(go)?.let { it.groupValues[1].toLong() + 2000 }
             if (told != null && kotlin.math.abs(told - shownAt) > 5000) "Moodfish was told $told ms, the clock showed $shownAt ms" else null
         }),
+        // F29: the same with C1 on, which leaves out clock reads that can't find a 0:00.
+        s("F29", "text-on-the-page-c1", flags = listOf("battery_c1"), script = {
+            pass(1000); line("e2e4", "e7e5"); popup = Triple("White wins 54%", "top", 1); line("g1f3", "b8c6", "f1c4", "f8c5"); waitMove()
+        }, check = { falseResult() }),
+        s("F29", "text-on-the-page-all", flags = listOf("battery_c1", "battery_c9", "battery_c10", "battery_c2c3"), script = {
+            pass(1000); line("e2e4", "e7e5"); popup = Triple("White wins 54%", "top", 1); line("g1f3", "b8c6", "f1c4", "f8c5"); waitMove()
+        }, check = { falseResult() }),
         // F18: another app opens the main screen with the bench extras. 1.3.0 starts the server for anyone, by reading:
         // MainActivity.onCreate() calls MaiaQnnServer.startEx() for bench_gpu_server with no check.
         s("F18", "bench-hook-needs-switch", noBase = "1.3.0 runs these hooks inside its main screen, which can't run on this computer", script = {

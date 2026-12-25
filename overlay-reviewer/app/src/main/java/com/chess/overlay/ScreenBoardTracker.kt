@@ -523,7 +523,10 @@ class ScreenBoardTracker(
             resultScanInFlight = false
             return
         }
-        val strips = if (worth != null && !worth.readClocks) null else clockReader.captureStrips(frame, boardBounds, bubbleRect)
+        // F29: F8 compares the clocks of the two pictures a result is read from, so they are cut out even when C1 needs no look
+        // at them for 0:00. Without a result they are thrown away unread.
+        val clocksOnlyForResult = worth != null && !worth.readClocks
+        val strips = clockReader.captureStrips(frame, boardBounds, bubbleRect)
         val excludes = buildList {
             bubbleRect?.let { add(it) }
             OverlayService.instance?.getStatusPillScreenRect()?.let { add(it) }
@@ -554,14 +557,18 @@ class ScreenBoardTracker(
                     OverlayService.instance?.clearReview()
                     logGameResult(found.resultLabel, found.endedBy, found.displayLabel)
                     emitStatus()
-                    strips?.topStrip?.recycle()
-                    strips?.botStrip?.recycle()
+                    strips.topStrip?.recycle()
+                    strips.botStrip?.recycle()
                     return@launch
                 }
                 // F21: the gate may only take over a picture it was asked about. A second look (F8) reads without asking it, and
                 // the gate would then count the picture of the first look, with the result on it, as read and empty.
                 if (worth != null && copy != null && found == null && !resultReader.lastReadFailed) resultGate?.onNoResultText()
-                if (strips == null) return@launch
+                if (clocksOnlyForResult) {
+                    strips.topStrip?.recycle()
+                    strips.botStrip?.recycle()
+                    return@launch
+                }
 
                 // 0:00 clock loss detection (fires even on ply 1 when both clocks are visible and one is 0:00 while the other is > 0)
                 val clk = clockReader.readStrips(strips)
