@@ -519,6 +519,24 @@ object Fixes {
             if (log().count { it.startsWith("GAME_LOG_ADDED ") } != 1) "the aborted game is not in the Game Log"
             else log().firstOrNull { it.startsWith("RESUMED_FROM_STASH") }?.let { "the new game was taken for the aborted one: $it" }
         }),
+        // F33: the next game is found while the second look at the old result is still reading the clocks (each read takes 0.6 s).
+        s("F33", "rematch-during-the-second-look", blink = true, noBase = "1.3.0 has no second look; on cec18a9 the new game is ended by the old result", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); running = false; popup = Triple("White won by resignation", "top", 1)
+            var n = 0; while (log().none { it.startsWith("RESULT_SEEN_ONCE ") } && n++ < 40) pass(200)
+            v.ocr.delayMs = 600; n = 0; while (v.get(v.tracker, "resultScanInFlight") != true && n++ < 20) pass(200)
+            newGame(); markLog = log().size; pass(3000); v.ocr.delayMs = 0; pass(5000)
+        }, check = {
+            val logged = log().count { it.startsWith("GAME_LOG_ADDED ") }
+            val games = log().drop(markLog).count { it.startsWith("NEW_GAME count") }
+            if (logged != 1) "the old game was logged $logged times" else if (games != 1) "the new game was started $games times" else if (shownMove() == null) "no arrow in the new game" else null
+        }),
+        // F33: after a result was read once the page shows the start position for 6 s, then the finished game again.
+        s("F33", "back-from-the-start-position", clock = null, blink = true, noBase = "1.3.0 logs it once at the first look; fails when the old game is kept as unfinished", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(3200)
+            val k = moves; popup = Triple("White won by resignation", "top", 1)
+            var n = 0; while (log().none { it.startsWith("RESULT_SEEN_ONCE ") } && n++ < 40) pass(200)
+            setPosition(emptyList()); pass(6500); setPosition(k); pass(6000)
+        }, check = { val n = log().count { it.startsWith("GAME_LOG_ADDED ") }; if (n != 1) "the game was logged $n times" else null }),
         // F18: another app opens the main screen with the bench extras. 1.3.0 starts the server for anyone, by reading:
         // MainActivity.onCreate() calls MaiaQnnServer.startEx() for bench_gpu_server with no check.
         s("F18", "bench-hook-needs-switch", noBase = "1.3.0 runs these hooks inside its main screen, which can't run on this computer", script = {

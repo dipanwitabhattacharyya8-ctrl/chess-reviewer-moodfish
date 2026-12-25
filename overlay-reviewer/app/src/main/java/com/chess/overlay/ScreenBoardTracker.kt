@@ -624,11 +624,13 @@ class ScreenBoardTracker(
             UciLogger.log("RESULT_SEEN_ONCE label='${found.displayLabel}' match='${found.matchedText}' plies=$plies")
             val clk = strips?.let { clockReader.readStrips(it) }
             val pageText = key in pageTexts
-            pendingResult = ResultSighting(key, plies, nowMs, clk?.myClockMs, clk?.oppClockMs, found, ranOn = if (pageText) 1 else 0, holdsArrow = !pageText)
             if (!pageText) lastResultScanAtMs = nowMs - RESULT_SCAN_INTERVAL_MS + RESULT_CONFIRM_MS
+            if (moveList.size != plies) return false // a move or the next game came while the text was read
+            pendingResult = ResultSighting(key, plies, nowMs, clk?.myClockMs, clk?.oppClockMs, found, ranOn = if (pageText) 1 else 0, holdsArrow = !pageText)
             return false
         }
         val clk = strips?.let { clockReader.readStrips(it) }
+        if (pendingResult !== first || moveList.size != plies) return false // a move or the next game came while the text was read
         val seen = first.copy(atMs = nowMs, myMs = clk?.myClockMs, oppMs = clk?.oppClockMs)
         if (nowMs - first.atMs < RESULT_CONFIRM_MS - 100L) {
             lastResultScanAtMs = nowMs - RESULT_SCAN_INTERVAL_MS + RESULT_CONFIRM_MS
@@ -735,7 +737,7 @@ class ScreenBoardTracker(
             // leave its own, older picture here, and that one would be looked at in place of the screen.
             lastPicture = when {
                 bitmap != null -> bitmap
-                resultScanInFlight || stillScreenWait() != null || pictureWaitsForScan || pendingResult != null -> keepPicture(image, direct!!)
+                resultScanInFlight || stillScreenWait() != null || pictureWaitsForScan || (pendingResult != null && pictureShowsGame) -> keepPicture(image, direct!!)
                 else -> null
             }
         } finally {
