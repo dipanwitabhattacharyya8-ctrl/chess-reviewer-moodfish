@@ -115,6 +115,61 @@ object Fixes {
     private var benchResults = listOf<Boolean>()
     private var markLog = 0
     private fun Game.markNow() { mark = newGames(); markLog = log().size }
+    private var shownAt = 0L
+
+    /** Looks [n] plies back for [ms] while the clock of the side to move runs on, then returns to the live move. */
+    private fun Game.lookBack(n: Int, ms: Long) {
+        val full = moves; val mine = pos.white == userWhite; val m = left(true); val o = left(false)
+        running = false; myMs = m; oppMs = o
+        setPosition(full.dropLast(n)); pass(ms); setPosition(full)
+        if (mine) myMs -= ms else oppMs -= ms
+        running = true
+    }
+
+    /** F25: the game has no increment, so Moodfish must not be told one. */
+    private fun Game.falseIncrement(): String? = FakeEngine.trace.lastOrNull { it.contains(" go ") && !it.contains("winc 0 binc 0") }?.let { "Moodfish was told an increment in a game without one: ${it.substringAfter(" go ")}" }
+
+    /** F34: a clock ran out at [shownAt]; the loss on time must be in the Game Log within 5 s. */
+    private fun Game.timeOut(): String? = resultWithin(5000) ?: if (log().none { it.startsWith("CLOCK_ZERO_TIMEOUT ") }) "no CLOCK_ZERO_TIMEOUT line" else null
+
+    /** F24: the page's new game is tracked from its first move, and Moodfish answered. */
+    private fun Game.newGameFound(): String? = when {
+        trackerMoves() != moves -> "the new game is not tracked: app has ${trackerMoves()}, page has $moves" + (if (log().any { it.startsWith("NEEDS_NEW_GAME ") }) " (Needs a new game)" else "")
+        shownMove() == null -> "no arrow in the new game"
+        else -> null
+    }
+
+    /** Four or more moves of a game, then the overlay is restarted on another screen. */
+    private fun Game.restartAfter(vararg ms: String) {
+        pass(1000); line(*ms); waitMove(); pass(400); boardGone = true; pass(1000); restartOverlay(); pass(2500)
+    }
+    private var seenMoving = 0
+
+    /** Checks that a result shown at [shownAt] was logged within [ms]. */
+    private fun Game.resultWithin(ms: Long): String? {
+        val at = synchronized(v.timedLog) { v.timedLog.firstOrNull { it.second.startsWith("GAME_LOG_ADDED ") } }?.let { it.first.toString().toLong() - shownAt }
+        return if (at == null) "the result was never logged" else if (at > ms) "the result was logged only after $at ms" else null
+    }
+
+    /** The game ends 1.2 s after the user's move, right after a text scan, and then nothing on the screen moves. */
+    private fun Game.endsOnStillScreen() {
+        pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(1200)
+        running = false; popup = Triple("White won by resignation", "top", 1); shownAt = Sim.now; pass(8000)
+    }
+
+    /** Scrolls the page slowly under the arrow, then leaves it still. */
+    private fun Game.slowScroll() {
+        pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(600); seenMoving = 0
+        repeat(12) { n -> scroll(-14); pass(200); if (n > 0 && v.call(v.service, "getArrowMask") != null) seenMoving++ }
+        pass(1500)
+    }
+
+    private fun Game.scrolledArrow(): String? = when {
+        seenMoving > 0 -> "the arrow showed at $seenMoving of 11 looks while the board moved"
+        v.call(v.service, "getArrowMask") == null -> "no arrow 1.5 s after the board stopped"
+        log().none { it.startsWith("ARROW_MOVED_WITH_BOARD ") } -> "no ARROW_MOVED_WITH_BOARD line"
+        else -> arrowOffSquare()
+    }
 
     fun all(): List<Spec> = listOf(
         // F1: the page scrolls one square while the arrow shows.
@@ -295,6 +350,222 @@ object Fixes {
         }, check = {
             if (log().none { it.startsWith("GAME_LOG_ADDED ") }) "the result on the still screen was not logged" else null
         }),
+        // F20: a result that comes less than 3 s after the last text scan, on a screen that then stays still.
+        s("F20", "result-on-still-screen", script = { endsOnStillScreen() }, check = { resultWithin(5000) }),
+        s("F20", "result-on-still-screen-switches", flags = listOf("battery_c1", "battery_c9", "battery_c10", "battery_c2c3"), script = { endsOnStillScreen() }, check = { resultWithin(5000) }),
+        // F20: the owner leaves the page right after a result was first seen. The home screen must not be searched for a board forever.
+        s("F20", "leaves-after-first-look", blink = true, noBase = "1.3.0 has no second look; fails on cec18a9's code", script = {
+            pass(1000); line("e2e4", "e7e5"); running = false; popup = Triple("White won by resignation", "top", 1)
+            var n = 0; while (log().none { it.startsWith("RESULT_SEEN_ONCE ") } && n++ < 40) pass(200)
+            if (log().none { it.startsWith("RESULT_SEEN_ONCE ") }) error("the result was not seen")
+            blink = false; boardGone = true; pass(20000)
+        }, check = {
+            val looks = (v.get(v.tracker, "framesNoBoard") as java.util.concurrent.atomic.AtomicLong).get()
+            if (looks > 20) "a still home screen was searched for a board $looks times in 20 s" else null
+        }),
+        // F21: with C1 on, something covers the result at the second look, then goes away.
+        s("F21", "covered-at-second-look", blink = true, flags = listOf("battery_c1"), noBase = "1.3.0 has no second look and no C1; fails on cec18a9's code", script = {
+            pass(1000); line("e2e4", "e7e5"); running = false
+            val result = Triple("White won by resignation", "top", 1)
+            popup = result; var n = 0
+            while (log().none { it.startsWith("RESULT_SEEN_ONCE ") } && n++ < 40) pass(200)
+            popup = Triple("New message", "top", 2); n = 0
+            while (log().none { it.startsWith("RESULT_NOT_CONFIRMED ") } && n++ < 30) pass(200)
+            popup = result; shownAt = Sim.now; pass(10000)
+        }, check = { resultWithin(6000) }),
+        // F22: a slow scroll, with a running clock and on a page where nothing else moves.
+        s("F22", "slow-scroll", script = { slowScroll() }, check = { scrolledArrow() }),
+        s("F22", "slow-scroll-still-page", clock = null, script = { slowScroll() }, check = { scrolledArrow() }),
+        s("F22", "slow-scroll-switches", clock = null, flags = listOf("battery_c1", "battery_c9", "battery_c10", "battery_c2c3"), script = { slowScroll() }, check = { scrolledArrow() }),
+        // F23: the page always shows a result-like text. It may hold the first arrow back for a moment, no later one.
+        s("F23", "text-on-the-page", script = {
+            pass(1000); line("e2e4", "e7e5"); popup = Triple("White wins 54%", "top", 1)
+            line("g1f3", "b8c6"); markLog = log().size; line("f1c4", "f8c5", "d2d3", "d7d6"); waitMove(); pass(600)
+        }, check = {
+            falseResult() ?: log().drop(markLog).firstOrNull { it.startsWith("ARROW_WAITS_FOR_RESULT_CHECK ") }?.let { "an arrow waited for the page's own text: $it" }
+        }),
+        // F24: a real new game while an older, unfinished one is kept. Without clocks: a bot moves first within 5 s.
+        s("F24", "bot-game-after-restart", clock = null, blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code", script = {
+            restartAfter("e2e4", "e7e5", "g1f3", "b8c6")
+            userWhite = false; newGame(); boardGone = false; pass(1500); play("e2e4"); pass(1000); waitMove(); pass(400)
+        }, check = { newGameFound() }),
+        s("F24", "bot-game-after-needs-new-game", clock = null, white = false, blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); waitMove(); pass(400)
+            setPosition(moves + listOf("f8c5", "d2d3", "d7d6")); pass(14000)
+            if (log().none { it.startsWith("NEEDS_NEW_GAME ") }) error("the old game was not lost")
+            newGame(); pass(1500); play("d2d4"); pass(1000); waitMove(); pass(400)
+        }, check = { if (trackerMoves() != moves) "app has ${trackerMoves()}, page has $moves" else if (shownMove() == null) "no arrow in the new game" else null }),
+        s("F24", "other-colour-without-clocks", clock = null, blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)
+            userWhite = false; newGame(); pass(1500); play("e2e4"); pass(1000); waitMove(); pass(400)
+        }, check = { newGameFound() }),
+        // F24: with clocks, and White's clock already running when the board is first seen.
+        s("F24", "clock-running-after-restart", blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code", script = {
+            restartAfter("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5")
+            newGame(); running = true; pass(3000); boardGone = false; pass(3000); play("e2e4"); pass(900); play("e7e5"); pass(600); waitMove(); pass(400)
+        }, check = { newGameFound() }),
+        s("F24", "shorter-game-clock-running", blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code", script = {
+            restartAfter("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5")
+            newGame(); myMs = 300_000; oppMs = 300_000; running = true; pass(3000); boardGone = false; pass(3000); play("e2e4"); pass(900); play("e7e5"); pass(600); waitMove(); pass(400)
+        }, check = { newGameFound() }),
+        s("F24", "other-colour-after-short-game", blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code", script = {
+            pass(1000); waitMove(); pass(1200); play("e2e4"); pass(900); play("e7e5"); pass(500)
+            userWhite = false; newGame(); running = true; pass(6000); play("e2e4"); pass(1000); waitMove(); pass(400)
+        }, check = { newGameFound() }),
+        // F24: a glimpse of the start position right after a restart, before the saved game was seen again, on a page without clocks.
+        s("F24", "glimpse-before-saved-game", clock = null, blink = true, script = {
+            restartAfter("e2e4", "e7e5", "g1f3", "b8c6")
+            val k = moves; setPosition(emptyList()); boardGone = false; pass(700); setPosition(k); pass(2500); waitMove()
+        }, check = { newGameFound() }),
+        // F25: looking back at an earlier move must not teach an increment.
+        s("F25", "look-back-on-my-turn", blink = true, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(6000); play("f1c4"); pass(800); play("f8c5"); pass(600); waitMove(); pass(1500)
+            lookBack(2, 1500); pass(600); waitMove(); pass(500)
+        }, check = { falseIncrement() ?: if (trackerMoves() != moves) "the game was not kept" else null }),
+        s("F25", "look-back-on-their-turn", blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(5000); play("f1c4"); pass(800)
+            lookBack(1, 1200); pass(800); play("f8c5"); pass(600); waitMove(); pass(500)
+            play("d2d3"); pass(900); play("d7d6"); pass(600); waitMove(); pass(500)
+        }, check = { falseIncrement() ?: if (trackerMoves() != moves) "the game was not kept" else null }),
+        // F26: the opponent moves while the owner looks back three plies, on a running clock and on a still page.
+        s("F26", "opponent-moves-during-look-back", blink = true, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(400); play("d2d3"); pass(800)
+            val full = moves; setPosition(full.dropLast(3)); pass(1500); setPosition(full + "d7d6"); pass(2500); waitMove()
+        }, check = { newGameFound() }),
+        s("F26", "opponent-moves-during-look-back-still", clock = null, script = {
+            blink = true; pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(400); play("d2d3"); pass(800)
+            val full = moves; setPosition(full.dropLast(3)); pass(1500); blink = false; pass(400); setPosition(full + "d7d6"); pass(2500); waitMove()
+        }, check = { newGameFound() }),
+        // F27: a game aborted after one move, then a new one that starts with the same move and ends with a result.
+        s("F27", "same-first-move-after-abort", white = false, blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code", script = {
+            pass(1000); play("e2e4"); pass(600); waitMove(); pass(400); running = false
+            popup = Triple("Game aborted", "top", 1); pass(5000); popup = null
+            newGame(); pass(2500); line("e2e4", "e7e5", "g1f3", "b8c6"); running = false
+            popup = Triple("White won by resignation", "top", 1); pass(6000)
+        }, check = { val n = log().count { it.startsWith("GAME_LOG_ADDED ") }; if (n != 2) "$n of 2 games are in the Game Log" else null }),
+        // F28: paused for two of the owner's turns of 20 s, then resumed while the owner's clock can't be read.
+        s("F28", "unread-clock-after-pause", clock = 300_000, blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); play("f1c4"); pass(800)
+            togglePause(); play("f8c5"); pass(20000); play("d2d3"); pass(900); play("d7d6"); pass(20000); play("c2c3"); pass(900)
+            shownAt = left(true); myClockHidden = true; play("g8f6"); pass(500); togglePause(); pass(2500)
+        }, check = {
+            val go = FakeEngine.trace.last { it.contains(" go ") }.substringAfter(" go ")
+            val told = Regex("wtime (\\d+)").find(go)?.let { it.groupValues[1].toLong() + 2000 }
+            if (told != null && kotlin.math.abs(told - shownAt) > 5000) "Moodfish was told $told ms, the clock showed $shownAt ms" else null
+        }),
+        // F29: the same with C1 on, which leaves out clock reads that can't find a 0:00.
+        s("F29", "text-on-the-page-c1", flags = listOf("battery_c1"), script = {
+            pass(1000); line("e2e4", "e7e5"); popup = Triple("White wins 54%", "top", 1); line("g1f3", "b8c6", "f1c4", "f8c5"); waitMove()
+        }, check = { falseResult() }),
+        s("F29", "text-on-the-page-all", flags = listOf("battery_c1", "battery_c9", "battery_c10", "battery_c2c3"), script = {
+            pass(1000); line("e2e4", "e7e5"); popup = Triple("White wins 54%", "top", 1); line("g1f3", "b8c6", "f1c4", "f8c5"); waitMove()
+        }, check = { falseResult() }),
+        // F29: the three texts the OnePlus test of 25 Dec saw taken for results with C1 on, each on the page long enough for two looks.
+        s("F29", "phone-test-texts-all", flags = listOf("battery_c1", "battery_c9", "battery_c10", "battery_c2c3"), script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove()
+            for (text in listOf("White wins 54%", "Puzzle: White wins", "Last game: aborted")) { popup = Triple(text, "top", 1); pass(8000); popup = null; pass(4000) }
+            line("g1f3", "b8c6"); waitMove()
+        }, check = { falseResult() }),
+        // F30: with C2+C3 on, a slow text read ends after newer pictures came. The kept picture must be the newest one.
+        s("F30", "text-gone-before-the-read-ends", clock = null, blink = true, flags = listOf("battery_c2c3"), noBase = "1.3.0 has no second look; fails on cec18a9's code", script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); blink = false; pass(4500)
+            v.ocr.delayMs = 500; popup = Triple("White won by resignation", "top", 1); pass(200); popup = null; pass(6000)
+        }, check = { if (log().any { it.startsWith("GAME_LOG_ADDED ") }) "a text that had gone was logged as the result" else null }),
+        s("F30", "move-during-a-slow-read", clock = null, blink = true, flags = listOf("battery_c2c3"), noBase = "1.3.0 has no second look; fails on cec18a9's code", script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(900); blink = false; pass(4500)
+            v.ocr.delayMs = 1500; popup = Triple("White wins 54%", "top", 1); pass(200); v.ocr.delayMs = 0; popup = null; play("b8c6"); pass(8000)
+        }, check = { log().firstOrNull { it.startsWith("UNDO ") }?.let { "a played move was taken back: $it" } }),
+        // F31: the board is covered in the instant between Moodfish's answer and its arrow reaching the screen's thread.
+        s("F31", "covered-as-the-move-comes", blink = true, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400)
+            val rev = v.call(v.service, "getCurrentReview") ?: error("no arrow to start with")
+            v.call(v.service, "clearReview"); Sim.drain()
+            v.service.javaClass.methods.first { it.name == "setLatestReview" }.invoke(v.service, rev, true)
+            v.service.javaClass.methods.first { it.name == "setBoardVisible" }.invoke(v.service, false)
+            Sim.drain(); boardGone = true; pass(1200); boardGone = false; pass(1500)
+        }, check = { if (v.call(v.service, "getArrowMask") == null) "no arrow 1.5 s after the board came back" else null }),
+        // F32: Moodfish's clock is misread as 0:00 when its turn starts, and the game goes on.
+        s("F32", "clock-misread-as-zero", blink = true, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(900)
+            val m = myMs; myMs = 0; play("b8c6"); pass(700); myMs = m
+            if (log().none { it.startsWith("CLOCK_ZERO_TIMEOUT ") }) error("the clock was not read as 0:00")
+            play("f1c4"); pass(900); play("f8c5"); pass(600); waitMove(); pass(400)
+            if (shownMove() == null || trackerMoves() != moves) error("the game did not go on")
+            running = false; popup = Triple("White won by resignation", "top", 1); pass(6000)
+        }, check = {
+            if (log().none { it.startsWith("GAME_LOG_") && it.contains("endedBy='resignation'") }) "the Game Log still has the misread time out, not the real result" else null
+        }),
+        // F33: the owner starts the next game right after the result was first read, or leaves the page and starts it later.
+        s("F33", "quick-rematch", blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); running = false; popup = Triple("White won by resignation", "top", 1)
+            var n = 0; while (log().none { it.startsWith("RESULT_SEEN_ONCE ") } && n++ < 40) pass(200)
+            newGame(); pass(6000)
+        }, check = { val n = log().count { it.startsWith("GAME_LOG_ADDED ") }; if (n != 1) "$n of 1 finished games are in the Game Log" else if (shownMove() == null) "no arrow in the new game" else null }),
+        s("F33", "leaves-then-new-game", blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); running = false; popup = Triple("White won by resignation", "top", 1)
+            var n = 0; while (log().none { it.startsWith("RESULT_SEEN_ONCE ") } && n++ < 40) pass(200)
+            boardGone = true; pass(40000); newGame(); boardGone = false; pass(6000)
+        }, check = { val n = log().count { it.startsWith("GAME_LOG_ADDED ") }; if (n != 1) "$n of 1 finished games are in the Game Log" else if (shownMove() == null) "no arrow in the new game" else null }),
+        // F24: the start position flashes from the other side while the kept game's clocks happen to look like the start of a 5-minute game.
+        s("F24", "glimpse-at-five-minutes", white = false, blink = true, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); myMs = 282_000; oppMs = 301_400; line("f1c4"); waitMove(); pass(400); markNow()
+            glimpseStart(flipped = true); line("g8f6", "d2d3"); waitMove()
+        }, check = { keptGame(mark) }),
+        // F28: the opponent's clock can't be read for the rest of the game, and one of the owner's turns passes while paused.
+        s("F28", "opponent-clock-unread-and-a-pause", clock = 300_000, blink = true, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); oppClockHidden = true
+            play("f1c4"); pass(900); play("f8c5"); pass(600); waitMove(); pass(400)
+            play("d2d3"); pass(800); togglePause(); play("d7d6"); pass(3000); play("c2c3"); pass(900); play("g8f6"); pass(500); togglePause(); pass(2500)
+            waitMove(); pass(400); play("b1d2"); pass(900); play("e8g8"); pass(600); waitMove(); pass(400)
+        }, check = { FakeEngine.trace.lastOrNull { it.contains(" go movetime") }?.let { "Moodfish was told to think 3 s whatever its clock says: ${it.substringAfter(" go ")}" } }),
+        // F33 and F27 together: an abort read once, then a new game with the same first move.
+        s("F33", "abort-read-once-same-first-move", white = false, blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code, which loses the result", script = {
+            pass(1000); play("e2e4"); pass(600); waitMove(); pass(400); running = false
+            popup = Triple("Game aborted", "top", 1)
+            var n = 0; while (log().none { it.startsWith("RESULT_SEEN_ONCE ") } && n++ < 40) pass(200)
+            newGame(); pass(4500); play("e2e4"); pass(1500)
+        }, check = {
+            if (log().count { it.startsWith("GAME_LOG_ADDED ") } != 1) "the aborted game is not in the Game Log"
+            else log().firstOrNull { it.startsWith("RESUMED_FROM_STASH") }?.let { "the new game was taken for the aborted one: $it" }
+        }),
+        // F33: the next game is found while the second look at the old result is still reading the clocks (each read takes 0.6 s).
+        s("F33", "rematch-during-the-second-look", blink = true, noBase = "1.3.0 has no second look; on cec18a9 the new game is ended by the old result", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); running = false; popup = Triple("White won by resignation", "top", 1)
+            var n = 0; while (log().none { it.startsWith("RESULT_SEEN_ONCE ") } && n++ < 40) pass(200)
+            v.ocr.delayMs = 600; n = 0; while (v.get(v.tracker, "resultScanInFlight") != true && n++ < 20) pass(200)
+            newGame(); markLog = log().size; pass(3000); v.ocr.delayMs = 0; pass(5000)
+        }, check = {
+            val logged = log().count { it.startsWith("GAME_LOG_ADDED ") }
+            val games = log().drop(markLog).count { it.startsWith("NEW_GAME count") }
+            if (logged != 1) "the old game was logged $logged times" else if (games != 1) "the new game was started $games times" else if (shownMove() == null) "no arrow in the new game" else null
+        }),
+        // F33: after a result was read once the page shows the start position for 6 s, then the finished game again.
+        s("F33", "back-from-the-start-position", clock = null, blink = true, noBase = "1.3.0 logs it once at the first look; fails when the old game is kept as unfinished", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(3200)
+            val k = moves; popup = Triple("White won by resignation", "top", 1)
+            var n = 0; while (log().none { it.startsWith("RESULT_SEEN_ONCE ") } && n++ < 40) pass(200)
+            setPosition(emptyList()); pass(6500); setPosition(k); pass(6000)
+        }, check = { val n = log().count { it.startsWith("GAME_LOG_ADDED ") }; if (n != 1) "the game was logged $n times" else null }),
+        // F34: with C1 on, a clock that jumps down (a page reload, as the phone test does it) and then runs out.
+        s("F34", "opponent-time-out-after-a-jump", flags = listOf("battery_c1"), noBase = "C1 only", script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(900);
+            oppMs = 2_000L + (oppMs - left(false)); pass(2100); running = false; oppMs = 0; shownAt = Sim.now; pass(8000)
+        }, check = { timeOut() }),
+        s("F34", "own-time-out-after-a-jump", flags = listOf("battery_c1"), noBase = "C1 only", script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400);
+            myMs = 2_000L + (myMs - left(true)); pass(2100); running = false; myMs = 0; shownAt = Sim.now; pass(8000)
+        }, check = { timeOut() }),
+        s("F34", "opponent-time-out-after-a-jump-all", flags = listOf("battery_c1", "battery_c9", "battery_c10", "battery_c2c3"), noBase = "C1 only", script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(900);
+            oppMs = 2_000L + (oppMs - left(false)); pass(2100); running = false; oppMs = 0; shownAt = Sim.now; pass(8000)
+        }, check = { timeOut() }),
+        // F34: with C1 on, clocks that run down in the usual way, on a page where nothing else moves.
+        s("F34", "opponent-time-out", clock = 40_000, flags = listOf("battery_c1"), noBase = "C1 only", script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(left(false)); running = false; oppMs = 0; shownAt = Sim.now; pass(8000)
+        }, check = { timeOut() }),
+        s("F34", "own-time-out", clock = 40_000, flags = listOf("battery_c1"), noBase = "C1 only", script = {
+            pass(1000); line("e2e4", "e7e5"); pass(left(true)); running = false; myMs = 0; shownAt = Sim.now; pass(8000)
+        }, check = { timeOut() }),
         // F18: another app opens the main screen with the bench extras. 1.3.0 starts the server for anyone, by reading:
         // MainActivity.onCreate() calls MaiaQnnServer.startEx() for bench_gpu_server with no check.
         s("F18", "bench-hook-needs-switch", noBase = "1.3.0 runs these hooks inside its main screen, which can't run on this computer", script = {

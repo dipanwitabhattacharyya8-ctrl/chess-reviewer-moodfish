@@ -44,7 +44,12 @@ object Markers {
         "CC3" to listOf("AI_CHIP_GRAPH_REFRESHED ", "AI_CHIP_CACHE_RETRY "),
         "F8" to listOf("RESULT_SEEN_ONCE ", "RESULT_BARE_SCORE_IGNORED ", "GAME_OVER_CLEARED ", "RESULT_IGNORED_PLAYED_ON ",
             "STILL_SCREEN_RECHECK why=result", "GAME_LOG_UPDATED ", "ARROW_WAITS_FOR_RESULT_CHECK "),
-        "F5" to listOf("NEW_GAME_STARTPOS_CLOCKS_HELD ", "STILL_SCREEN_RECHECK why=startpos_clocks")
+        "F5" to listOf("NEW_GAME_STARTPOS_CLOCKS_HELD ", "STILL_SCREEN_RECHECK why=startpos_clocks"),
+        "F20" to listOf("STILL_SCREEN_RECHECK why=result_due"),
+        "F22" to listOf("STILL_SCREEN_RECHECK why=arrow_place"),
+        "F23" to listOf("RESULT_TEXT_ON_PAGE "),
+        "F24" to listOf("STARTPOS_GUARD_OFF "),
+        "F33" to listOf("RESULT_THEN_NEW_GAME ")
     )
 
     /** The fix whose marker matches the line, the longest marker winning (a fix may give F6's recheck its own reason). */

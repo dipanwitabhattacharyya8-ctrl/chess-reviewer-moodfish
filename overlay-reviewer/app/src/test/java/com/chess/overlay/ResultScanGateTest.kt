@@ -134,6 +134,29 @@ class ResultScanGateTest {
         assertTrue(check().readClocks)
     }
 
+    @Test fun aClockThatChangedIsReadAtEveryScan() {
+        check()
+        gate.onClocksRead(clocks(600_000, 600_000), ofCheckedFrame = true)
+        now += 3_000
+        assertFalse(check().readClocks) // it stands still
+        paint(Rect(320, 612, 390, 630))
+        now += 3_000
+        assertTrue(check().readClocks) // running, or it jumped
+        gate.onClocksRead(clocks(600_000, 2_000), ofCheckedFrame = true)
+        paint(Rect(320, 612, 390, 630))
+        now += 3_000
+        assertTrue(check().readClocks)
+    }
+
+    @Test fun aReadingForAMoveSparesTheNextScanItsOwn() {
+        gate.onClocksRead(clocks(600_000, 600_000), ofCheckedFrame = false)
+        now += 3_000
+        assertFalse(check().readClocks)
+        paint(Rect(320, 612, 390, 630))
+        now += 3_000
+        assertTrue(check().readClocks) // only the next one
+    }
+
     @Test fun aClockMovedBackIsNotTrusted() {
         gate.onClocksRead(clocks(600_000, 600_000), ofCheckedFrame = false)
         now -= 5

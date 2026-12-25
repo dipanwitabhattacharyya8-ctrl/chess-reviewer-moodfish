@@ -11,8 +11,9 @@ import android.graphics.Rect
  *  - Whole screen: skipped while no sampled point has changed since the last whole-screen read that found no result.
  *    Points under the app's own windows are left out and count as new when they come free. Changes that cannot be a
  *    result are accepted without a read: the clock digits, the squares of the last moves and the status bar.
- *  - Clock strips (for 0:00): skipped while the last reading proves neither clock can be at 0:00 yet, or while a screen
- *    without two readable clocks has not changed.
+ *  - Clock strips (for 0:00): skipped while they look as they did when a scan last read them. A running clock is read at
+ *    every scan, as in 1.3.0: a page reload can make it jump, so an older reading proves nothing about it (F34). Clocks
+ *    that stand still are read again when they are low, and every 30 s.
  */
 class ResultScanGate(private val statusBarPx: Int) {
 
@@ -49,7 +50,8 @@ class ResultScanGate(private val statusBarPx: Int) {
     private var clocksReadAtMs = 0L
     private var clocksMinMs: Long? = null
     private var clockBoxes: List<Rect> = emptyList()
-    private var clocklessStrips: IntArray? = null
+    private var stripsNow: IntArray? = null // the clock strips at the last check
+    private var stripsRead: IntArray? = null // ... and as a clock reading knows them
     private var stripTop = 0..0
     private var stripBottom = 0..0
 
@@ -119,15 +121,15 @@ class ResultScanGate(private val statusBarPx: Int) {
     /** Any clock reading, whether for a move or for a scan. [ofCheckedFrame]: read from the frame last given to [check]. */
     @Synchronized
     fun onClocksRead(reading: ClockReading, ofCheckedFrame: Boolean) {
+        if (ofCheckedFrame) stripsRead = stripsNow
         if (reading.bothFound) {
             clocksMinMs = minOf(reading.myClockMs!!, reading.oppClockMs!!)
             clocksReadAtMs = reading.capturedAtMs
             clockBoxes = listOfNotNull(reading.topClockBox, reading.botClockBox)
-            clocklessStrips = null
         } else {
             clocksMinMs = null
             clockBoxes = emptyList()
-            clocklessStrips = if (ofCheckedFrame) now.copyOf() else null
+            if (!ofCheckedFrame) stripsRead = null
         }
     }
 
@@ -136,19 +138,24 @@ class ResultScanGate(private val statusBarPx: Int) {
     fun forgetClocks() {
         clocksMinMs = null
         clockBoxes = emptyList()
-        clocklessStrips = null
+        stripsRead = null
     }
 
     private fun clocksWorthReading(nowMs: Long): Boolean {
-        clocksMinMs?.let { min ->
-            // A clock needs at least the time it showed to reach 0:00; an increment only adds to that.
-            val age = nowMs - clocksReadAtMs
-            return age < 0 || age >= minOf(min - CLOCK_MARGIN_MS, CLOCK_TRUST_MS)
-        }
-        val before = clocklessStrips ?: return true
-        if (before.size != now.size) return true
-        for (r in stripTop) for (c in 0 until cols) if (before[r * cols + c] != now[r * cols + c]) return true
-        for (r in stripBottom) for (c in 0 until cols) if (before[r * cols + c] != now[r * cols + c]) return true
+        val strips = IntArray((stripTop.count() + stripBottom.count()) * cols)
+        var i = 0
+        for (r in stripTop) { System.arraycopy(now, r * cols, strips, i, cols); i += cols }
+        for (r in stripBottom) { System.arraycopy(now, r * cols, strips, i, cols); i += cols }
+        stripsNow = strips
+
+        val min = clocksMinMs
+        val before = stripsRead
+        if (min == null) return before == null || !before.contentEquals(strips)
+        // A clock needs at least the time it showed to reach 0:00; an increment only adds to that.
+        val age = nowMs - clocksReadAtMs
+        if (age < 0 || age >= minOf(min - CLOCK_MARGIN_MS, CLOCK_TRUST_MS)) return true
+        if (before != null) return !before.contentEquals(strips)
+        stripsRead = strips // the clocks were read for a move a moment ago: that reading stands for this look
         return false
     }
 
@@ -162,7 +169,8 @@ class ResultScanGate(private val statusBarPx: Int) {
         known = BooleanArray(n)
         now = IntArray(n)
         kind = ByteArray(n)
-        clocklessStrips = null
+        stripsNow = null
+        stripsRead = null
     }
 
     private fun mark(board: Rect, covered: List<Rect>, arrow: OverlayArrowMask?, arrowSquares: List<Rect>, moved: List<Rect>) {
