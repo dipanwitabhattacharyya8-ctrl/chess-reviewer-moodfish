@@ -1,0 +1,475 @@
+{
+  "build": {
+    "branch": "release/1.5.0",
+    "versionCode": 7,
+    "versionName": "1.5.0",
+    "apk_size_bytes": 531694765,
+    "apk_sha256": "1ca4bb7ee2acdb9850f1217d741891c7012f8478581df9137cc4ed8df852e146",
+    "cert_sha256_prefix": "812004c9",
+    "engine_files_unchanged_vs_v130": true,
+    "pc_fix_tests": "PASS: 64 fix tests, 0 bad",
+    "pc_unit_tests": "OK (51 tests)"
+  },
+  "oneplus_13": {
+    "switches_on": [
+      "battery_c1",
+      "battery_c9",
+      "battery_c10",
+      "battery_c2c3"
+    ],
+    "sf_bench": {
+      "nodes": 2497913,
+      "nps": 1098466,
+      "pass": true
+    },
+    "check_suite": "check_suite_oneplus_v150_j9_all_on.json (20/20 PASS)",
+    "levels_htp": "levels_oneplus_v150_j9_htp.json (9/9 ALL OK, 0 late, engine med=2554ms max=2556ms)",
+    "arrows_and_dots": {
+      "1_white_startpos": true,
+      "2_s1_clean": true,
+      "3a_blip_kept": true,
+      "3b_long_mid_fresh_dots": true,
+      "4_black_arrow_stable": true,
+      "5_stash_recovery": {
+        "stashed": true,
+        "resumed": true,
+        "no_ucinewgame": true,
+        "ok": true
+      },
+      "pass": true
+    },
+    "job9_steps": {
+      "F1_scroll": {
+        "ok_show": true,
+        "hid_count": 1,
+        "moved_count": 1,
+        "lines": [
+          "2026-12-25 23:36:53.132 ARROW_HIDDEN_BOARD_MOVED from=Rect(0, 1173 - 1440, 2613) to=Rect(0, 1085 - 1440, 2525) move=e2e4",
+          "2026-12-25 23:36:54.393 ARROW_MOVED_WITH_BOARD from=Rect(0, 1173 - 1440, 2613) to=Rect(0, 724 - 1440, 2164) move=e2e4",
+          "2026-12-25 23:36:57.376 ARROW_WAITS_FOR_BOARD why=board_covered move=e2e4"
+        ],
+        "pass": true
+      },
+      "F2_startpos": {
+        "a": true,
+        "b": false,
+        "c": false,
+        "d": true,
+        "pass": false
+      },
+      "F3_recapture": {
+        "move_pair": true,
+        "pos": true,
+        "no_nng": true,
+        "pass": true
+      },
+      "F4_lookback": {
+        "kept": true,
+        "held": true,
+        "fwd": true,
+        "no_ucn": true,
+        "pass": true
+      },
+      "F5_short_game": {
+        "held": true,
+        "ucn": true,
+        "show": true,
+        "pass": true
+      },
+      "F7_unread_clock": {
+        "est": true,
+        "no_mt3000": true,
+        "go": [
+          [
+            "595608",
+            "586000"
+          ]
+        ],
+        "pass": true
+      },
+      "F8_results": {
+        "false_texts_pass": true,
+        "false_texts": [
+          {
+            "title": "Friend 1 - 0 You",
+            "game_log_added": false,
+            "entry": null,
+            "ignored_or_page_text": true
+          },
+          {
+            "title": "White wins 54%",
+            "game_log_added": false,
+            "entry": null,
+            "ignored_or_page_text": true
+          },
+          {
+            "title": "Puzzle: White wins",
+            "game_log_added": false,
+            "entry": null,
+            "ignored_or_page_text": true
+          },
+          {
+            "title": "Last game: aborted",
+            "game_log_added": false,
+            "entry": null,
+            "ignored_or_page_text": true
+          }
+        ],
+        "real_endings_pass": true,
+        "real_endings": [
+          {
+            "ending": "resignation_still_after_move",
+            "ok_log": true,
+            "dt_after_event_s": 4.27,
+            "still_result_recheck": true,
+            "entry": {
+              "id": "f6baf8d0-d9b1-4386-9506-512d43ae8dc1",
+              "timestampMs": 1798222334379,
+              "dateText": "2026-12-25 23:42",
+              "levelLabel": "Level 6 (1500)",
+              "mode": "Persistent",
+              "result": "Moodfish won",
+              "endedBy": "resignation"
+            },
+            "expected": "Moodfish won (resignation)",
+            "in_time_5s": true,
+            "pass": true
+          },
+          {
+            "ending": "draw_agreement_still_after_move",
+            "ok_log": true,
+            "dt_after_event_s": 4.58,
+            "still_result_recheck": true,
+            "entry": {
+              "id": "4f2cff1b-4f0a-4f80-992b-9dc24e96a8ff",
+              "timestampMs": 1798222371374,
+              "dateText": "2026-12-25 23:42",
+              "levelLabel": "Level 6 (1500)",
+              "mode": "Persistent",
+              "result": "Draw",
+              "endedBy": "agreement"
+            },
+            "expected": "Draw (agreement)",
+            "in_time_5s": true,
+            "pass": true
+          },
+          {
+            "ending": "checkmate",
+            "ok_log": true,
+            "dt_after_event_s": 0.07,
+            "still_result_recheck": false,
+            "entry": {
+              "id": "d1e938b9-760d-4387-aaf8-08343765e6a9",
+              "timestampMs": 1798222404664,
+              "dateText": "2026-12-25 23:43",
+              "levelLabel": "Level 6 (1500)",
+              "mode": "Persistent",
+              "result": "Opponent won",
+              "endedBy": "checkmate"
+            },
+            "expected": "Opponent won (checkmate)",
+            "in_time_5s": true,
+            "pass": true
+          },
+          {
+            "ending": "repetition",
+            "ok_log": true,
+            "dt_after_event_s": 4.35,
+            "still_result_recheck": true,
+            "entry": {
+              "id": "751318be-6456-4c71-bd8e-4c001c91525b",
+              "timestampMs": 1798222440745,
+              "dateText": "2026-12-25 23:44",
+              "levelLabel": "Level 6 (1500)",
+              "mode": "Persistent",
+              "result": "Draw",
+              "endedBy": "repetition"
+            },
+            "expected": "Draw (repetition)",
+            "in_time_5s": true,
+            "pass": true
+          },
+          {
+            "ending": "opp_timeout_reload",
+            "ok_log": true,
+            "dt_after_event_s": 0.74,
+            "still_result_recheck": false,
+            "entry": {
+              "id": "13afb10e-97b2-462f-a226-57bbe5756920",
+              "timestampMs": 1798222475610,
+              "dateText": "2026-12-25 23:44",
+              "levelLabel": "Level 6 (1500)",
+              "mode": "Persistent",
+              "result": "Moodfish won",
+              "endedBy": "time out"
+            },
+            "expected": "Moodfish won (time out)",
+            "in_time_5s": true,
+            "pass": true
+          },
+          {
+            "ending": "own_timeout_reload",
+            "ok_log": true,
+            "dt_after_event_s": 0.8,
+            "still_result_recheck": false,
+            "entry": {
+              "id": "8407d441-76b0-4bb1-8bc5-ecfe8dd42170",
+              "timestampMs": 1798222509507,
+              "dateText": "2026-12-25 23:45",
+              "levelLabel": "Level 6 (1500)",
+              "mode": "Persistent",
+              "result": "Opponent won",
+              "endedBy": "time out"
+            },
+            "expected": "Opponent won (time out)",
+            "in_time_5s": true,
+            "pass": true
+          },
+          {
+            "ending": "opp_timeout_40s_no_reload",
+            "ok_log": true,
+            "dt_after_event_s": 1.01,
+            "still_result_recheck": false,
+            "entry": {
+              "id": "60c0777c-abcc-4fde-8376-8fbc32dc5457",
+              "timestampMs": 1798222579285,
+              "dateText": "2026-12-25 23:46",
+              "levelLabel": "Level 6 (1500)",
+              "mode": "Persistent",
+              "result": "Moodfish won",
+              "endedBy": "time out"
+            },
+            "expected": "Moodfish won (time out)",
+            "in_time_5s": true,
+            "pass": true
+          },
+          {
+            "ending": "own_timeout_40s_no_reload",
+            "ok_log": true,
+            "dt_after_event_s": 0.71,
+            "still_result_recheck": false,
+            "entry": {
+              "id": "e00f8030-98e4-4305-99bc-90c78485b4e1",
+              "timestampMs": 1798222649490,
+              "dateText": "2026-12-25 23:47",
+              "levelLabel": "Level 6 (1500)",
+              "mode": "Persistent",
+              "result": "Opponent won",
+              "endedBy": "time out"
+            },
+            "expected": "Opponent won (time out)",
+            "in_time_5s": true,
+            "pass": true
+          }
+        ],
+        "pass": true
+      },
+      "F10_shade": {
+        "waits": true,
+        "show": true,
+        "pass": true
+      },
+      "F11_pause": {
+        "bubble": null,
+        "pass": false
+      },
+      "F12_drag_hold": {
+        "no_move_user": true,
+        "no_go": true,
+        "pass": true
+      },
+      "NEW1_bot_noclock_after_restart": {
+        "new_game": true,
+        "move_opp": true,
+        "show_move": true,
+        "no_needs_new_game": true,
+        "startpos_guard_off": [
+          "2026-12-25 23:50:03.417 STARTPOS_GUARD_OFF why=saved_game reason=no_clock"
+        ],
+        "pass": true
+      },
+      "NEW2_lookback_no_false_inc": {
+        "go_count": 4,
+        "bad_inc_lines": [],
+        "sample_go": [
+          "2026-12-25 23:50:42.897 >>> go wtime 574000 btime 575000 winc 0 binc 0",
+          "2026-12-25 23:50:52.159 >>> go wtime 572000 btime 567000 winc 0 binc 0",
+          "2026-12-25 23:50:55.189 >>> go wtime 571000 btime 566000 winc 0 binc 0"
+        ],
+        "pass": true
+      },
+      "NEW3_opp_moves_during_lookback": {
+        "lookback_forward": true,
+        "live_pos_sent": true,
+        "show_move": true,
+        "no_needs_new_game": true,
+        "lines": [
+          "2026-12-25 23:51:56.051 LOOKBACK_KEPT plies=4 kept=3",
+          "2026-12-25 23:51:56.209 LOOKBACK_ARROW_HELD move=f1c4 plies=4 waitMs=2847",
+          "2026-12-25 23:51:59.644 LOOKBACK_FORWARD restored=3 plies=7 (live game moved on)"
+        ],
+        "pass": true
+      },
+      "NEW4_quick_rematch": {
+        "saw_result_seen_once": true,
+        "result_then_new_game": true,
+        "entry": {
+          "id": "429d63c4-5ddd-4d3f-855f-536d443e3ed3",
+          "timestampMs": 1798222958926,
+          "dateText": "2026-12-25 23:52",
+          "levelLabel": "Level 6 (1500)",
+          "mode": "Persistent",
+          "result": "Moodfish won",
+          "endedBy": "resignation"
+        },
+        "pass": true
+      },
+      "NEW5_leave_after_result_home_1m": {
+        "frame_stats": [
+          "2026-12-25 23:54:06.646 FRAME_STATS acquired=44 null=241 skipped_lock=0 bmp_null=0 no_board=21 board=24 err=0 hasBoard=false boardNotFound=true needsNewGame=false plies=2 state=READY"
+        ],
+        "no_board_vals": [
+          21
+        ],
+        "last_no_board": 21,
+        "still_recheck": [],
+        "pass": true
+      },
+      "F17_and_F6_counts": {
+        "arrow_dropped_stale_total": 0,
+        "still_screen_recheck": {
+          "j9_f1.log": 2,
+          "j9_f10.log": 1,
+          "j9_f11.log": 1,
+          "j9_f12.log": 1,
+          "j9_f2.log": 1,
+          "j9_f3.log": 2,
+          "j9_f4.log": 1,
+          "j9_f5.log": 3,
+          "j9_f7.log": 1,
+          "j9_f8_checkmate.log": 1,
+          "j9_f8_draw_agreement_still_after_move.log": 3,
+          "j9_f8_false.log": 1,
+          "j9_f8_opp_timeout_40s_no_reload.log": 1,
+          "j9_f8_opp_timeout_reload.log": 1,
+          "j9_f8_own_timeout_40s_no_reload.log": 1,
+          "j9_f8_own_timeout_reload.log": 1,
+          "j9_f8_repetition.log": 3,
+          "j9_f8_resignation_still_after_move.log": 3,
+          "j9_new1.log": 5,
+          "j9_new2.log": 2,
+          "j9_new3.log": 1,
+          "j9_new4.log": 2,
+          "j9_new5.log": 1
+        },
+        "pass": true
+      }
+    },
+    "f2bc_same_orient_recheck": {
+      "F2b_flipped_flip1": {
+        "no_new_game": true,
+        "no_ucn": true,
+        "guard_logged": true,
+        "pass": true
+      },
+      "F2c_after_restart_flip1": {
+        "no_new_game": true,
+        "no_ucn": true,
+        "guard_logged": true,
+        "pass": true
+      },
+      "note": "First F2b/F2c script run accidentally sent flip=0 White startpos during a 2-ply flip=1 Black game (<3s elapsed on clocks), triggering F24 intentional STARTPOS_GUARD_OFF why=flipped reason=barely_begun and recovering via RESUMED_FROM_STASH plies=2."
+    },
+    "f11_recheck_bubble_1244_2968": {
+      "resume_eval": true,
+      "go": true,
+      "show": true,
+      "pass": true
+    },
+    "c10_and_frame_stats": {
+      "compare_screens": "12 of 2073600 pixels differ, max 1 shade, inside (831,72,1286,1371) PASS",
+      "arrow_window": "frame=[0,1051][1440,2735] 1440x1684 (53.2% height < 66.7%), no ARROW_WINDOW whole screen",
+      "frame_stats": "acquired=40 null=241 skipped_lock=0 bmp_null=0 no_board=1 board=42 err=0 plies=4 state=READY",
+      "pass": true
+    },
+    "c2c3_20_stops": {
+      "stops_ok": 20,
+      "leftovers": 0,
+      "pass": true
+    },
+    "c2c3_5_screen_share_stops": {
+      "notif_ok": 5,
+      "leftovers": 0,
+      "pass": true
+    },
+    "meminfo": {
+      "off_kb": [
+        412787,
+        412451,
+        412451
+      ],
+      "on_kb": [
+        391312,
+        391525,
+        394025
+      ],
+      "median_off_kb": 412451,
+      "median_on_kb": 391525,
+      "delta_kb": -20926,
+      "not_higher_than_off": true,
+      "details": [
+        {
+          "idx": 0,
+          "on": false,
+          "g2g3_ok": true,
+          "pss_kb": 412787
+        },
+        {
+          "idx": 1,
+          "on": true,
+          "g2g3_ok": true,
+          "pss_kb": 391312
+        },
+        {
+          "idx": 2,
+          "on": false,
+          "g2g3_ok": true,
+          "pss_kb": 412451
+        },
+        {
+          "idx": 3,
+          "on": true,
+          "g2g3_ok": true,
+          "pss_kb": 391525
+        },
+        {
+          "idx": 4,
+          "on": false,
+          "g2g3_ok": true,
+          "pss_kb": 412451
+        },
+        {
+          "idx": 5,
+          "on": true,
+          "g2g3_ok": true,
+          "pss_kb": 394025
+        }
+      ]
+    },
+    "recordings_replay_base_head": {
+      "recordings_count": 8,
+      "total_ticks": 1056,
+      "all_modes_pass": true,
+      "boards_bit_for_bit": "1056/1056",
+      "c1_whole_screen_reads_long_games": "french 30->24, italian 37->31, queens 34->27, ruy 34->24, sicilian 37->28"
+    },
+    "battery_run": "NOT RUN (deferred per Job 10)"
+  },
+  "xiaomi_17": {
+    "status": "UNREACHABLE",
+    "reason": "Enumerated on USB only as 2717:ff40 Xiaomi Inc. Mi/Redmi series (MTP), cycling device IDs 051->069 with no ADB interface and no mDNS wireless adb. Nothing installed.",
+    "installed_version": "1.3.0 (36e1f872..., versionCode 6)"
+  },
+  "main_merged": false,
+  "tag_v150": false
+}
