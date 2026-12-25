@@ -488,7 +488,7 @@ class ScreenBoardTracker(
     }
 
     /** C1: what of this scan is worth reading. Null when the switch is off (read everything, as 1.3.0). */
-    private fun askResultGate(frame: ScreenFrame, bubbleRect: Rect?, arrowMask: OverlayArrowMask?, still: Boolean): ResultScanGate.Decision? {
+    private fun askResultGate(frame: ScreenFrame, bubbleRect: Rect?, arrowMask: OverlayArrowMask?): ResultScanGate.Decision? {
         val gate = resultGate ?: return null
         val overlay = OverlayService.instance
         val rev = overlay?.currentReview
@@ -501,12 +501,11 @@ class ScreenBoardTracker(
             arrow = arrowMask,
             arrowSquares = if (rev != null) listOf(getSquareBounds(rev.fromSquare), getSquareBounds(rev.toSquare)) else emptyList(),
             movedSquares = recentlyMovedSquares(),
-            nowMs = System.currentTimeMillis(),
-            still = still
+            nowMs = System.currentTimeMillis()
         )
     }
 
-    private fun triggerScreenResultScan(frame: ScreenFrame, bubbleRect: Rect?, arrowMask: OverlayArrowMask?, triggerReason: String, still: Boolean = false) {
+    private fun triggerScreenResultScan(frame: ScreenFrame, bubbleRect: Rect?, arrowMask: OverlayArrowMask?, triggerReason: String) {
         pictureShowsGame = true
         pictureWaitsForScan = false
         if (resultLoggedForCurrentGame || moveList.isEmpty() || !hasActiveBoard) return
@@ -515,7 +514,7 @@ class ScreenBoardTracker(
             return
         }
         lastResultScanAtMs = System.currentTimeMillis()
-        val worth = if (pendingResult != null) null else askResultGate(frame, bubbleRect, arrowMask, still)
+        val worth = if (pendingResult != null) null else askResultGate(frame, bubbleRect, arrowMask)
         if (worth != null && !worth.readText && !worth.readClocks) return
         resultScanInFlight = true
 
@@ -1561,7 +1560,7 @@ class ScreenBoardTracker(
         val pic = lastPicture?.takeIf { !it.isRecycled } ?: return
         logStillRecheck(why)
         val frame = BitmapFrame(pic) { if (switches.readCaptureInPlace) null else vision.framePixels }
-        triggerScreenResultScan(frame, OverlayService.instance?.getBubbleScreenRect(), OverlayService.instance?.getArrowMask(), "periodic_3s", still = true)
+        triggerScreenResultScan(frame, OverlayService.instance?.getBubbleScreenRect(), OverlayService.instance?.getArrowMask(), "periodic_3s")
     }
 
     private fun logStillRecheck(why: String) {

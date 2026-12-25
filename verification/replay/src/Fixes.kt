@@ -460,6 +460,12 @@ object Fixes {
         s("F29", "text-on-the-page-all", flags = listOf("battery_c1", "battery_c9", "battery_c10", "battery_c2c3"), script = {
             pass(1000); line("e2e4", "e7e5"); popup = Triple("White wins 54%", "top", 1); line("g1f3", "b8c6", "f1c4", "f8c5"); waitMove()
         }, check = { falseResult() }),
+        // F29: the three texts the OnePlus test of 25 Dec saw taken for results with C1 on, each on the page long enough for two looks.
+        s("F29", "phone-test-texts-all", flags = listOf("battery_c1", "battery_c9", "battery_c10", "battery_c2c3"), script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove()
+            for (text in listOf("White wins 54%", "Puzzle: White wins", "Last game: aborted")) { popup = Triple(text, "top", 1); pass(8000); popup = null; pass(4000) }
+            line("g1f3", "b8c6"); waitMove()
+        }, check = { falseResult() }),
         // F30: with C2+C3 on, a slow text read ends after newer pictures came. The kept picture must be the newest one.
         s("F30", "text-gone-before-the-read-ends", clock = null, blink = true, flags = listOf("battery_c2c3"), noBase = "1.3.0 has no second look; fails on cec18a9's code", script = {
             pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); blink = false; pass(4500)
