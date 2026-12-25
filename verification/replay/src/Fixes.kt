@@ -466,6 +466,15 @@ object Fixes {
             pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(900); blink = false; pass(4500)
             v.ocr.delayMs = 1500; popup = Triple("White wins 54%", "top", 1); pass(200); v.ocr.delayMs = 0; popup = null; play("b8c6"); pass(8000)
         }, check = { log().firstOrNull { it.startsWith("UNDO ") }?.let { "a played move was taken back: $it" } }),
+        // F31: the board is covered in the instant between Moodfish's answer and its arrow reaching the screen's thread.
+        s("F31", "covered-as-the-move-comes", blink = true, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400)
+            val rev = v.call(v.service, "getCurrentReview") ?: error("no arrow to start with")
+            v.call(v.service, "clearReview"); Sim.drain()
+            v.service.javaClass.methods.first { it.name == "setLatestReview" }.invoke(v.service, rev, true)
+            v.service.javaClass.methods.first { it.name == "setBoardVisible" }.invoke(v.service, false)
+            Sim.drain(); boardGone = true; pass(1200); boardGone = false; pass(1500)
+        }, check = { if (v.call(v.service, "getArrowMask") == null) "no arrow 1.5 s after the board came back" else null }),
         // F18: another app opens the main screen with the bench extras. 1.3.0 starts the server for anyone, by reading:
         // MainActivity.onCreate() calls MaiaQnnServer.startEx() for bench_gpu_server with no check.
         s("F18", "bench-hook-needs-switch", noBase = "1.3.0 runs these hooks inside its main screen, which can't run on this computer", script = {

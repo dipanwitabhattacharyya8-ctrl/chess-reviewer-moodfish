@@ -700,6 +700,9 @@ class OverlayService : Service() {
             if (autoShow && isAssistanceActive && isBoardVisible) {
                 arrowTemporarilyHidden = false
                 showReview(review)
+            } else if (!isBoardVisible) {
+                // F31: the board was covered between the check above and this post. The arrow waits for it all the same.
+                arrowTemporarilyHidden = true
             }
         }
     }
