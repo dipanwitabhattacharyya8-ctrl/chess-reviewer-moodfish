@@ -313,6 +313,13 @@ object Fixes {
             while (log().none { it.startsWith("RESULT_NOT_CONFIRMED ") } && n++ < 30) pass(200)
             popup = result; shownAt = Sim.now; pass(10000)
         }, check = { resultWithin(6000) }),
+        // F23: the page always shows a result-like text. It may hold the first arrow back for a moment, no later one.
+        s("F23", "text-on-the-page", script = {
+            pass(1000); line("e2e4", "e7e5"); popup = Triple("White wins 54%", "top", 1)
+            line("g1f3", "b8c6"); markLog = log().size; line("f1c4", "f8c5", "d2d3", "d7d6"); waitMove(); pass(600)
+        }, check = {
+            falseResult() ?: log().drop(markLog).firstOrNull { it.startsWith("ARROW_WAITS_FOR_RESULT_CHECK ") }?.let { "an arrow waited for the page's own text: $it" }
+        }),
         // F18: another app opens the main screen with the bench extras. 1.3.0 starts the server for anyone, by reading:
         // MainActivity.onCreate() calls MaiaQnnServer.startEx() for bench_gpu_server with no check.
         s("F18", "bench-hook-needs-switch", noBase = "1.3.0 runs these hooks inside its main screen, which can't run on this computer", script = {

@@ -169,11 +169,18 @@ class ScreenBoardTracker(
     @Volatile
     private var resultScanInFlight = false
     /** F8: a result read once, waiting for a second read about 1 s later before it counts. */
-    private data class ResultSighting(val key: String, val plies: Int, val atMs: Long, val myMs: Long?, val oppMs: Long?)
+    private data class ResultSighting(
+        val key: String, val plies: Int, val atMs: Long, val myMs: Long?, val oppMs: Long?,
+        /** How often it was read again with the clocks running on. */
+        val ranOn: Int = 0,
+        val holdsArrow: Boolean = true
+    )
     @Volatile
     private var pendingResult: ResultSighting? = null
     /** F8: results that play went on after, in this game: the same text later is not the result. */
     private val falseResults = HashSet<String>()
+    /** F23: results read while the clocks ran on, in this game: text that belongs to the page. It never holds the arrow back. */
+    private val pageTexts: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     /** F8: a logged result was undone by a later move, so the next result replaces that Game Log entry. */
     private var resultReopened = false
     /** F8: gameOver came from text read on the screen or a clock read as 0:00, not from the board. */
@@ -590,12 +597,13 @@ class ScreenBoardTracker(
         if (first == null || first.key != key || first.plies != plies) {
             UciLogger.log("RESULT_SEEN_ONCE label='${found.displayLabel}' match='${found.matchedText}' plies=$plies")
             val clk = strips?.let { clockReader.readStrips(it) }
-            pendingResult = ResultSighting(key, plies, nowMs, clk?.myClockMs, clk?.oppClockMs)
-            lastResultScanAtMs = nowMs - RESULT_SCAN_INTERVAL_MS + RESULT_CONFIRM_MS
+            val pageText = key in pageTexts
+            pendingResult = ResultSighting(key, plies, nowMs, clk?.myClockMs, clk?.oppClockMs, ranOn = if (pageText) 1 else 0, holdsArrow = !pageText)
+            if (!pageText) lastResultScanAtMs = nowMs - RESULT_SCAN_INTERVAL_MS + RESULT_CONFIRM_MS
             return false
         }
         val clk = strips?.let { clockReader.readStrips(it) }
-        val seen = ResultSighting(key, plies, nowMs, clk?.myClockMs, clk?.oppClockMs)
+        val seen = first.copy(atMs = nowMs, myMs = clk?.myClockMs, oppMs = clk?.oppClockMs)
         if (nowMs - first.atMs < RESULT_CONFIRM_MS - 100L) {
             lastResultScanAtMs = nowMs - RESULT_SCAN_INTERVAL_MS + RESULT_CONFIRM_MS
             return false
@@ -604,8 +612,11 @@ class ScreenBoardTracker(
             (first.oppMs != null && seen.oppMs != null && first.oppMs != seen.oppMs))
         if (ran) {
             UciLogger.log("RESULT_NOT_CONFIRMED clocks running my=${first.myMs}->${seen.myMs} opp=${first.oppMs}->${seen.oppMs} label='${found.displayLabel}'")
-            pendingResult = seen
-            lastResultScanAtMs = nowMs - RESULT_SCAN_INTERVAL_MS + RESULT_CONFIRM_MS
+            // F23: the game goes on, so the text belongs to the page. Look once more after 1 s in case the clocks were just
+            // stopping, then every 3 s as without it.
+            if (pageTexts.add(key)) UciLogger.log("RESULT_TEXT_ON_PAGE label='${found.displayLabel}' match='${found.matchedText}'")
+            pendingResult = seen.copy(ranOn = first.ranOn + 1, holdsArrow = false)
+            if (first.ranOn == 0) lastResultScanAtMs = nowMs - RESULT_SCAN_INTERVAL_MS + RESULT_CONFIRM_MS
             return false
         }
         pendingResult = null
@@ -923,6 +934,7 @@ class ScreenBoardTracker(
                 lastLogEntryId = null
                 pendingResult = null
                 falseResults.clear()
+                pageTexts.clear()
                 resultReopened = false
                 gameOverByText = false
                 lastResultKey = null
@@ -1939,7 +1951,7 @@ class ScreenBoardTracker(
             // F8: a result was just read once. Its arrow and message could cover that text before the second read, so the
             // arrow waits (at most 2 s) until the result is confirmed or turns out wrong.
             var waitedMs = 0L
-            while (pendingResult?.plies == movesSoFar.size && waitedMs < 2 * RESULT_CONFIRM_MS) {
+            while (pendingResult?.let { it.holdsArrow && it.plies == movesSoFar.size } == true && waitedMs < 2 * RESULT_CONFIRM_MS) {
                 if (waitedMs == 0L) UciLogger.log("ARROW_WAITS_FOR_RESULT_CHECK move=${result.bestMoveUci} plies=${movesSoFar.size}")
                 delay(100L)
                 waitedMs += 100L
