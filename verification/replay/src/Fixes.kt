@@ -129,6 +129,9 @@ object Fixes {
     /** F25: the game has no increment, so Moodfish must not be told one. */
     private fun Game.falseIncrement(): String? = FakeEngine.trace.lastOrNull { it.contains(" go ") && !it.contains("winc 0 binc 0") }?.let { "Moodfish was told an increment in a game without one: ${it.substringAfter(" go ")}" }
 
+    /** F34: a clock ran out at [shownAt]; the loss on time must be in the Game Log within 5 s. */
+    private fun Game.timeOut(): String? = resultWithin(5000) ?: if (log().none { it.startsWith("CLOCK_ZERO_TIMEOUT ") }) "no CLOCK_ZERO_TIMEOUT line" else null
+
     /** F24: the page's new game is tracked from its first move, and Moodfish answered. */
     private fun Game.newGameFound(): String? = when {
         trackerMoves() != moves -> "the new game is not tracked: app has ${trackerMoves()}, page has $moves" + (if (log().any { it.startsWith("NEEDS_NEW_GAME ") }) " (Needs a new game)" else "")
@@ -537,6 +540,26 @@ object Fixes {
             var n = 0; while (log().none { it.startsWith("RESULT_SEEN_ONCE ") } && n++ < 40) pass(200)
             setPosition(emptyList()); pass(6500); setPosition(k); pass(6000)
         }, check = { val n = log().count { it.startsWith("GAME_LOG_ADDED ") }; if (n != 1) "the game was logged $n times" else null }),
+        // F34: with C1 on, a clock that jumps down (a page reload, as the phone test does it) and then runs out.
+        s("F34", "opponent-time-out-after-a-jump", flags = listOf("battery_c1"), noBase = "C1 only", script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(900);
+            oppMs = 2_000L + (oppMs - left(false)); pass(2100); running = false; oppMs = 0; shownAt = Sim.now; pass(8000)
+        }, check = { timeOut() }),
+        s("F34", "own-time-out-after-a-jump", flags = listOf("battery_c1"), noBase = "C1 only", script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400);
+            myMs = 2_000L + (myMs - left(true)); pass(2100); running = false; myMs = 0; shownAt = Sim.now; pass(8000)
+        }, check = { timeOut() }),
+        s("F34", "opponent-time-out-after-a-jump-all", flags = listOf("battery_c1", "battery_c9", "battery_c10", "battery_c2c3"), noBase = "C1 only", script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(900);
+            oppMs = 2_000L + (oppMs - left(false)); pass(2100); running = false; oppMs = 0; shownAt = Sim.now; pass(8000)
+        }, check = { timeOut() }),
+        // F34: with C1 on, clocks that run down in the usual way, on a page where nothing else moves.
+        s("F34", "opponent-time-out", clock = 40_000, flags = listOf("battery_c1"), noBase = "C1 only", script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(left(false)); running = false; oppMs = 0; shownAt = Sim.now; pass(8000)
+        }, check = { timeOut() }),
+        s("F34", "own-time-out", clock = 40_000, flags = listOf("battery_c1"), noBase = "C1 only", script = {
+            pass(1000); line("e2e4", "e7e5"); pass(left(true)); running = false; myMs = 0; shownAt = Sim.now; pass(8000)
+        }, check = { timeOut() }),
         // F18: another app opens the main screen with the bench extras. 1.3.0 starts the server for anyone, by reading:
         // MainActivity.onCreate() calls MaiaQnnServer.startEx() for bench_gpu_server with no check.
         s("F18", "bench-hook-needs-switch", noBase = "1.3.0 runs these hooks inside its main screen, which can't run on this computer", script = {

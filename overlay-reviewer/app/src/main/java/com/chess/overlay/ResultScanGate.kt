@@ -12,7 +12,8 @@ import android.graphics.Rect
  *    Points under the app's own windows are left out and count as new when they come free. Changes that cannot be a
  *    result are accepted without a read: the clock digits, the squares of the last moves and the status bar.
  *  - Clock strips (for 0:00): skipped while the last reading proves neither clock can be at 0:00 yet, or while a screen
- *    without two readable clocks has not changed.
+ *    without two readable clocks has not changed. That proof needs a clock that only runs. A page reload can make one jump,
+ *    so clocks that stand still are read once more (F34).
  */
 class ResultScanGate(private val statusBarPx: Int) {
 
@@ -50,6 +51,8 @@ class ResultScanGate(private val statusBarPx: Int) {
     private var clocksMinMs: Long? = null
     private var clockBoxes: List<Rect> = emptyList()
     private var clocklessStrips: IntArray? = null
+    private var stripsBefore: IntArray? = null // the clock strips at the last check
+    private var stripsRead: IntArray? = null // ... and when a scan last read the clocks
     private var stripTop = 0..0
     private var stripBottom = 0..0
 
@@ -67,6 +70,7 @@ class ResultScanGate(private val statusBarPx: Int) {
      * @param covered     the app's own windows (bubble, message box), as left out by [GameResultReader]
      * @param arrow       the arrow on the board, and [arrowSquares] the two outlined squares
      * @param movedSquares squares the last moves changed
+     * @param still       nothing on the screen moves any more, so no clock runs
      */
     @Synchronized
     fun check(
@@ -78,7 +82,8 @@ class ResultScanGate(private val statusBarPx: Int) {
         arrow: OverlayArrowMask?,
         arrowSquares: List<Rect>,
         movedSquares: List<Rect>,
-        nowMs: Long
+        nowMs: Long,
+        still: Boolean = false
     ): Decision {
         if (w != width || h != height) resize(w, h)
         mark(board, covered, arrow, arrowSquares, movedSquares)
@@ -101,7 +106,8 @@ class ResultScanGate(private val statusBarPx: Int) {
             }
         }
 
-        val clocks = clocksWorthReading(nowMs)
+        val standing = clocksStandUnread(still)
+        val clocks = clocksWorthReading(nowMs) || standing
         if (news) textReads++ else textSkips++
         if (clocks) clockReads++ else clockSkips++
         return Decision(news, clocks)
@@ -119,6 +125,8 @@ class ResultScanGate(private val statusBarPx: Int) {
     /** Any clock reading, whether for a move or for a scan. [ofCheckedFrame]: read from the frame last given to [check]. */
     @Synchronized
     fun onClocksRead(reading: ClockReading, ofCheckedFrame: Boolean) {
+        // F34: read from another picture, so nobody knows how the strips looked then.
+        if (ofCheckedFrame) stripsRead = stripsBefore else stripsBefore = null
         if (reading.bothFound) {
             clocksMinMs = minOf(reading.myClockMs!!, reading.oppClockMs!!)
             clocksReadAtMs = reading.capturedAtMs
@@ -137,6 +145,18 @@ class ResultScanGate(private val statusBarPx: Int) {
         clocksMinMs = null
         clockBoxes = emptyList()
         clocklessStrips = null
+        stripsRead = null
+    }
+
+    /** F34: two clocks were read before, and now they stand still in a state no scan has read. */
+    private fun clocksStandUnread(still: Boolean): Boolean {
+        val strips = IntArray((stripTop.count() + stripBottom.count()) * cols)
+        var i = 0
+        for (r in stripTop) { System.arraycopy(now, r * cols, strips, i, cols); i += cols }
+        for (r in stripBottom) { System.arraycopy(now, r * cols, strips, i, cols); i += cols }
+        val stand = still || stripsBefore?.contentEquals(strips) == true
+        stripsBefore = strips
+        return stand && clocksMinMs != null && stripsRead?.contentEquals(strips) != true
     }
 
     private fun clocksWorthReading(nowMs: Long): Boolean {
@@ -163,6 +183,8 @@ class ResultScanGate(private val statusBarPx: Int) {
         now = IntArray(n)
         kind = ByteArray(n)
         clocklessStrips = null
+        stripsBefore = null
+        stripsRead = null
     }
 
     private fun mark(board: Rect, covered: List<Rect>, arrow: OverlayArrowMask?, arrowSquares: List<Rect>, moved: List<Rect>) {

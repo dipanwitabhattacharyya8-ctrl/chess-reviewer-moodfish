@@ -18,8 +18,8 @@ class ResultScanGateTest {
         for (y in r.top until r.bottom) for (x in r.left until r.right) px[y * w + x] = color
     }
 
-    private fun check(covered: List<Rect> = emptyList(), moved: List<Rect> = emptyList(), arrowSquares: List<Rect> = emptyList(), arrow: OverlayArrowMask? = null) =
-        gate.check({ x, y -> px[y * w + x] }, w, h, board, covered, arrow, arrowSquares, moved, now)
+    private fun check(covered: List<Rect> = emptyList(), moved: List<Rect> = emptyList(), arrowSquares: List<Rect> = emptyList(), arrow: OverlayArrowMask? = null, still: Boolean = false) =
+        gate.check({ x, y -> px[y * w + x] }, w, h, board, covered, arrow, arrowSquares, moved, now, still)
 
     private fun readNothing(covered: List<Rect> = emptyList()) {
         assertTrue(check(covered).readText)
@@ -132,6 +132,28 @@ class ResultScanGateTest {
         assertFalse(check().readClocks)
         now += 1
         assertTrue(check().readClocks)
+    }
+
+    @Test fun clocksThatStandStillAreReadOnceMore() {
+        check()
+        gate.onClocksRead(clocks(600_000, 600_000), ofCheckedFrame = true)
+        paint(Rect(320, 612, 390, 630)) // it jumped, and may still run
+        now += 3_000
+        assertFalse(check().readClocks)
+        now += 3_000
+        assertTrue(check().readClocks) // the strips look as they did 3 s ago
+        gate.onClocksRead(clocks(600_000, 600_000), ofCheckedFrame = true)
+        now += 3_000
+        assertFalse(check().readClocks)
+    }
+
+    @Test fun onAStillScreenNoClockRuns() {
+        gate.onClocksRead(clocks(600_000, 600_000), ofCheckedFrame = false)
+        now += 3_000
+        assertTrue(check(still = true).readClocks)
+        gate.onClocksRead(clocks(600_000, 600_000), ofCheckedFrame = true)
+        now += 3_000
+        assertFalse(check(still = true).readClocks)
     }
 
     @Test fun aClockMovedBackIsNotTrusted() {
