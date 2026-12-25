@@ -116,6 +116,18 @@ object Fixes {
     private var markLog = 0
     private fun Game.markNow() { mark = newGames(); markLog = log().size }
     private var shownAt = 0L
+
+    /** F24: the page's new game is tracked from its first move, and Moodfish answered. */
+    private fun Game.newGameFound(): String? = when {
+        trackerMoves() != moves -> "the new game is not tracked: app has ${trackerMoves()}, page has $moves" + (if (log().any { it.startsWith("NEEDS_NEW_GAME ") }) " (Needs a new game)" else "")
+        shownMove() == null -> "no arrow in the new game"
+        else -> null
+    }
+
+    /** Four or more moves of a game, then the overlay is restarted on another screen. */
+    private fun Game.restartAfter(vararg ms: String) {
+        pass(1000); line(*ms); waitMove(); pass(400); boardGone = true; pass(1000); restartOverlay(); pass(2500)
+    }
     private var seenMoving = 0
 
     /** Checks that a result shown at [shownAt] was logged within [ms]. */
@@ -357,6 +369,39 @@ object Fixes {
         }, check = {
             falseResult() ?: log().drop(markLog).firstOrNull { it.startsWith("ARROW_WAITS_FOR_RESULT_CHECK ") }?.let { "an arrow waited for the page's own text: $it" }
         }),
+        // F24: a real new game while an older, unfinished one is kept. Without clocks: a bot moves first within 5 s.
+        s("F24", "bot-game-after-restart", clock = null, blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code", script = {
+            restartAfter("e2e4", "e7e5", "g1f3", "b8c6")
+            userWhite = false; newGame(); boardGone = false; pass(1500); play("e2e4"); pass(1000); waitMove(); pass(400)
+        }, check = { newGameFound() }),
+        s("F24", "bot-game-after-needs-new-game", clock = null, white = false, blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); waitMove(); pass(400)
+            setPosition(moves + listOf("f8c5", "d2d3", "d7d6")); pass(14000)
+            if (log().none { it.startsWith("NEEDS_NEW_GAME ") }) error("the old game was not lost")
+            newGame(); pass(1500); play("d2d4"); pass(1000); waitMove(); pass(400)
+        }, check = { if (trackerMoves() != moves) "app has ${trackerMoves()}, page has $moves" else if (shownMove() == null) "no arrow in the new game" else null }),
+        s("F24", "other-colour-without-clocks", clock = null, blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)
+            userWhite = false; newGame(); pass(1500); play("e2e4"); pass(1000); waitMove(); pass(400)
+        }, check = { newGameFound() }),
+        // F24: with clocks, and White's clock already running when the board is first seen.
+        s("F24", "clock-running-after-restart", blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code", script = {
+            restartAfter("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5")
+            newGame(); running = true; pass(3000); boardGone = false; pass(3000); play("e2e4"); pass(900); play("e7e5"); pass(600); waitMove(); pass(400)
+        }, check = { newGameFound() }),
+        s("F24", "shorter-game-clock-running", blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code", script = {
+            restartAfter("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5")
+            newGame(); myMs = 300_000; oppMs = 300_000; running = true; pass(3000); boardGone = false; pass(3000); play("e2e4"); pass(900); play("e7e5"); pass(600); waitMove(); pass(400)
+        }, check = { newGameFound() }),
+        s("F24", "other-colour-after-short-game", blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code", script = {
+            pass(1000); waitMove(); pass(1200); play("e2e4"); pass(900); play("e7e5"); pass(500)
+            userWhite = false; newGame(); running = true; pass(6000); play("e2e4"); pass(1000); waitMove(); pass(400)
+        }, check = { newGameFound() }),
+        // F24: a glimpse of the start position right after a restart, before the saved game was seen again, on a page without clocks.
+        s("F24", "glimpse-before-saved-game", clock = null, blink = true, script = {
+            restartAfter("e2e4", "e7e5", "g1f3", "b8c6")
+            val k = moves; setPosition(emptyList()); boardGone = false; pass(700); setPosition(k); pass(2500); waitMove()
+        }, check = { newGameFound() }),
         // F18: another app opens the main screen with the bench extras. 1.3.0 starts the server for anyone, by reading:
         // MainActivity.onCreate() calls MaiaQnnServer.startEx() for bench_gpu_server with no check.
         s("F18", "bench-hook-needs-switch", noBase = "1.3.0 runs these hooks inside its main screen, which can't run on this computer", script = {

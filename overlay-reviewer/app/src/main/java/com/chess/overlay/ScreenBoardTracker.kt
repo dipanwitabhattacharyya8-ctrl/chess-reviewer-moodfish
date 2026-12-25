@@ -814,16 +814,19 @@ class ScreenBoardTracker(
                 val inMidGame = prev != null && prev.board != startBoard && moveList.isNotEmpty() &&
                     userIsWhite == startOrientation && !needsNewGame && !gameOver && !gameResigned
                 // F2: an unfinished game seen the other way round, kept after "Needs a new game", or saved before a restart.
-                val guard: StartposGuard? = when {
+                val kept: StartposGuard? = when {
                     inMidGame -> null
                     prev != null && prev.board != startBoard && moveList.isNotEmpty() && !gameOver && !gameResigned ->
                         StartposGuard("flipped", userIsWhite, prev.sideToMoveIsWhite, clockInitialMs, clockIncMs, myLastClockMs, oppLastClockMs, lastMyClockElapsedMs)
-                    needsNewGame && lastLostGame != null && lastLostSnapshot != null && lastLostSnapshot?.board != startBoard ->
+                    needsNewGame && lastLostGame?.resultLogged == false && lastLostSnapshot != null && lastLostSnapshot?.board != startBoard ->
                         lastLostGame!!.let { StartposGuard("needs_new_game", it.userIsWhite, lastLostSnapshot!!.sideToMoveIsWhite, it.clockInitialMs, it.clockIncMs, it.myLastClockMs, it.oppLastClockMs, null) }
-                    prev == null && pendingSavedGame != null && pendingSavedSnapshot != null ->
+                    prev == null && pendingSavedGame?.resultLogged == false && pendingSavedSnapshot != null ->
                         pendingSavedGame!!.let { StartposGuard("saved_game", it.userIsWhite, pendingSavedSnapshot!!.sideToMoveIsWhite, it.clockInitialMs, it.clockIncMs, it.myLastClockMs, it.oppLastClockMs, null) }
                     else -> null
                 }
+                // F24: a game that had barely begun can't be told from a new one by its clocks, so it isn't guarded.
+                val guard = kept?.takeUnless { barelyBegun(it) }
+                if (kept != null && guard == null) UciLogger.log("STARTPOS_GUARD_OFF why=${kept.why} reason=barely_begun")
                 if (inMidGame && !oldGuard && !startposGuardLogged) {
                     startposGuardLogged = true
                     UciLogger.log("STARTPOS_GUARD why=not_calibrated plies=${moveList.size}")
@@ -835,7 +838,13 @@ class ScreenBoardTracker(
                     }
                     val strips = clockReader.captureStrips(frame, boardBounds, bubbleRect)
                     val clk = clockReader.readStrips(strips)
-                    if (clk.bothFound) {
+                    if (!clk.bothFound) {
+                        // F24: without clocks to compare, waiting 5 s here lost the whole game when a bot moved first. Start it, as 1.3.0
+                        // does; if this was only a glimpse, the kept game comes back with its board.
+                        UciLogger.log("STARTPOS_GUARD_OFF why=${guard.why} reason=no_clock")
+                    } else if (clocksOfAnotherGame(clk.myClockMs!!, clk.oppClockMs!!, guard, startOrientation)) {
+                        UciLogger.log("STARTPOS_GUARD_OFF why=${guard.why} reason=other_clock my=${clk.myClockMs} opp=${clk.oppClockMs} lastMy=${guard.myLastMs} lastOpp=${guard.oppLastMs}")
+                    } else {
                         if (!isClockResetForNewGame(clk, guard.moverIsWhite, guard)) {
                             if (!startposClocksHeld(clk, guard.initMs)) {
                                 midGameStartposFirstSeenMs = 0L
@@ -849,8 +858,6 @@ class ScreenBoardTracker(
                         } else {
                             UciLogger.log("NEW_GAME_CLOCK_RESET guard=${guard.why} prevMy=${guard.myLastMs} currMy=${clk.myClockMs} prevOpp=${guard.oppLastMs} currOpp=${clk.oppClockMs} init=${guard.initMs}")
                         }
-                    } else if (holdingStartposWithoutClock()) {
-                        return
                     }
                 }
                 if (inMidGame) {
@@ -946,6 +953,11 @@ class ScreenBoardTracker(
                     lastLostGame = buildSavedState()
                     lastLostSnapshot = prev
                     UciLogger.log("STASHED_ON_NEW_GAME_AFTER_RESULT plies=${moveList.size} over=$gameOver resigned=$gameResigned")
+                } else if (prev == null && kept?.why == "saved_game" && pendingSavedGame!!.moves.size > 2) {
+                    // F24: a saved game that never came back on the screen is kept too, in case this is only a glimpse.
+                    lastLostGame = pendingSavedGame
+                    lastLostSnapshot = pendingSavedSnapshot
+                    UciLogger.log("STASHED_ON_NEW_GAME saved plies=${pendingSavedGame!!.moves.size}")
                 } else if (lastLostSnapshot?.board == startBoard) {
                     lastLostGame = null
                     lastLostSnapshot = null
@@ -1616,6 +1628,27 @@ class ScreenBoardTracker(
         val oppLastMs: Long?,
         val myLastElapsedMs: Long?
     )
+
+    /** F24: both clocks were last read within 3 s of the start. */
+    private fun barelyBegun(g: StartposGuard): Boolean =
+        g.initMs != null && g.myLastMs != null && g.oppLastMs != null && g.myLastMs >= g.initMs - 3_000L && g.oppLastMs >= g.initMs - 3_000L
+
+    /**
+     * F24: the guard for a game that isn't tracked now must not swallow a real new game whose first clock already runs. The
+     * clocks can't be the kept game's when one stands well above its last reading, or when the side that moves second still
+     * has all of another starting time and White has used less than a minute.
+     */
+    private fun clocksOfAnotherGame(my: Long, opp: Long, g: StartposGuard, startWhite: Boolean): Boolean {
+        val margin = maxOf(3_000L, g.incMs + 1_000L) + 2_000L
+        fun above(now: Long, last: Long?) = last != null && now > last + margin
+        val asKept = above(my, g.myLastMs) || above(opp, g.oppLastMs)
+        val swapped = above(my, g.oppLastMs) || above(opp, g.myLastMs) // the kept game, shown from the other side
+        if (asKept && (g.userIsWhite == startWhite || swapped)) return true
+        val white = if (startWhite) my else opp
+        val black = if (startWhite) opp else my
+        return isStandardStartingClockMs(black) && white >= black - 60_000L && white <= black + 1_000L &&
+            (g.initMs == null || kotlin.math.abs(black - g.initMs) >= 5_000L)
+    }
 
     private fun forgetStartposLooks() {
         startposWaitsSecondLook = false
