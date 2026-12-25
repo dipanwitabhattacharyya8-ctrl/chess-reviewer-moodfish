@@ -433,6 +433,13 @@ object Fixes {
             blink = true; pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(400); play("d2d3"); pass(800)
             val full = moves; setPosition(full.dropLast(3)); pass(1500); blink = false; pass(400); setPosition(full + "d7d6"); pass(2500); waitMove()
         }, check = { newGameFound() }),
+        // F27: a game aborted after one move, then a new one that starts with the same move and ends with a result.
+        s("F27", "same-first-move-after-abort", white = false, blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code", script = {
+            pass(1000); play("e2e4"); pass(600); waitMove(); pass(400); running = false
+            popup = Triple("Game aborted", "top", 1); pass(5000); popup = null
+            newGame(); pass(2500); line("e2e4", "e7e5", "g1f3", "b8c6"); running = false
+            popup = Triple("White won by resignation", "top", 1); pass(6000)
+        }, check = { val n = log().count { it.startsWith("GAME_LOG_ADDED ") }; if (n != 2) "$n of 2 games are in the Game Log" else null }),
         // F18: another app opens the main screen with the bench extras. 1.3.0 starts the server for anyone, by reading:
         // MainActivity.onCreate() calls MaiaQnnServer.startEx() for bench_gpu_server with no check.
         s("F18", "bench-hook-needs-switch", noBase = "1.3.0 runs these hooks inside its main screen, which can't run on this computer", script = {

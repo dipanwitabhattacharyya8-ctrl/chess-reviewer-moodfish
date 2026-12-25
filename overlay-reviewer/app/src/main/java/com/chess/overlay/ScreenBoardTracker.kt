@@ -1094,7 +1094,9 @@ class ScreenBoardTracker(
         if (moveList.isEmpty()) {
             val lost = lastLostGame
             val lostSnap = lastLostSnapshot
+            // F27: a finished game of a move or two is not brought back: the new game may simply start with the same moves.
             if (lost != null && lostSnap != null && lostSnap.board != buildStartingBoard() &&
+                !(lost.resultLogged && lost.moves.size <= 2) &&
                 tryResumeSavedGame(lost, lostSnap, detected)
             ) {
                 UciLogger.log("RESUMED_FROM_STASH plies=${moveList.size} [recovered after new game]")
