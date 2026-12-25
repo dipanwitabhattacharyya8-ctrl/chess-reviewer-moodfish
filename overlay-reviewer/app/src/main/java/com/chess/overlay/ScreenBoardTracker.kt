@@ -196,6 +196,7 @@ class ScreenBoardTracker(
     /** F8: gameOver came from text read on the screen or a clock read as 0:00, not from the board. */
     @Volatile
     private var gameOverByText = false
+    /** The result last logged from a text; null when it came from a clock at 0:00, which may be right the next time (F32). */
     private var lastResultKey: String? = null
     @Volatile
     private var lastNewGameJob: Job? = null
@@ -585,6 +586,7 @@ class ScreenBoardTracker(
                         lastGameStatus = "Opponent won: time out"
                         OverlayService.instance?.clearReview()
                         logGameResult("Opponent won", "time out", "Opponent won: time out")
+                        lastResultKey = null
                         emitStatus()
                     } else if (oppZero && !myZero && (clk.myClockMs ?: 0L) > 0L) {
                         UciLogger.log("CLOCK_ZERO_TIMEOUT side=OPP raw='${clk.oppRawText}' my='${clk.myRawText}' trigger=$triggerReason")
@@ -595,6 +597,7 @@ class ScreenBoardTracker(
                         lastGameStatus = "Moodfish won: time out"
                         OverlayService.instance?.clearReview()
                         logGameResult("Moodfish won", "time out", "Moodfish won: time out")
+                        lastResultKey = null
                         emitStatus()
                     }
                 }
@@ -1954,16 +1957,20 @@ class ScreenBoardTracker(
             if (reading.bothFound && myZero && !oppZero && (reading.oppClockMs ?: 0L) > 0L) {
                 UciLogger.log("CLOCK_ZERO_TIMEOUT side=MY(Moodfish) raw='${reading.myRawText}' opp='${reading.oppRawText}' trigger=turn_clock")
                 gameOver = true
+                gameOverByText = true
                 lastGameStatus = "Opponent won: time out"
                 logGameResult("Opponent won", "time out", "Opponent won: time out")
+                lastResultKey = null
                 emitStatus()
                 return@launch
             }
             if (reading.bothFound && oppZero && !myZero && (reading.myClockMs ?: 0L) > 0L) {
                 UciLogger.log("CLOCK_ZERO_TIMEOUT side=OPP raw='${reading.oppRawText}' my='${reading.myRawText}' trigger=turn_clock")
                 gameOver = true
+                gameOverByText = true
                 lastGameStatus = "Moodfish won: time out"
                 logGameResult("Moodfish won", "time out", "Moodfish won: time out")
+                lastResultKey = null
                 emitStatus()
                 return@launch
             }

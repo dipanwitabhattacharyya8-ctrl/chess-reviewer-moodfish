@@ -475,6 +475,17 @@ object Fixes {
             v.service.javaClass.methods.first { it.name == "setBoardVisible" }.invoke(v.service, false)
             Sim.drain(); boardGone = true; pass(1200); boardGone = false; pass(1500)
         }, check = { if (v.call(v.service, "getArrowMask") == null) "no arrow 1.5 s after the board came back" else null }),
+        // F32: Moodfish's clock is misread as 0:00 when its turn starts, and the game goes on.
+        s("F32", "clock-misread-as-zero", blink = true, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(900)
+            val m = myMs; myMs = 0; play("b8c6"); pass(700); myMs = m
+            if (log().none { it.startsWith("CLOCK_ZERO_TIMEOUT ") }) error("the clock was not read as 0:00")
+            play("f1c4"); pass(900); play("f8c5"); pass(600); waitMove(); pass(400)
+            if (shownMove() == null || trackerMoves() != moves) error("the game did not go on")
+            running = false; popup = Triple("White won by resignation", "top", 1); pass(6000)
+        }, check = {
+            if (log().none { it.startsWith("GAME_LOG_") && it.contains("endedBy='resignation'") }) "the Game Log still has the misread time out, not the real result" else null
+        }),
         // F18: another app opens the main screen with the bench extras. 1.3.0 starts the server for anyone, by reading:
         // MainActivity.onCreate() calls MaiaQnnServer.startEx() for bench_gpu_server with no check.
         s("F18", "bench-hook-needs-switch", noBase = "1.3.0 runs these hooks inside its main screen, which can't run on this computer", script = {
