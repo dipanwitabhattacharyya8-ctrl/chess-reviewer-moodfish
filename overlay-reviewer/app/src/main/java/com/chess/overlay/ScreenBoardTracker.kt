@@ -133,6 +133,8 @@ class ScreenBoardTracker(
     /** F7: when both clocks were last read (or estimated), and whether that was an estimate. */
     private var lastClockReadAtMs = 0L
     private var lastClockWasEstimate = false
+    /** F28: how many plies were played at that reading. */
+    private var lastClockPlies = 0
 
     @Volatile
     var hasActiveBoard: Boolean = false
@@ -1770,6 +1772,7 @@ class ScreenBoardTracker(
         lastMyClockElapsedMs = null
         lastClockReadAtMs = 0L
         lastClockWasEstimate = false
+        lastClockPlies = 0
         lastClockSummary = "No clock read yet"
     }
 
@@ -1957,7 +1960,10 @@ class ScreenBoardTracker(
             }
             // F7: a game with a clock where one clock can't be read now: estimate it from the last reading and the time
             // since, rather than telling Moodfish to think 3 s whatever the clock says.
-            val estimate = if (!reading.bothFound && hasClock && myLastClockMs != null && oppLastClockMs != null && lastClockReadAtMs > 0L) {
+            // F28: only from the turn before. After a pause of several turns nobody knows how the time was split.
+            val estimate = if (!reading.bothFound && hasClock && myLastClockMs != null && oppLastClockMs != null && lastClockReadAtMs > 0L &&
+                movesSoFar.size - lastClockPlies <= 2
+            ) {
                 val nowMs = System.currentTimeMillis()
                 val myTurn = lastMyClockElapsedMs ?: 0L
                 val myEst = reading.myClockMs ?: (myLastClockMs!! - myTurn + clockIncMs).coerceAtLeast(1L)
@@ -1972,6 +1978,7 @@ class ScreenBoardTracker(
                 val wasEstimate = lastClockWasEstimate
                 lastClockWasEstimate = estimate != null
                 lastClockReadAtMs = System.currentTimeMillis()
+                lastClockPlies = movesSoFar.size
                 if (estimate != null || wasEstimate) {
                     // no increment is learned from an estimate
                 } else if (!hasClock) {

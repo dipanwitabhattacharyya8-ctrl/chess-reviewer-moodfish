@@ -71,6 +71,8 @@ class Game(val spec: Spec, val classes: File, private val dir: File, private val
     var clockHidden = false
     /** Only the opponent's clock can't be read (covered or misread). */
     var oppClockHidden = false
+    /** Only the owner's clock can't be read. */
+    var myClockHidden = false
     private var turnStart = 0L
     var popup: Triple<String, String, Int>? = null // text, place, id
     var boardGone = false
@@ -151,7 +153,7 @@ class Game(val spec: Spec, val classes: File, private val dir: File, private val
             page.text(12, yBot, small, "Me 1510", white, th.page)
         }
         if (spec.clockMs != null && !clockHidden) for (mine in listOf(false, true)) {
-            if (!mine && oppClockHidden) { region("clock$mine", "hidden") { page.fill(spec.w - (sq * 1.9).toInt(), y(mine, yTop, yBot) - size / 4, spec.w, y(mine, yTop, yBot) + size + size / 4, th.page) }; continue }
+            if (if (mine) myClockHidden else oppClockHidden) { region("clock$mine", "hidden") { page.fill(spec.w - (sq * 1.9).toInt(), y(mine, yTop, yBot) - size / 4, spec.w, y(mine, yTop, yBot) + size + size / 4, th.page) }; continue }
             val t = clockText(left(mine)); val y = if (mine) yBot else yTop
             val on = running && (pos.white == userWhite) == mine
             region("clock$mine", "$t$on") {
@@ -185,7 +187,7 @@ class Game(val spec: Spec, val classes: File, private val dir: File, private val
     /** One 200 ms step of the capture loop. */
     fun tick() {
         ticks++
-        val shown = if (spec.clockMs != null && !clockHidden) clockText(left(true)) + (if (oppClockHidden) "" else clockText(left(false))) else ""
+        val shown = if (spec.clockMs != null && !clockHidden) clockText(left(true)) + (if (oppClockHidden) "" else clockText(left(false))) + myClockHidden else ""
         Sim.advanceTo(Sim.now + 200 + ticks * 7 % 23)
         drawPage()
         val key = "${page.version}|$shown|${v.overlayKey()}"

@@ -440,6 +440,16 @@ object Fixes {
             newGame(); pass(2500); line("e2e4", "e7e5", "g1f3", "b8c6"); running = false
             popup = Triple("White won by resignation", "top", 1); pass(6000)
         }, check = { val n = log().count { it.startsWith("GAME_LOG_ADDED ") }; if (n != 2) "$n of 2 games are in the Game Log" else null }),
+        // F28: paused for two of the owner's turns of 20 s, then resumed while the owner's clock can't be read.
+        s("F28", "unread-clock-after-pause", clock = 300_000, blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); play("f1c4"); pass(800)
+            togglePause(); play("f8c5"); pass(20000); play("d2d3"); pass(900); play("d7d6"); pass(20000); play("c2c3"); pass(900)
+            shownAt = left(true); myClockHidden = true; play("g8f6"); pass(500); togglePause(); pass(2500)
+        }, check = {
+            val go = FakeEngine.trace.last { it.contains(" go ") }.substringAfter(" go ")
+            val told = Regex("wtime (\\d+)").find(go)?.let { it.groupValues[1].toLong() + 2000 }
+            if (told != null && kotlin.math.abs(told - shownAt) > 5000) "Moodfish was told $told ms, the clock showed $shownAt ms" else null
+        }),
         // F18: another app opens the main screen with the bench extras. 1.3.0 starts the server for anyone, by reading:
         // MainActivity.onCreate() calls MaiaQnnServer.startEx() for bench_gpu_server with no check.
         s("F18", "bench-hook-needs-switch", noBase = "1.3.0 runs these hooks inside its main screen, which can't run on this computer", script = {
