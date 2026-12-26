@@ -6,7 +6,7 @@
 Needs app 1.6 (debug build), the weights in place (tools/push_brain.py) and a Python with python-chess (Next Move's .venv-allie has it). The
 overlay must be closed. Talks UCI to libstockfish.so as the app's own user, as the app does. Checks: the brain is there and alone (no Maia);
 whole games at 800, 1500, 2300 and 3000 with only legal moves, all by the new brain; low clocks and `go movetime` in time; a killed helper costs
-no move and is back in the next game; Brain Classic and an app without weights play as before; nothing is left running. Then --minutes of play
+no move, is back in the next game, and the old brain that stood in is gone from memory; Brain Classic and an app without weights play as before; nothing is left running. Then --minutes of play
 without pauses (far more than a real game asks): speed at the start and the end, battery temperature, memory."""
 from __future__ import annotations
 
@@ -123,8 +123,8 @@ def main() -> int:
     for ms in (2000, 1200, 500, 150): _, took, _, _ = e.go(line[:-1], f"go wtime 30000 btime {ms} winc 0 binc 0"); late.append((ms, round(1000 * took)))
     check("in_time", all(t <= ms + 100 for ms, t in late), allowed_and_taken_ms=late)
     e.send("setoption name SimulateTime value true"); e.new_game(); e.go(line[:2], "go wtime 60000 btime 60000"); pid = next(p for p, n in phone.procs().items() if "liballie_sidecar" in n); phone.app(f"kill -9 {pid}")
-    move, took, mine, _ = e.go(line[:4], "go wtime 58000 btime 58000"); legal = chess.Board(); [legal.push_uci(m) for m in line[:4]]; e.new_game(); _, _, back, _ = e.go([], "go wtime 60000 btime 60000")
-    check("killed_helper", chess.Move.from_uci(move) in legal.legal_moves and not mine and back, seconds=round(took, 2), back_next_game=back)
+    move, took, mine, _ = e.go(line[:4], "go wtime 58000 btime 58000"); legal = chess.Board(); [legal.push_uci(m) for m in line[:4]]; e.new_game(); _, _, back, _ = e.go([], "go wtime 60000 btime 60000"); names = list(phone.procs().values()); alone = count("libmaia") == 0 and count("liballie_sidecar") == 1
+    check("killed_helper", chess.Move.from_uci(move) in legal.legal_moves and not mine and back and alone, seconds=round(took, 2), back_next_game=back, old_brain_gone_again=alone)
     e.send("setoption name UCI_Elo value 2300"); speed: list[float] = []; heats = [phone.heat()]; t0 = time.monotonic(); games = 0; mem = phone.memory()
     while time.monotonic() - t0 < 60 * a.minutes: g = game(e, (600, 0), 120, every=lambda took: speed.append(took[-1])); games += 1; heats.append(phone.heat()); assert not g["illegal"], g
     k = max(1, len(speed) // 5); check("long_run", len(speed) > 0, minutes=a.minutes, games=games, moves=len(speed), ms_first_fifth=round(1000 * st.median(speed[:k])) if speed else None, ms_last_fifth=round(1000 * st.median(speed[-k:])) if speed else None, ms_max=round(1000 * max(speed, default=0)), battery_c=[heat0, *heats], memory_before=mem0, memory_playing=mem, memory_after=phone.memory())

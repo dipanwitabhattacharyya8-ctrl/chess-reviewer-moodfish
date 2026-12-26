@@ -1,0 +1,26 @@
+package com.chess.overlay
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/** Widgets of Material 3 get no look and no touch under a Material 2 theme: up to 1.5.0 the AI chip's switch was neither drawn nor tappable. */
+class LayoutTest {
+    private val res = listOf(File("src/main/res"), File("app/src/main/res")).first { it.isDirectory }
+
+    @Test
+    fun noMaterial3WidgetsUnderTheMaterial2Theme() {
+        val theme = File(res, "values/themes.xml").readText()
+        assertTrue("the theme changed: look at this test again", "parent=\"Theme.MaterialComponents" in theme)
+        val bad = File(res, "layout").listFiles()!!.filter { f -> listOf("materialswitch.", "Widget.Material3", "Theme.Material3").any { it in f.readText() } }
+        assertEquals(emptyList<String>(), bad.map { it.name })
+    }
+
+    @Test
+    fun theColoursOfTheSettingsExist() {
+        val used = Regex("@color/((?:setting|switch)_\\w+)").findAll(File(res, "layout/activity_main.xml").readText()).map { it.groupValues[1] }.toSet()
+        assertEquals(setOf("setting_text", "setting_button", "switch_thumb", "switch_track"), used)
+        for (name in used) assertTrue(name, "state_enabled=\"false\"" in File(res, "color/$name.xml").readText())
+    }
+}

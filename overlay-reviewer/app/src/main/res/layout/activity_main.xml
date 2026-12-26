@@ -252,9 +252,9 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="Calm (default)"
-                        android:textColor="@color/text_primary"
+                        android:textColor="@color/setting_text"
                         android:textSize="13sp"
-                        app:buttonTint="@color/accent" />
+                        app:buttonTint="@color/setting_button" />
 
                     <com.google.android.material.radiobutton.MaterialRadioButton
                         android:id="@+id/rbModePersistent"
@@ -262,23 +262,23 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="Persistent"
-                        android:textColor="@color/text_primary"
+                        android:textColor="@color/setting_text"
                         android:textSize="13sp"
-                        app:buttonTint="@color/accent" />
+                        app:buttonTint="@color/setting_button" />
                 </RadioGroup>
 
-                <com.google.android.material.materialswitch.MaterialSwitch
+                <com.google.android.material.switchmaterial.SwitchMaterial
                     android:id="@+id/switchNewBrain"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
+                    android:minHeight="48dp"
                     android:checked="true"
                     android:text="New human brain (Allie 2.2)"
-                    android:textColor="@color/text_primary"
-                    android:textOff=""
-                    android:textOn=""
+                    android:textColor="@color/setting_text"
                     android:textSize="13sp"
-                    app:showText="false" />
+                    app:thumbTint="@color/switch_thumb"
+                    app:trackTint="@color/switch_track" />
 
                 <TextView
                     android:id="@+id/tvNewBrain"
@@ -287,18 +287,18 @@
                     android:textColor="@color/text_secondary"
                     android:textSize="11sp" />
 
-                <com.google.android.material.materialswitch.MaterialSwitch
+                <com.google.android.material.switchmaterial.SwitchMaterial
                     android:id="@+id/switchAiChip"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
+                    android:minHeight="48dp"
                     android:checked="true"
                     android:text="AI chip (Hexagon NPU for Maia-3 79M)"
-                    android:textColor="@color/text_primary"
-                    android:textOff=""
-                    android:textOn=""
+                    android:textColor="@color/setting_text"
                     android:textSize="13sp"
-                    app:showText="false" />
+                    app:thumbTint="@color/switch_thumb"
+                    app:trackTint="@color/switch_track" />
 
                 <TextView
                     android:layout_width="match_parent"

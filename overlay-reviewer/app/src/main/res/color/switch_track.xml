@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The rail of a switch -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="#333B47" android:state_enabled="false" />
+    <item android:color="#804CAF50" android:state_checked="true" />
+    <item android:color="#59636F" />
+</selector>

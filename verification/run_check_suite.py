@@ -659,6 +659,12 @@ def test_engine_low_clock_and_restarts(dev: Device, restarts: int, new_brain: bo
     return a6_res, r_res
 
 
+def start_move(log: str) -> bool:
+    """Was a move shown for the starting position (plies=0)? That was the fault fixed in 1.1.0: a look at the start position in mid-game brought a
+    first move, then always c2c4. The new brain has other first moves too, and c2c4 later in a game (plies=6) is only a move."""
+    return re.search(r"SHOW_MOVE \S+ plies=0\b", log) is not None
+
+
 def test_app_flow(dev: Device) -> List[Dict]:
     results: List[Dict] = []
 
@@ -1019,7 +1025,7 @@ def test_app_flow(dev: Device) -> List[Dict]:
     ok_p6 = res_6["kept"]
     # Setup for the next step, not a verdict: it needs an arrow on screen to be hidden.
     _, chunk_1s = dev.wait_for_log("plies=6 clock=", l_1s, 120.0)
-    mg1s_ok = ok_mg0 and ok_p4 and ok_p6 and ("NEW_GAME count=" not in chunk_1s) and ("SHOW_MOVE c2c4" not in chunk_1s)
+    mg1s_ok = ok_mg0 and ok_p4 and ok_p6 and ("NEW_GAME count=" not in chunk_1s) and not start_move(chunk_1s)
     results.append({
         "name": "MG_startpos_1s_running_clocks_kept",
         "passed": mg1s_ok,
@@ -1027,7 +1033,7 @@ def test_app_flow(dev: Device) -> List[Dict]:
             f"ok_p4={ok_p4}",
             f"ok_p6={ok_p6} move_opp={res_6['move_opp']} position_go={res_6['position_go']} missed_tap={res_6['missed_tap']}",
             f"no_new_game={'NEW_GAME count=' not in chunk_1s}",
-            f"no_c2c4={'SHOW_MOVE c2c4' not in chunk_1s}",
+            f"no_start_move={not start_move(chunk_1s)}",
         ],
     })
 
@@ -1042,7 +1048,7 @@ def test_app_flow(dev: Device) -> List[Dict]:
     _, chunk_6s = dev.wait_for_log("plies=8 clock=", l_6s, 120.0)
     saw_ignored = "STARTPOS_IGNORED_CLOCKS" in chunk_6s
     saw_hidden = ("ARROW_HIDDEN_DIFF" in chunk_6s) or ("ARROW_HIDDEN_STARTPOS_MIDGAME" in chunk_6s)
-    mg6s_ok = ok_p6 and ok_p8 and saw_ignored and saw_hidden and ("NEW_GAME count=" not in chunk_6s) and ("SHOW_MOVE c2c4" not in chunk_6s)
+    mg6s_ok = ok_p6 and ok_p8 and saw_ignored and saw_hidden and ("NEW_GAME count=" not in chunk_6s) and not start_move(chunk_6s)
     results.append({
         "name": "MG_startpos_6s_running_clocks_kept",
         "passed": mg6s_ok,
@@ -1051,7 +1057,7 @@ def test_app_flow(dev: Device) -> List[Dict]:
             f"saw_ignored={saw_ignored}",
             f"saw_arrow_hidden={saw_hidden}",
             f"no_new_game={'NEW_GAME count=' not in chunk_6s}",
-            f"no_c2c4={'SHOW_MOVE c2c4' not in chunk_6s}",
+            f"no_start_move={not start_move(chunk_6s)}",
         ],
     })
 
