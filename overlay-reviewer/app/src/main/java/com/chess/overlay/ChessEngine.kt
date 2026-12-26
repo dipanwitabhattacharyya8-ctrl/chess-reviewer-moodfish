@@ -3,6 +3,7 @@ package com.chess.overlay
 import android.content.Context
 import android.os.Process as AndroidProcess
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -80,6 +81,13 @@ class ChessEngine(
     // The new human brain plays this engine's human levels (decided once, at the engine's start, like the AI chip).
     @Volatile
     private var newBrainOn = false
+    // The engine update (EngineUpdate): whether the running engine was started with it, whether trouble has switched it
+    // off for this object's life (one overlay session), and the moves that came back with it.
+    @Volatile
+    private var updateInUse = false
+    @Volatile
+    private var updateOff = false
+    private var movesWithUpdate = 0
     @Volatile
     var currentState: EngineState = EngineState.NOT_RUNNING
         private set
@@ -131,12 +139,14 @@ class ChessEngine(
                 setState(EngineState.READY)
                 return true
             }
+            updateTrouble("config")
         }
 
         // Guarantee at most one Moodfish process tree
         destroyProcessTreeLocked()
         setState(EngineState.LOADING)
 
+        updateInUse = false
         try {
             val executable = getExecutableFile()
             if (!executable.exists()) {
@@ -162,6 +172,15 @@ class ChessEngine(
             val pb = ProcessBuilder(cmd)
             pb.environment()["HOME"] = homeDir.absolutePath
             pb.environment()["XDG_DATA_HOME"] = xdgDataDir.absolutePath
+            // A newer engine zip in the app's own storage, if this start plays with one.
+            val update = if (updateOff) null else EngineUpdate.inUse(context)
+            updateInUse = update != null
+            if (update != null) {
+                pb.environment()["MOODFISH_ENGINE_ZIP"] = EngineUpdate.file(context).absolutePath
+                UciLogger.log("ENGINE_UPDATE on=true commit=${update.commit}")
+            } else {
+                UciLogger.log("ENGINE_UPDATE on=false")
+            }
             newBrainOn = NewBrain.isOn(context)
             if (NewBrain.isInstalled(context)) {
                 pb.environment()["MOODFISH_ALLIE_DIR"] = NewBrain.dir(context).absolutePath
@@ -218,9 +237,7 @@ class ChessEngine(
 
             if (!uciOk) {
                 UciLogger.log("ERROR Moodfish uci handshake timed out or EOF")
-                destroyProcessTreeLocked()
-                setState(EngineState.NOT_RUNNING)
-                return false
+                return startFailedLocked(config)
             }
 
             // Set advertised options ONLY (never touch Skill Level!)
@@ -242,16 +259,36 @@ class ChessEngine(
                 return true
             } else {
                 UciLogger.log("ERROR Moodfish initial readyok timed out (>${INITIAL_READY_TIMEOUT_MS}ms) or EOF")
-                destroyProcessTreeLocked()
-                setState(EngineState.NOT_RUNNING)
-                return false
+                return startFailedLocked(config)
             }
         } catch (e: Exception) {
             Log.e(tag, "Failed to start Moodfish", e)
             UciLogger.log("ERROR start failed: ${e.message}")
-            destroyProcessTreeLocked()
-            setState(EngineState.NOT_RUNNING)
-            return false
+            return startFailedLocked(config, cancelled = e is CancellationException)
+        }
+    }
+
+    /** A failed start. With a newer engine zip, the app's own engine is started instead, once. */
+    private suspend fun startFailedLocked(config: EngineConfig, cancelled: Boolean = false): Boolean {
+        destroyProcessTreeLocked()
+        if (updateInUse && !cancelled && !isShuttingDown) {
+            updateTrouble("start")
+            return startEngineLocked(config)
+        }
+        setState(EngineState.NOT_RUNNING)
+        return false
+    }
+
+    /** Trouble with the engine update in use: the app's own engine from now on, and a strike; the third puts it aside. */
+    private fun updateTrouble(what: String) {
+        if (!updateInUse || isShuttingDown) return
+        updateInUse = false
+        updateOff = true
+        val strikes = EngineUpdate.strike(EngineUpdate.dir(context))
+        UciLogger.log("ENGINE_UPDATE_TROUBLE what=$what strikes=$strikes")
+        if (strikes >= 3) {
+            EngineUpdate.reject(context)
+            UciLogger.log("ENGINE_UPDATE_REJECTED")
         }
     }
 
@@ -404,6 +441,7 @@ class ChessEngine(
                 if (!ok) {
                     if (isShuttingDown) return@withLock false
                     UciLogger.log("WARN newGame timed out/EOF; restarting")
+                    updateTrouble("newgame")
                     setState(EngineState.RESTARTING)
                     destroyProcessTreeLocked()
                     return@withLock startEngineLocked(config)
@@ -413,6 +451,7 @@ class ChessEngine(
             } catch (e: Exception) {
                 if (isShuttingDown) return@withLock false
                 UciLogger.log("WARN newGame error: ${e.message}; restarting")
+                if (e !is CancellationException) updateTrouble("newgame")
                 setState(EngineState.RESTARTING)
                 destroyProcessTreeLocked()
                 startEngineLocked(config)
@@ -461,6 +500,7 @@ class ChessEngine(
                 }
 
                 if (!isEngineReady || process?.isAlive != true) {
+                    if (process != null) updateTrouble("dead")
                     setState(EngineState.RESTARTING)
                     if (!startEngineLocked(config)) {
                         setState(EngineState.NOT_RUNNING)
@@ -469,6 +509,7 @@ class ChessEngine(
                 } else if (lastAppliedConfig != config) {
                     val ok = applyConfigLocked(config, READY_TIMEOUT_MS)
                     if (!ok) {
+                        updateTrouble("config")
                         setState(EngineState.RESTARTING)
                         destroyProcessTreeLocked()
                         continue
@@ -510,6 +551,7 @@ class ChessEngine(
                             return@withLock null
                         }
                         UciLogger.log("WARN pre-go readyok drain failed/timed out after ${preDrainTimeout}ms; restarting")
+                        updateTrouble("ready")
                         setState(EngineState.RESTARTING)
                         destroyProcessTreeLocked()
                         continue
@@ -568,6 +610,7 @@ class ChessEngine(
                         }
                         UciLogger.log("TIMEOUT/EOF after ${attemptTimeout}ms (attempt=$attempt, clock=${activeClockArgs != null}); restarting Moodfish")
                         deferred.cancel()
+                        updateTrouble("move")
                         setState(EngineState.RESTARTING)
                         destroyProcessTreeLocked()
                         null
@@ -576,6 +619,7 @@ class ChessEngine(
                         val drained = drainReadyOkLocked(w, r, READY_TIMEOUT_MS)
                         if (!drained) {
                             UciLogger.log("WARN post-bestmove readyok drain failed/timed out; restarting")
+                            updateTrouble("ready")
                             destroyProcessTreeLocked()
                             if (shouldAbort()) {
                                 UciLogger.log("DISCARD_STOPPED_BESTMOVE ${result.bestMoveUci}")
@@ -601,12 +645,14 @@ class ChessEngine(
                         return@withLock null
                     }
                     UciLogger.log("ERROR search attempt=$attempt failed: ${e.message}")
+                    if (e !is CancellationException) updateTrouble("search")
                     setState(EngineState.RESTARTING)
                     destroyProcessTreeLocked()
                     null
                 }
 
                 if (res != null) {
+                    if (updateInUse && ++movesWithUpdate == 20) EngineUpdate.clean(EngineUpdate.dir(context))
                     setState(EngineState.READY)
                     // If board changed while waiting (stop was sent), discard result immediately so next queued go runs
                     if (shouldAbort()) {

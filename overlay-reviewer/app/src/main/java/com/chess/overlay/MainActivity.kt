@@ -334,6 +334,7 @@ class MainActivity : AppCompatActivity() {
                 on -> "Plays, thinks and slips like real people of the level. Calm, Persistent and the AI chip don't matter while it's on."
                 else -> "Off: the old brain plays, with the settings above."
             }
+            binding.tvEngine.text = EngineUpdate.label(this)
             binding.rbModeCalm.isEnabled = !on
             binding.rbModePersistent.isEnabled = !on
             binding.switchAiChip.isEnabled = !on
