@@ -7,7 +7,10 @@ import java.io.File
 
 /** Widgets of Material 3 get no look and no touch under a Material 2 theme: up to 1.5.0 the AI chip's switch was neither drawn nor tappable. */
 class LayoutTest {
-    private val res = listOf(File("src/main/res"), File("app/src/main/res")).first { it.isDirectory }
+    /** Gradle runs the tests in app/, verification/replay/run_replay.py --unit in the repo's folder. */
+    private val res = generateSequence(File("").absoluteFile) { it.parentFile }
+        .flatMap { d -> sequenceOf("src/main/res", "app/src/main/res", "overlay-reviewer/app/src/main/res").map { File(d, it) } }
+        .first { it.isDirectory }
 
     @Test
     fun noMaterial3WidgetsUnderTheMaterial2Theme() {
