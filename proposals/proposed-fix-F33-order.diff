@@ -1,0 +1,30 @@
+diff --git a/overlay-reviewer/app/src/main/java/com/chess/overlay/ScreenBoardTracker.kt b/overlay-reviewer/app/src/main/java/com/chess/overlay/ScreenBoardTracker.kt
+index f01cee0..7f3b92b 100644
+--- a/overlay-reviewer/app/src/main/java/com/chess/overlay/ScreenBoardTracker.kt
++++ b/overlay-reviewer/app/src/main/java/com/chess/overlay/ScreenBoardTracker.kt
+@@ -956,6 +956,12 @@ class ScreenBoardTracker(
+                 evaluationGeneration.incrementAndGet()
+                 engine.requestStop()
+ 
++                // F33: a result was read once and then the next game was there, too soon for the second look: the old game did end.
++                pendingResult?.takeIf { it.ranOn == 0 && it.plies == moveList.size && !gameOver && !resultLoggedForCurrentGame }?.let {
++                    UciLogger.log("RESULT_THEN_NEW_GAME label='${it.found.displayLabel}' match='${it.found.matchedText}'")
++                    logGameResult(it.found.resultLabel, it.found.endedBy, it.found.displayLabel)
++                }
++
+                 // Keep the old active game stashed so it can come back on exact match or 1 legal move
+                 // (never stash a game already sitting on startpos, or move 1 of a real new game would hijack it).
+                 if (prev != null && prev.board != startBoard && moveList.isNotEmpty() && !gameOver && !gameResigned) {
+@@ -982,12 +988,6 @@ class ScreenBoardTracker(
+                 pendingSavedGame = null
+                 pendingSavedSnapshot = null
+ 
+-                // F33: a result was read once and then the next game was there, too soon for the second look: the old game did end.
+-                pendingResult?.takeIf { it.ranOn == 0 && it.plies == moveList.size && !gameOver && !resultLoggedForCurrentGame }?.let {
+-                    UciLogger.log("RESULT_THEN_NEW_GAME label='${it.found.displayLabel}' match='${it.found.matchedText}'")
+-                    logGameResult(it.found.resultLabel, it.found.endedBy, it.found.displayLabel)
+-                }
+-
+                 // Level and Mode apply only between games (locked for this game)
+                 activeConfig = PreferencesManager.getPendingConfig(context)
+                 pendingConfig = activeConfig

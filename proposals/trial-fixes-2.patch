@@ -1,0 +1,29 @@
+--- /home/claude/fable-b/Tracker.repo2.orig.kt	2026-12-25 15:19:11.509065793 +0530
++++ overlay-reviewer/app/src/main/java/com/chess/overlay/ScreenBoardTracker.kt	2026-12-25 15:19:11.555634573 +0530
+@@ -986,6 +986,7 @@
+                 pendingResult?.takeIf { it.ranOn == 0 && it.plies == moveList.size && !gameOver && !resultLoggedForCurrentGame }?.let {
+                     UciLogger.log("RESULT_THEN_NEW_GAME label='${it.found.displayLabel}' match='${it.found.matchedText}'")
+                     logGameResult(it.found.resultLabel, it.found.endedBy, it.found.displayLabel)
++                    lastLostGame = lastLostGame?.copy(resultLogged = true) // the game kept just above is finished (F27)
+                 }
+ 
+                 // Level and Mode apply only between games (locked for this game)
+@@ -1687,6 +1688,9 @@
+         if (asKept && (g.userIsWhite == startWhite || swapped)) return true
+         val white = if (startWhite) my else opp
+         val black = if (startWhite) opp else my
++        // Both clocks at, or up to 90 s under, the kept game's last reading (either way round) may be that game going on.
++        fun near(now: Long, last: Long?) = last != null && now <= last + margin && now >= last - 90_000L
++        if ((near(my, g.myLastMs) && near(opp, g.oppLastMs)) || (near(my, g.oppLastMs) && near(opp, g.myLastMs))) return false
+         return isStandardStartingClockMs(black) && white >= black - 60_000L && white <= black + 1_000L &&
+             (g.initMs == null || kotlin.math.abs(black - g.initMs) >= 5_000L)
+     }
+@@ -1984,7 +1988,7 @@
+             // since, rather than telling Moodfish to think 3 s whatever the clock says.
+             // F28: only from the turn before. After a pause of several turns nobody knows how the time was split.
+             val estimate = if (!reading.bothFound && hasClock && myLastClockMs != null && oppLastClockMs != null && lastClockReadAtMs > 0L &&
+-                movesSoFar.size - lastClockPlies <= 2
++                (movesSoFar.size - lastClockPlies <= 2 || reading.myClockMs != null)
+             ) {
+                 val nowMs = System.currentTimeMillis()
+                 val myTurn = lastMyClockElapsedMs ?: 0L

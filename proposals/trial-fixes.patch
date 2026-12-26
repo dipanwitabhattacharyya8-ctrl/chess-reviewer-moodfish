@@ -1,0 +1,73 @@
+--- /home/claude/fable-b/ScreenBoardTracker.orig.kt	2026-12-25 14:39:30.056233933 +0530
++++ overlay-reviewer/app/src/main/java/com/chess/overlay/ScreenBoardTracker.kt	2026-12-25 14:39:30.084914008 +0530
+@@ -807,8 +807,6 @@
+                         } else {
+                             UciLogger.log("NEW_GAME_CLOCK_RESET guard=${guard.why} prevMy=${guard.myLastMs} currMy=${clk.myClockMs} prevOpp=${guard.oppLastMs} currOpp=${clk.oppClockMs} init=${guard.initMs}")
+                         }
+-                    } else if (holdingStartposWithoutClock()) {
+-                        return
+                     }
+                 }
+                 if (inMidGame) {
+@@ -1037,6 +1035,7 @@
+             val lost = lastLostGame
+             val lostSnap = lastLostSnapshot
+             if (lost != null && lostSnap != null && lostSnap.board != buildStartingBoard() &&
++                !(lost.resultLogged && lost.moves.size <= 2) &&
+                 tryResumeSavedGame(lost, lostSnap, detected)
+             ) {
+                 UciLogger.log("RESUMED_FROM_STASH plies=${moveList.size} [recovered after new game]")
+@@ -1206,6 +1205,24 @@
+             return
+         }
+ 
++        // F4: the page jumped from a look back to the live position with one more move on it: put the moves back; the
++        // next looks find the new move.
++        if (lookBackTail.isNotEmpty()) {
++            val live = lookBackTail.last().second
++            val liveNext = vision.inferNextBoardForSingleMove(live.board, detected, userIsWhite, moverIsWhite = live.sideToMoveIsWhite, enPassantTarget = live.enPassantTarget)
++            if (liveNext != null && ChessBoardState.detectMove(live.board, liveNext, moverIsWhite = live.sideToMoveIsWhite) != null) {
++                UciLogger.log("LOOKBACK_FORWARD restored=${lookBackTail.size} plies=${moveList.size + lookBackTail.size} [live position moved on]")
++                evaluationGeneration.incrementAndGet()
++                engine.requestStop()
++                unrecognizedTransitionCount = 0
++                val back = lookBackTail.toList()
++                lookBackTail.clear()
++                for ((uci, snap) in back) recordMoveAndSnapshot(uci, snap)
++                OverlayService.instance?.clearReview()
++                return
++            }
++        }
++
+         // 6. Unrecognized transition or reset: tolerate brief popups/animations/drags before wiping game
+         unrecognizedTransitionCount++
+         if (unrecognizedTransitionCount < MAX_UNRECOGNIZED_SCANS) {
+@@ -1605,6 +1622,10 @@
+         val lastMyClockElapsedMs = g.myLastElapsedMs
+         val userIsWhite = g.userIsWhite
+         val resetDropThreshold = maxOf(3_000L, clockIncMs + 1_000L)
++        if (g.why != "tracked" && ((myLastClockMs != null && myCurr > myLastClockMs + resetDropThreshold + 2_000L) ||
++                (oppLastClockMs != null && oppCurr > oppLastClockMs + resetDropThreshold + 2_000L))) {
++            return true
++        }
+         if (initMs != null) {
+             val myEstPrev = if (myLastClockMs != null && moverIsWhite != userIsWhite) {
+                 (myLastClockMs - (lastMyClockElapsedMs ?: 0L) + clockIncMs).coerceAtLeast(0L)
+@@ -1779,6 +1800,8 @@
+         }
+ 
+         val gen = evaluationGeneration.incrementAndGet()
++        // A clock was already read in this turn (look back, takeback, resume): the time between the two reads says nothing about an increment.
++        val reRead = myTurnStartedAtMs > 0L
+         myTurnStartedAtMs = System.currentTimeMillis()
+ 
+         trackerScope.launch {
+@@ -1836,7 +1859,7 @@
+                 val wasEstimate = lastClockWasEstimate
+                 lastClockWasEstimate = estimate != null
+                 lastClockReadAtMs = System.currentTimeMillis()
+-                if (estimate != null || wasEstimate) {
++                if (estimate != null || wasEstimate || reRead) {
+                     // no increment is learned from an estimate
+                 } else if (!hasClock) {
+                     hasClock = true

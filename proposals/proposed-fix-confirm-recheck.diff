@@ -1,0 +1,12 @@
+diff --git a/overlay-reviewer/app/src/main/java/com/chess/overlay/ScreenBoardTracker.kt b/overlay-reviewer/app/src/main/java/com/chess/overlay/ScreenBoardTracker.kt
+index f01cee0..75a7b2b 100644
+--- a/overlay-reviewer/app/src/main/java/com/chess/overlay/ScreenBoardTracker.kt
++++ b/overlay-reviewer/app/src/main/java/com/chess/overlay/ScreenBoardTracker.kt
+@@ -629,6 +629,7 @@ class ScreenBoardTracker(
+             return false
+         }
+         val clk = strips?.let { clockReader.readStrips(it) }
++        if (pendingResult !== first) return false // a move or the next game came while the clocks were read
+         val seen = first.copy(atMs = nowMs, myMs = clk?.myClockMs, oppMs = clk?.oppClockMs)
+         if (nowMs - first.atMs < RESULT_CONFIRM_MS - 100L) {
+             lastResultScanAtMs = nowMs - RESULT_SCAN_INTERVAL_MS + RESULT_CONFIRM_MS
