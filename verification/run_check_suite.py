@@ -40,6 +40,7 @@ ENGINE_PROC_PATTERNS = (
     "libmaia_sidecar",
     "libsf19_dotprod",
     "libsf19_armv8",
+    "liballie_sidecar",
 )
 
 
@@ -290,7 +291,25 @@ class Device:
         if sq_override is not None:
             self.sq = sq_override
 
+    def new_brain_installed(self) -> bool:
+        """1.6: the app has Allie's helper and its weights are in place (tools/push_brain.py)."""
+        p = self.sh("pm", "path", PKG).stdout.strip()
+        if not p:
+            return False
+        native_dir = p.splitlines()[0].removeprefix("package:").rsplit("/", 1)[0] + "/lib/arm64"
+        helper = self.sh("test", "-f", f"{native_dir}/liballie_sidecar.so", "&&", "echo", "YES").stdout
+        weights = self.sh("run-as", PKG, "test", "-f", "files/allie/model.safetensors", "&&", "echo", "YES").stdout
+        return "YES" in helper and "YES" in weights
+
+    def new_brain_on(self) -> bool:
+        """1.6: what the app itself said at its latest engine start."""
+        said = re.findall(r"NEW_BRAIN on=(\w+)", self.read_log())
+        return bool(said) and said[-1] == "true"
+
     def expected_tree_size(self) -> int:
+        # The new brain (1.6): launcher + liballie_sidecar.so + 2x sf19, no Maia.
+        if self.new_brain_on():
+            return 4
         # 4 = launcher + 79M move sidecar + 2x sf19; 5 adds libmaia_ponder.so (maia3-23m-ponder CPU fallback).
         p = self.sh("pm", "path", PKG).stdout.strip()
         if not p:
@@ -441,13 +460,15 @@ def run_sandbox_python_script(dev: Device, py_code: str, timeout: float = 180.0)
     return dev.sh("run-as", PKG, "sh", "-c", f"'{py_code}'", timeout=timeout)
 
 
-def test_engine_low_clock_and_restarts(dev: Device, restarts: int) -> Tuple[Dict, Dict]:
+def test_engine_low_clock_and_restarts(dev: Device, restarts: int, new_brain: bool = False) -> Tuple[Dict, Dict]:
     """Host-driven interactive stdin/stdout pipes into `run-as com.chess.overlay libstockfish.so`.
 
     Tests:
     - A6: real Moodfish response time for wtime/btime corresponding to 0:01.5, 0:02.0, 0:02.4, 0:02.5, 0:02.8
     - A3: `restarts` consecutive start+uci+isready+quit/kill cycles checking zero orphan processes
+    `new_brain` (1.6): the same with MOODFISH_ALLIE_DIR set as the app sets it, so Allie plays; it must be running.
     """
+    tag = "_new_brain" if new_brain else ""
     dev.sh("am", "force-stop", PKG)
     time.sleep(0.5)
     zero_pre, leftover_pre = dev.wait_zero_engine_procs(3.0)
@@ -463,7 +484,8 @@ def test_engine_low_clock_and_restarts(dev: Device, restarts: int) -> Tuple[Dict
         import queue
         import threading
         home = f"/data/user/0/{PKG}/files/moodfish_home"
-        remote_cmd = f"run-as {PKG} sh -c 'HOME={home} XDG_DATA_HOME={home}/data exec {exe}'"
+        brain = f"MOODFISH_ALLIE_DIR=/data/user/0/{PKG}/files/allie " if new_brain else ""
+        remote_cmd = f"run-as {PKG} sh -c 'HOME={home} XDG_DATA_HOME={home}/data {brain}exec {exe}'"
         p = subprocess.Popen(
             dev.base + ["shell", remote_cmd],
             stdin=subprocess.PIPE,
@@ -544,6 +566,13 @@ def test_engine_low_clock_and_restarts(dev: Device, restarts: int) -> Tuple[Dict
             send(p, "isready")
             ok, ready_lines = read_until(p, "readyok", 120.0)
             maia_err = [l for l in ready_lines if "Maia model file not found" in l or "stand-in" in l]
+            if new_brain:
+                names = [line for _, line in dev.engine_pids()]
+                allie = sum("liballie_sidecar" in n for n in names)
+                maia = sum("libmaia" in n for n in names)
+                a6_details.append(f"allie_procs={allie} maia_procs={maia}")
+                if allie != 1 or maia:
+                    a6_ok = False
             if maia_err:
                 a6_ok = False
                 a6_details.append(f"maia_cpu_fallback_error={maia_err[0][:140]}")
@@ -589,7 +618,7 @@ def test_engine_low_clock_and_restarts(dev: Device, restarts: int) -> Tuple[Dict
     a6_details.append(f"zero_leftover={z} rem={len(rem)}")
     if not z:
         a6_ok = False
-    a6_res = {"name": "A6_low_clock_engine", "passed": a6_ok, "details": a6_details}
+    a6_res = {"name": f"A6_low_clock_engine{tag}", "passed": a6_ok, "details": a6_details}
 
     # --- A3: 50x restart stress test (clean uci+readyok+quit, checking zero leftovers after every kill and at end) ---
     r_ok = True
@@ -625,7 +654,7 @@ def test_engine_low_clock_and_restarts(dev: Device, restarts: int) -> Tuple[Dict
         r_details.append(f"end LEFTOVER={rem}")
     if r_times:
         r_details.append(f"completed={len(r_times)}/{restarts} min={min(r_times):.2f}s med={sorted(r_times)[len(r_times)//2]:.2f}s max={max(r_times):.2f}s")
-    r_res = {"name": f"A3_restart_{restarts}x_no_orphans", "passed": r_ok, "details": r_details}
+    r_res = {"name": f"A3_restart_{restarts}x_no_orphans{tag}", "passed": r_ok, "details": r_details}
     return a6_res, r_res
 
 
@@ -650,12 +679,15 @@ def test_app_flow(dev: Device) -> List[Dict]:
     idx_rok = next((i for i, l in enumerate(ng_lines) if i > idx_ucn and "<<< readyok" in l), -1) if idx_ucn >= 0 else -1
     a8_ok = ok_ng and idx_ucn >= 0 and idx_rok > idx_ucn and (idx_go == -1 or idx_go > idx_rok)
     npu_ok = ("AI_CHIP_INIT OK model=maia3-79m" in log_ng) and ("dev=qnn-htp-fp16" in log_ng)
+    brain = dev.new_brain_on()
+    if brain:   # 1.6: Allie plays on the processor, so the AI chip is not started; the engine must have been told so
+        npu_ok = "AI_CHIP_INIT" not in log_ng and "setoption name Brain value Allie" in log_ng
     no_standin = ("Maia model file not found" not in log_ng) and ("playing with the stand-in" not in log_ng)
     a8_ok = a8_ok and npu_ok and no_standin
     results.append({
         "name": "A8_ucinewgame_before_first_go",
         "passed": a8_ok,
-        "details": [f"ok_ng={ok_ng} idx_ucn={idx_ucn} idx_rok={idx_rok} idx_go={idx_go} npu_ok={npu_ok} no_standin={no_standin}"],
+        "details": [f"ok_ng={ok_ng} idx_ucn={idx_ucn} idx_rok={idx_rok} idx_go={idx_go} npu_ok={npu_ok} no_standin={no_standin} new_brain={brain}"],
     })
 
     # --- A7: board change mid-search sends stop only while go in flight, discards, drains readyok ---
@@ -1071,6 +1103,8 @@ def main() -> int:
             a6_res, r_res = test_engine_low_clock_and_restarts(dev, args.restarts)
             all_results.append(a6_res)
             all_results.append(r_res)
+            if dev.new_brain_installed():
+                all_results.extend(test_engine_low_clock_and_restarts(dev, min(args.restarts, 20), new_brain=True))
             all_results.extend(test_app_flow(dev))
     except Exception as exc:
         err = f"{type(exc).__name__}: {exc}"
