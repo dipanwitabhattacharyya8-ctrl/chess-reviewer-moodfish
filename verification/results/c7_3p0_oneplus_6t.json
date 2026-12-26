@@ -1,0 +1,38 @@
+{
+ "serial": "9ee21517",
+ "game": {
+  "name": "3p0_1500_6t",
+  "elo": 1500,
+  "time_control": "3+0",
+  "user_is_white": true,
+  "plies": 50,
+  "moves": "e2e4 e7e5 g1f3 d7d5 e4d5 f8d6 b1c3 a7a6 d2d3 h7h6 f1e2 g8e7 a2a3 b8d7 b2b4 e8g8 c1e3 e7f5 e3d2 d8e7 d2c1 d7f6 c1b2 f8e8 c3a4 b7b5 a4c3 c8b7 c3b1 b7d5 c2c4 b5c4 d3c4 d5c6 d1c2 e5e4 f3d2 f5h4 e1g1 h4g2 g1g2 e4e3 g2g1 e3d2 b1d2 e7e6 c4c5 e6e2 c5d6 e2g4",
+  "result": "0-1",
+  "ended": "CHECKMATE",
+  "moodfish_time_s": 46.1,
+  "opp_time_s": 12.5,
+  "wall_s": 99.0,
+  "lost_on_time": false,
+  "missed_moves": 0,
+  "restart_retry_count": 0,
+  "allie_info_warnings": [],
+  "new_brain_lines": [
+   "2026-12-26 18:11:15.777 NEW_BRAIN on=true installed=true"
+  ],
+  "battery_c_before": 30.5,
+  "battery_c_after": 30.4,
+  "battery_c_max": 30.5,
+  "mid_meminfo": {
+   "app_total_pss_kb": 210228,
+   "engine_pss_kb": {
+    "libstockfish.so:22524": 69503,
+    "libsf19_:22583": 160508,
+    "libsf19_:22591": 145084,
+    "liballie_sidecar:22604": 389550
+   },
+   "engine_sum_pss_kb": 764645
+  },
+  "ok": true
+ },
+ "ok": true
+}

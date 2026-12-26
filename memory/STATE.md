@@ -1,6 +1,6 @@
 # STATE.md — Moodfish / Chess Reviewer (One-Page Status)
 
-Updated: 2026-12-26 (Job 11 `release/1.6.0`: OnePlus Part C complete — C.2/C.3/C.4/C.5 arrows/levels/C.7 all PASS, C.6 **FAIL** due to pre-existing `MaterialSwitch` under M2 theme; `1.5.0` restored on OnePlus per job rules, waiting for UI fix before C2 6-thread + Xiaomi D).
+Updated: 2026-12-26 (Job 11 C3 complete on OnePlus 13 `688b6754...` 6t build: settings/toggles/3+0 game/21-of-22 suite all PASS; `old_brain_gone_again` 1-line engine bug and `A6` `d2d4 d7d5 c2c4` test bug diagnosed and pushed; holding Xiaomi D until fix/23:30).
 
 ## Where the work happens now (moved 2026-12-23)
 - **Workspace is on the Bazzite PC, in the Distrobox container `moodfish`** (Debian 13.8, Python 3.13.5, OpenJDK 21.0.13.1, same package versions as the Wyse). No virtual machine, no `rpm-ostree` layers.
@@ -92,6 +92,19 @@ Updated: 2026-12-26 (Job 11 `release/1.6.0`: OnePlus Part C complete — C.2/C.3
       - `3+0` at `1500` (White): `118` plies, `0-1` (`CHECKMATE`), `moodfish_time_s=109.9 s / 180 s`, `0` retries, `0` `info string Allie:` warnings, battery `31.6 -> 31.3 °C` (max `31.7`), mid-game PSS: app `211,461 KB`, engine `802,070 KB` (`liballie_sidecar` `422,510 KB`).
       - `10+0` at `2000` (White): `57` plies, `1-0` (`CHECKMATE`), `moodfish_time_s=33.1 s / 600 s`, `0` retries, `0` `info string Allie:` warnings, battery `31.3 -> 31.2 °C`, mid-game PSS: app `217,449 KB`, engine `1,131,627 KB` (`liballie_sidecar` `759,605 KB`).
     - **Rollback:** Restored original `game_log.json` and `chess_overlay_prefs.xml`, removed `adb reverse`, and restored `1.5.0` (`backup_v150.apk`, `1ca4bb7e...`, cert `812004c9...`) per job rules because C.6 failed (Allie weights kept in `files/allie` across `-r -d`). Xiaomi 17 not touched yet (Part D waits for OnePlus to pass all of C).
+
+- **Job 11 C3 (`release/1.6.0` `ec3a3ec`, `claude/allie-phone` `bbe2f4e`, `versionCode 8`, `1.6.0`, 6 threads):**
+  - Built in `app-1.6` (`10 s`, zero edits). `libmfpy_engine.so` rebuilt (`2,018,483 B`), `liballie_sidecar.so` unchanged (`1,705,488 B`). APK: `533,325,257 B`, SHA-256 `688b67540bccadf4c6e7b7cb2a4fb60017496eec4efc120a8fa49d96749a009f`, cert `812004c9...`, no `INTERNET`/`ACCESS_NETWORK_STATE`/`VIBRATE`. vs `0f19858d...`: added only 4 `res/color/*.xml`; changed only `classes{2,3}.dex`, `libmfpy_engine.so`, `activity_main.xml`, `resources.arsc`, and 4 material theme XMLs.
+  - **PC checks (`MEAS`):** `run_replay.py --unit` **`OK (54 tests)`**, `--what fixes` **`PASS: 64 fix tests, 0 bad`**; `pytest tests/test_phone_allie.py` **`25/26`** — single failure `test_a_named_program_and_a_named_player` is a test bug in line 132 (`.replace(str(REPO), "")` strips the prefix of `str(PROGRAM)` checked on line 601).
+  - **OnePlus 13 (`9ee21517`, `MEAS`):**
+    - Installed cleanly (`SYSTEM_ALERT_WINDOW=allow`, `POST_NOTIFICATIONS=granted`, 4 battery switches intact, `push_brain.py --check` all 3 weights right).
+    - `settings_oneplus_v160.json`: **`ALL PASS`** (`4,872–4,880` knob px, `2,700–10,532` word px; screenshot visually confirms green ON switch, greyed-out Calm/Persistent and AI chip, zero clipping).
+    - `settings_oneplus_v160_no_weights.json`: **`ALL PASS`** (`files/allie` renamed temporarily and restored).
+    - `toggles_oneplus_v160.json`: **`ALL PASS`** (`classic_ai_chip_on`: `NEW_BRAIN on=false installed=true`, `Brain value Classic`, `AI_CHIP_INIT OK model=maia3-79m`, `SHOW_MOVE e2e4`; `classic_ai_chip_off_cpu`: `AI_CHIP_OFF backend=cpu model=maia3-79m,maia3-23m-ponder`, `SHOW_MOVE e2e4`; both switches restored ON).
+    - `new_brain_oneplus_6t.json` (`5 min`, `/proc/9235/cmdline` confirmed **`--threads 6`**): all games/in_time/long_run/classic/without_weights/cleanup **PASS** (`game_2300` med **`555 ms`** vs `826` 4t; `game_3000` med **`612 ms`** vs `1327` 4t — **2.17× faster**; `long_run` `546` moves `418->598 ms`, `30.1->31.3 °C`). **1 FAIL:** `killed_helper` `old_brain_gone_again: false` (recovery `0.19 s`, `back_next_game=true`; `memory_playing` still had `libmaia_sidecar: 846 MB`, then `memory_after` after `UCI_Elo 2300` dropped it -> `total: 1172 MB`). Root cause: `moodfish_engine.py:1100` `end_game()` sets `self._drop_old = True`, which is never acted on by `ensure_ready()` until something clears `self.cfg = None` (fix: also set `self.cfg = None` or call `self._ensure_allie(self.cfg)`).
+    - `check_suite_oneplus_v160_final.json`: **`21/22` literal PASS** (`MG_startpos_1s` `no_start_move=True`, `MG_startpos_6s`, `MG_real_new_game`, `A3_20x_new_brain`, `A8`, `A7`, `A3b`/`A1b` tree=4 all PASS). **1 FAIL:** `A6_low_clock_engine_new_brain` `side=w real=2400ms dt=5944ms` — **pre-existing test bug**: `("w", 2400, "d2d4 d7d5 c2c4")` is **3 plies (Black to move)**, so `A6` sent `go wtime 1920 btime 30000` (30 s on Black's clock!). Repro confirmed Allie legitimately takes `0.13–5.99 s` human think time on `btime 30000`. All true low-clock cases answered in `90–209 ms`.
+    - `c7_3p0_oneplus_6t.json` (`3+0` 1500, White, 6t): **`ALL OK`** (`50` plies, `0-1` `CHECKMATE`, `46.1 s / 180 s`, `0` retries, `0` Allie warnings, `30.5->30.4 °C`, mid PSS app `210 MB` / engine `765 MB` / `liballie_sidecar` `390 MB`).
+  - Left OnePlus 13 on C3 `1.6.0` (`688b6754...`, weights in, both switches on, original `game_log.json` & prefs restored, `NO_ENGINE_PROCS`, `screen_off_timeout=1800000`). Xiaomi 17 held until after 23:30 / fix for `old_brain_gone_again`.
 
 ## Running
 - Nothing running. Installed versions right now:
