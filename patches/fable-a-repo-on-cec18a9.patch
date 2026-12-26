@@ -1,0 +1,79 @@
+diff --git a/verification/replay/src/Fixes.kt b/verification/replay/src/Fixes.kt
+index 6a4f020..c567090 100644
+--- a/verification/replay/src/Fixes.kt
++++ b/verification/replay/src/Fixes.kt
+@@ -116,7 +116,74 @@ object Fixes {
+     private var markLog = 0
+     private fun Game.markNow() { mark = newGames(); markLog = log().size }
+ 
++
++    private var probeT = 0L
++    private var probeA = 0
++    private var probeB = 0
++    private var probeMax = 0f
++    private fun Game.tl(): List<Pair<Long, String>> = synchronized(v.timedLog) { v.timedLog.map { it.first.toString().toLong() to it.second } }
++    private fun Game.cnt(p: String) = log().count { it.startsWith(p) }
++    private fun Game.since(p: String): String = tl().firstOrNull { it.second.startsWith(p) && it.first >= probeT }?.let { "${it.first - probeT}ms" } ?: (if (cnt(p) > 0) "before" else "NEVER")
++    private fun Game.delays(): String { var b = 0L; val out = ArrayList<Long>(); for ((t, l) in tl()) { if (l.startsWith("<<< bestmove")) b = t; if (l.startsWith("SHOW_MOVE ")) out.add(t - b) }; return out.toString() }
++    private fun Game.realOff(): Float? {
++        val mask = v.call(v.service, "getArrowMask") ?: return null
++        val m = shownMove() ?: return null
++        val cx = spec.margin + (m[0] - 'a' + 0.5f) * page.sq
++        val cy = top + (7 - (m[1] - '1') + 0.5f) * page.sq
++        return maxOf(kotlin.math.abs((v.get(mask, "x0") as Float) - cx), kotlin.math.abs((v.get(mask, "y0") as Float) - cy))
++    }
++
+     fun all(): List<Spec> = listOf(
++
++        // ---- probes, scratch copy only ----
++        // Finding 1: C1 on, result-like text while the clocks run.
++        *listOf(emptyList<String>(), listOf("battery_c1")).map { f ->
++            s("PROBE", "evaltext-clocks-running-" + (if (f.isEmpty()) "off" else "c1"), flags = f, script = {
++                pass(1000); line("e2e4", "e7e5"); popup = Triple("White wins 54%", "top", 1)
++                line("g1f3", "b8c6", "f1c4", "f8c5"); waitMove()
++            }, check = { "false=" + falseResult() + " logAdded=" + cnt("GAME_LOG_ADDED ") + " ocrRead=" + cnt("RESULT_OCR_READ ") + " notConfirmedClocks=" + log().count { it.startsWith("RESULT_NOT_CONFIRMED clocks") } + " cleared=" + cnt("GAME_OVER_CLEARED ") })
++        }.toTypedArray(),
++        // Finding 2a: C2+C3 on, the text is gone before the slow read of it ends, then the screen is still.
++        *listOf(emptyList<String>(), listOf("battery_c2c3")).map { f ->
++            s("PROBE", "text-gone-before-read-ends-" + (if (f.isEmpty()) "off" else "c2c3"), clock = null, blink = true, flags = f, script = {
++                pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); blink = false; pass(4500)
++                v.ocr.delayMs = 500
++                popup = Triple("White won by resignation", "top", 1); pass(200)
++                popup = null; pass(200); probeT = Sim.now
++                pass(6000)
++            }, check = { "logged=" + since("GAME_LOG_ADDED ") + " seenOnce=" + cnt("RESULT_SEEN_ONCE ") + " textGone=" + cnt("RESULT_NOT_CONFIRMED text gone") + " recheck=" + log().count { it.startsWith("STILL_SCREEN_RECHECK why=result") } + " gameOver=" + v.get(v.tracker, "gameOver") })
++        }.toTypedArray(),
++        // Finding 2b: C2+C3 on, a move is seen while a slow read is under way; the kept picture is from before the move.
++        *listOf("off" to 1500L, "c2c3" to 1500L).map { (sw, d) ->
++            s("PROBE", "move-during-slow-read-$sw-${d}ms", clock = null, blink = true, flags = if (sw == "off") emptyList() else listOf("battery_c2c3"), script = {
++                pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(900); blink = false; pass(4500)
++                v.ocr.delayMs = d
++                popup = Triple("White wins 54%", "top", 1); pass(200)
++                v.ocr.delayMs = 0; popup = null; play("b8c6"); probeT = Sim.now
++                pass(8000)
++            }, check = { "app=" + trackerMoves() + " undo=" + since("UNDO detected") + " forward=" + since("LOOKBACK_FORWARD ") + " logged=" + since("GAME_LOG_ADDED ") + " seenOnce=" + since("RESULT_SEEN_ONCE ") + " textGone=" + since("RESULT_NOT_CONFIRMED text gone") + " goLines=" + FakeEngine.trace.count { it.contains(" go ") } })
++        }.toTypedArray(),
++        // Finding 3: a result read once, then the user leaves the board for a still screen.
++        s("PROBE", "left-after-first-look", script = {
++            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(3200)
++            running = false; popup = Triple("White won by resignation", "top", 1)
++            var n = 0; while (log().none { it.startsWith("RESULT_SEEN_ONCE ") || it.startsWith("GAME_LOG_ADDED ") } && n++ < 40) pass(200)
++            boardGone = true; popup = null; pass(1000)
++            probeA = (v.get(v.tracker, "framesNoBoard") as java.util.concurrent.atomic.AtomicLong).get().toInt()
++            probeB = ticks
++            pass(50000)
++            probeA = (v.get(v.tracker, "framesNoBoard") as java.util.concurrent.atomic.AtomicLong).get().toInt() - probeA
++            probeB = ticks - probeB
++        }, check = { "seenOnce=" + cnt("RESULT_SEEN_ONCE ") + " logged=" + cnt("GAME_LOG_ADDED ") + " picturesProcessedWhileAway=$probeA of $probeB ticks on a still home screen; away=" + cnt("AWAY_FROM_BOARD ") }),
++        // Finding 5: no clock, nothing else moving: the user's capture and the reply on the same square.
++        *listOf("e4d5 d8d5", "g1f3 b8c6").map { mm ->
++            s("PROBE", "noclock-still-own-move-then-reply-" + mm.replace(' ', '-'), clock = null, blink = true, script = {
++                pass(1000); line("e2e4", "d7d5"); waitMove(); pass(400); blink = false; pass(1000)
++                probeT = Sim.now
++                play(mm.substringBefore(' ')); pass(1500); play(mm.substringAfter(' ')); pass(6000)
++            }, check = { "app=" + trackerMoves() + " page=" + moves + " arrow=" + shownMove() + " arrowDrawn=" + (v.call(v.service, "getArrowMask") != null) + " pair=" + since("MOVE_PAIR ") })
++        }.toTypedArray(),
++        // ---- end probes ----
+         // F1: the page scrolls one square while the arrow shows.
+         s("F1", "page-scrolls", script = {
+             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(300)

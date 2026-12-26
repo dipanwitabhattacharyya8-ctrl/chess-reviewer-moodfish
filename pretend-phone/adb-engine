@@ -1,0 +1,7 @@
+#!/bin/bash
+# stands in for adb: runs the phone's commands here
+shift 2
+case "$1" in
+ push) cp "$2" "$3";;
+ shell) shift; [ "$1" = -T ] && shift; PATH=/tmp/fakeadb/bin:$PATH bash -c "$*";;
+esac

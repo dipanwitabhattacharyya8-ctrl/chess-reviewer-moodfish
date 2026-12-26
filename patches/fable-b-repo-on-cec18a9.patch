@@ -1,0 +1,138 @@
+diff --git a/verification/replay/src/Fixes.kt b/verification/replay/src/Fixes.kt
+index 6a4f020..c363774 100644
+--- a/verification/replay/src/Fixes.kt
++++ b/verification/replay/src/Fixes.kt
+@@ -116,7 +116,103 @@ object Fixes {
+     private var markLog = 0
+     private fun Game.markNow() { mark = newGames(); markLog = log().size }
+ 
++
++    private var probeT = 0L
++    private var probeA = 0
++    private var probeB = 0
++    private var probeMax = 0f
++    private fun Game.tl(): List<Pair<Long, String>> = synchronized(v.timedLog) { v.timedLog.map { it.first.toString().toLong() to it.second } }
++    private fun Game.cnt(p: String) = log().count { it.startsWith(p) }
++    private fun Game.since(p: String): String = tl().firstOrNull { it.second.startsWith(p) && it.first >= probeT }?.let { "${it.first - probeT}ms" } ?: (if (cnt(p) > 0) "before" else "NEVER")
++    private fun Game.delays(): String { var b = 0L; val out = ArrayList<Long>(); for ((t, l) in tl()) { if (l.startsWith("<<< bestmove")) b = t; if (l.startsWith("SHOW_MOVE ")) out.add(t - b) }; return out.toString() }
++    private fun Game.realOff(): Float? {
++        val mask = v.call(v.service, "getArrowMask") ?: return null
++        val m = shownMove() ?: return null
++        val cx = spec.margin + (m[0] - 'a' + 0.5f) * page.sq
++        val cy = top + (7 - (m[1] - '1') + 0.5f) * page.sq
++        return maxOf(kotlin.math.abs((v.get(mask, "x0") as Float) - cx), kotlin.math.abs((v.get(mask, "y0") as Float) - cy))
++    }
++
++    private fun Game.lastGo(): String = (FakeEngine.trace.lastOrNull { it.contains(" go ") } ?: "-").substringAfter(" go ")
++    private fun Game.lastPos(): String = (FakeEngine.trace.lastOrNull { it.contains(" position ") } ?: "-").substringAfter(" position ")
++    /** Looks [n] plies back for [ms] with the page clocks frozen, then returns to the live move and charges the time to the side to move. */
++    private fun Game.lookBack(n: Int, ms: Long) {
++        val full = moves; val mine = pos.white == userWhite; val m = left(true); val o = left(false)
++        running = false; myMs = m; oppMs = o
++        setPosition(full.dropLast(n)); pass(ms); setPosition(full)
++        if (mine) myMs -= ms else oppMs -= ms
++        running = true
++    }
+     fun all(): List<Spec> = listOf(
++
++        // ---- probes, scratch copy only ----
++        s("PROBE", "inc-lookback-opp-turn", blink = true, script = {
++            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(5000); play("f1c4"); pass(800)
++            lookBack(1, 1200); pass(800); play("f8c5"); pass(600); waitMove(); pass(500)
++            play("d2d3"); pass(900); play("d7d6"); pass(600); waitMove(); pass(500); play("c2c3"); pass(900); play("g8f6"); pass(600); waitMove(); pass(500)
++        }, check = { "gos=" + FakeEngine.trace.filter { it.contains(" go ") }.takeLast(3).map { it.substringAfter(" go ") } + " go=" + lastGo() + " inc=" + v.get(v.tracker, "clockIncMs") + " moves ok=" + (trackerMoves() == moves) }),
++        s("PROBE", "inc-lookback-my-turn", blink = true, script = {
++            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(6000); play("f1c4"); pass(800); play("f8c5"); pass(600); waitMove(); pass(1500)
++            lookBack(2, 1500); pass(600); waitMove(); pass(500)
++        }, check = { "go=" + lastGo() + " inc=" + v.get(v.tracker, "clockIncMs") + " moves ok=" + (trackerMoves() == moves) }),
++        s("PROBE", "lookback-opp-moves", blink = true, script = {
++            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(400); play("d2d3"); pass(800)
++            val full = moves
++            setPosition(full.dropLast(3)); pass(1500); setPosition(full + "d7d6"); pass(8000)
++        }, check = { "moves ok=" + (trackerMoves() == moves) + " app=" + trackerMoves().size + " needsNew=" + cnt("NEEDS_NEW_GAME ") + " arrow=" + shownMove() }),
++        s("PROBE", "stash-1ply-aborted", white = false, blink = true, script = {
++            pass(1000); play("e2e4"); pass(600); waitMove(); pass(400); running = false
++            popup = Triple("Game aborted", "top", 1); pass(5000); popup = null
++            newGame(); pass(2500); line("e2e4", "e7e5", "g1f3", "b8c6"); running = false
++            popup = Triple("White won by resignation", "top", 1); pass(6000)
++        }, check = { "logAdded=" + cnt("GAME_LOG_ADDED ") + " resumedFromStash=" + cnt("RESUMED_FROM_STASH ") + " newGames=" + cnt("NEW_GAME count") + " moves ok=" + (trackerMoves() == moves) }),
++        s("PROBE", "saved-noclock-bot-black", clock = null, blink = true, script = {
++            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)
++            boardGone = true; pass(1000); restartOverlay(); pass(3000)
++            userWhite = false; newGame(); boardGone = false; probeT = Sim.now; pass(1500); play("e2e4"); pass(1000); waitMove(); pass(500)
++        }, check = { "newGame=" + since("NEW_GAME count") + " app=" + trackerMoves() + " needsNew=" + cnt("NEEDS_NEW_GAME ") + " arrow=" + shownMove() }),
++        s("PROBE", "saved-noclock-bot-white", clock = null, blink = true, script = {
++            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)
++            boardGone = true; pass(1000); restartOverlay(); pass(3000)
++            newGame(); boardGone = false; probeT = Sim.now; pass(8000)
++        }, check = { "newGame=" + since("NEW_GAME count") + " firstArrow=" + since("SHOW_MOVE ") + " arrow=" + shownMove() }),
++        s("PROBE", "saved-clock-already-running", blink = true, script = {
++            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(400)
++            boardGone = true; pass(1000); restartOverlay(); pass(2000)
++            newGame(); running = true; pass(3000); boardGone = false; probeT = Sim.now; pass(5000)
++            val a = shownMove(); play("e2e4"); pass(900); play("e7e5"); pass(600); waitMove(); pass(500); probeA = if (a == null) 0 else 1
++        }, check = { "newGame=" + since("NEW_GAME count") + " arrowBeforeMove1=" + probeA + " app=" + trackerMoves() + " needsNew=" + cnt("NEEDS_NEW_GAME ") + " ignored=" + cnt("STARTPOS_IGNORED_CLOCKS") }),
++        s("PROBE", "flipped-noclock-bot", clock = null, blink = true, script = {
++            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)
++            userWhite = false; newGame(); probeT = Sim.now; pass(1500); play("e2e4"); pass(9000)
++        }, check = { "newGame=" + since("NEW_GAME count") + " app=" + trackerMoves() + " needsNew=" + cnt("NEEDS_NEW_GAME ") + " arrow=" + shownMove() }),
++        s("PROBE", "neednew-noclock-bot-black", clock = null, white = false, blink = true, script = {
++            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); waitMove(); pass(400)
++            val k = moves
++            setPosition(k + listOf("f8c5", "d2d3", "d7d6")); pass(14000)
++            newGame(); probeT = Sim.now; pass(1500); play("d2d4"); pass(1000); waitMove(); pass(500)
++        }, check = { "needsNewBefore=" + tl().count { it.second.startsWith("NEEDS_NEW_GAME ") && it.first < probeT } + " newGame=" + since("NEW_GAME count") + " app=" + trackerMoves() + " needsNewAfter=" + tl().count { it.second.startsWith("NEEDS_NEW_GAME ") && it.first >= probeT } + " arrow=" + shownMove() }),
++        s("PROBE", "flipped-short-game-clock-runs", blink = true, script = {
++            pass(1000); waitMove(); pass(1200); play("e2e4"); pass(900); play("e7e5"); pass(500)
++            userWhite = false; newGame(); running = true; probeT = Sim.now; pass(6000); play("e2e4"); pass(1000); waitMove(); pass(500)
++        }, check = { "newGame=" + since("NEW_GAME count") + " app=" + trackerMoves() + " needsNew=" + cnt("NEEDS_NEW_GAME ") + " arrow=" + shownMove() }),
++        s("PROBE", "repetition-step-forward", blink = true, script = {
++            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f3g1", "c6b8", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(400)
++            val full = moves; val m = left(true); val o = left(false); running = false; myMs = m; oppMs = o
++            setPosition(full.take(2)); pass(1200)
++            for (n in 3..10) { setPosition(full.take(n)); pass(900) }
++            running = true; pass(600); waitMove(); pass(300)
++        }, check = { "moves ok=" + (trackerMoves() == moves) + " app=" + trackerMoves().size + " page=" + moves.size + " pos=" + lastPos() + " needsNew=" + cnt("NEEDS_NEW_GAME ") }),
++        s("PROBE", "estimate-after-pause", clock = 300_000, blink = true, script = {
++            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); play("f1c4"); pass(800)
++            togglePause(); play("f8c5"); pass(20000); play("d2d3"); pass(900); play("d7d6"); pass(20000); play("c2c3"); pass(900)
++            probeT = left(true); myClockHidden = true; play("g8f6"); pass(500); togglePause(); pass(2500)
++        }, check = { "go=" + lastGo() + " realMyClockMs=" + probeT + " est=" + (log().lastOrNull { it.startsWith("CLOCK_ESTIMATED") } ?: "-") }),
++        s("PROBE", "takeback-other-move", blink = true, script = {
++            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); play("f1c4"); pass(900); play("f8c5"); pass(900)
++            setPosition(moves.dropLast(2)); pass(4000); play("f1b5"); pass(900); play("a7a6"); pass(600); waitMove(); pass(300)
++        }, check = { "moves ok=" + (trackerMoves() == moves) + " pos=" + lastPos() + " needsNew=" + cnt("NEEDS_NEW_GAME ") }),
++        // ---- end probes ----
+         // F1: the page scrolls one square while the arrow shows.
+         s("F1", "page-scrolls", script = {
+             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(300)
+diff --git a/verification/replay/src/Game.kt b/verification/replay/src/Game.kt
+index 324413a..ccd552e 100644
+--- a/verification/replay/src/Game.kt
++++ b/verification/replay/src/Game.kt
+@@ -71,6 +71,7 @@ class Game(val spec: Spec, val classes: File, private val dir: File, private val
+     var clockHidden = false
+     /** Only the opponent's clock can't be read (covered or misread). */
+     var oppClockHidden = false
++    var myClockHidden = false
+     private var turnStart = 0L
+     var popup: Triple<String, String, Int>? = null // text, place, id
+     var boardGone = false
+@@ -151,7 +152,7 @@ class Game(val spec: Spec, val classes: File, private val dir: File, private val
+             page.text(12, yBot, small, "Me 1510", white, th.page)
+         }
+         if (spec.clockMs != null && !clockHidden) for (mine in listOf(false, true)) {
+-            if (!mine && oppClockHidden) { region("clock$mine", "hidden") { page.fill(spec.w - (sq * 1.9).toInt(), y(mine, yTop, yBot) - size / 4, spec.w, y(mine, yTop, yBot) + size + size / 4, th.page) }; continue }
++            if ((!mine && oppClockHidden) || (mine && myClockHidden)) { region("clock$mine", "hidden") { page.fill(spec.w - (sq * 1.9).toInt(), y(mine, yTop, yBot) - size / 4, spec.w, y(mine, yTop, yBot) + size + size / 4, th.page) }; continue }
+             val t = clockText(left(mine)); val y = if (mine) yBot else yTop
+             val on = running && (pos.white == userWhite) == mine
+             region("clock$mine", "$t$on") {
+@@ -185,7 +186,7 @@ class Game(val spec: Spec, val classes: File, private val dir: File, private val
+     /** One 200 ms step of the capture loop. */
+     fun tick() {
+         ticks++
+-        val shown = if (spec.clockMs != null && !clockHidden) clockText(left(true)) + (if (oppClockHidden) "" else clockText(left(false))) else ""
++        val shown = if (spec.clockMs != null && !clockHidden) clockText(left(true)) + (if (oppClockHidden) "" else clockText(left(false))) + myClockHidden else ""
+         Sim.advanceTo(Sim.now + 200 + ticks * 7 % 23)
+         drawPage()
+         val key = "${page.version}|$shown|${v.overlayKey()}"
