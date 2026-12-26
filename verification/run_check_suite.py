@@ -25,8 +25,9 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 ROOT = Path("/home/amitava/projects/moodfish-v3")
-REPO = ROOT / "chess-reviewer-moodfish"
-CHESS_GUIDE = ROOT / "chess-guide"
+# A second build beside the usual one (1.6 while 1.5.0 is still tested): APP_REPO and APP_BUILD name its two folders.
+REPO = Path(os.environ.get("APP_REPO") or ROOT / "chess-reviewer-moodfish")
+CHESS_GUIDE = Path(os.environ.get("APP_BUILD") or ROOT / "chess-guide")
 MERGED_MANIFEST = (
     CHESS_GUIDE
     / "overlay-reviewer/app/build/intermediates/merged_manifests/debug"
