@@ -77,6 +77,9 @@ class ChessEngine(
     // Which MaiaQnnServer start belongs to this engine (null = none); teardown may only stop its own.
     @Volatile
     private var aiChipOwner: Long? = null
+    // The new human brain plays this engine's human levels (decided once, at the engine's start, like the AI chip).
+    @Volatile
+    private var newBrainOn = false
     @Volatile
     var currentState: EngineState = EngineState.NOT_RUNNING
         private set
@@ -159,7 +162,14 @@ class ChessEngine(
             val pb = ProcessBuilder(cmd)
             pb.environment()["HOME"] = homeDir.absolutePath
             pb.environment()["XDG_DATA_HOME"] = xdgDataDir.absolutePath
-            val aiChipEnabled = PreferencesManager.isAiChipEnabled(context) || File(context.filesDir, "enable_ai_chip").exists()
+            newBrainOn = NewBrain.isOn(context)
+            if (NewBrain.isInstalled(context)) {
+                pb.environment()["MOODFISH_ALLIE_DIR"] = NewBrain.dir(context).absolutePath
+            }
+            UciLogger.log("NEW_BRAIN on=$newBrainOn installed=${NewBrain.isInstalled(context)}")
+            // The new brain runs on the processor; Maia is only its stand-in then, so the AI chip isn't started for it.
+            val aiChipEnabled = !newBrainOn &&
+                (PreferencesManager.isAiChipEnabled(context) || File(context.filesDir, "enable_ai_chip").exists())
             if (aiChipEnabled) {
                 val (sockPath, owner) = MaiaQnnServer.startOwned(context)
                 aiChipOwner = owner
@@ -298,13 +308,15 @@ class ChessEngine(
      * Per Moodfish spec:
      * - Limited: UCI_LimitStrength true, then UCI_Elo <number>
      * - Full power: UCI_LimitStrength false
-     * - Mode: Calm (default) or Persistent
+     * - Brain: Allie (the new human brain) or Classic; offered only where the new brain is installed
+     * - Mode: Calm (default) or Persistent; no effect with Brain Allie
      * - Board Delay: real hand + detection time (ms), subtracted from wait only
      * - NEVER touch Skill Level
      */
     private fun applyConfigOptionsLocked(out: OutputStreamWriter, config: EngineConfig) {
         val limitOpt = canonicalOptionName("UCI_LimitStrength")
         val eloOpt = canonicalOptionName("UCI_Elo")
+        val brainOpt = canonicalOptionName("Brain")
         val modeOpt = canonicalOptionName("Mode")
         val boardDelayOpt = canonicalOptionName("Board Delay")
 
@@ -314,6 +326,7 @@ class ChessEngine(
             limitOpt?.let { writeLineLocked(out, "setoption name $it value true") }
             eloOpt?.let { writeLineLocked(out, "setoption name $it value ${config.elo}") }
         }
+        brainOpt?.let { writeLineLocked(out, "setoption name $it value ${if (newBrainOn) "Allie" else "Classic"}") }
         modeOpt?.let { writeLineLocked(out, "setoption name $it value ${config.mode.uciValue}") }
         boardDelayOpt?.let { writeLineLocked(out, "setoption name $it value ${BOARD_DELAY_MS.coerceIn(0, 5000)}") }
         lastAppliedConfig = config

@@ -84,6 +84,7 @@ object PreferencesManager {
     private const val KEY_FULL_POWER = "moodfish_full_power"
     private const val KEY_MODE = "moodfish_mode"
     private const val KEY_AI_CHIP = "moodfish_ai_chip"
+    private const val KEY_NEW_BRAIN = "moodfish_new_brain"
     private const val SAVED_GAME_FILE = "active_game.json"
     private const val GAME_LOG_FILE = "game_log.json"
     private const val MAX_LOG_ENTRIES = 100
@@ -129,6 +130,19 @@ object PreferencesManager {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_AI_CHIP, enabled)
+            .apply()
+    }
+
+    /** The new human brain is wanted (default); it plays only where it is installed, see [NewBrain]. */
+    fun isNewBrainWanted(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_NEW_BRAIN, true)
+    }
+
+    fun setNewBrainWanted(context: Context, wanted: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_NEW_BRAIN, wanted)
             .apply()
     }
 
@@ -195,7 +209,7 @@ object PreferencesManager {
             timestampMs = now,
             dateText = dateFmt.format(Date(now)),
             levelLabel = config.displayLabel(),
-            mode = config.mode.uciValue,
+            mode = NewBrain.playStyle(context, config),
             result = result,
             endedBy = endedBy
         )

@@ -273,6 +273,18 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        binding.switchNewBrain.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressUiCallbacks) return@setOnCheckedChangeListener
+            PreferencesManager.setNewBrainWanted(this, isChecked)
+            syncConfigViews(PreferencesManager.getPendingConfig(this))
+            renderStatus(OverlayService.instance?.getCurrentStatus())
+            Toast.makeText(
+                this,
+                if (isChecked) "New brain ON (applies next overlay start)" else "New brain OFF (applies next overlay start)",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+
         binding.switchAiChip.setOnCheckedChangeListener { _, isChecked ->
             if (suppressUiCallbacks) return@setOnCheckedChangeListener
             PreferencesManager.setAiChipEnabled(this, isChecked)
@@ -313,6 +325,18 @@ class MainActivity : AppCompatActivity() {
                 binding.rbModeCalm.isChecked = true
             }
             binding.switchAiChip.isChecked = PreferencesManager.isAiChipEnabled(this)
+            val installed = NewBrain.isInstalled(this)
+            val on = NewBrain.isOn(this)
+            binding.switchNewBrain.isEnabled = installed
+            binding.switchNewBrain.isChecked = on
+            binding.tvNewBrain.text = when {
+                !installed -> "Not on this phone yet: the PC puts it here (0.8 GB). Until then the old brain plays."
+                on -> "Plays, thinks and slips like real people of the level. Calm, Persistent and the AI chip don't matter while it's on."
+                else -> "Off: the old brain plays, with the settings above."
+            }
+            binding.rbModeCalm.isEnabled = !on
+            binding.rbModePersistent.isEnabled = !on
+            binding.switchAiChip.isEnabled = !on
         } finally {
             suppressUiCallbacks = false
         }
@@ -325,7 +349,7 @@ class MainActivity : AppCompatActivity() {
         renderStatus(OverlayService.instance?.getCurrentStatus())
         Toast.makeText(
             this,
-            "${saved.displayLabel()}, ${saved.mode.uciValue} (applies next game)",
+            "${saved.displayLabel()}, ${NewBrain.playStyle(this, saved)} (applies next game)",
             Toast.LENGTH_SHORT
         ).show()
     }
@@ -347,7 +371,7 @@ class MainActivity : AppCompatActivity() {
         if (status == null) {
             binding.tvEngineStatus.text = "Moodfish: not running"
             binding.tvGameStatus.text = "Start the overlay to launch Moodfish (single process tree)."
-            binding.tvLevelStatus.text = "Next game: ${pendingCfg.displayLabel()}, ${pendingCfg.mode.uciValue}"
+            binding.tvLevelStatus.text = "Next game: ${pendingCfg.displayLabel()}, ${NewBrain.playStyle(this, pendingCfg)}"
             binding.tvClockStatus.text = "Clock: —"
             updateProblemBanner(null)
             return
@@ -363,10 +387,10 @@ class MainActivity : AppCompatActivity() {
         binding.tvEngineStatus.text = "Moodfish: $stateWord"
         binding.tvGameStatus.text = "${status.gameStatus} (${status.moveCount} plies)"
         binding.tvLevelStatus.text = if (status.activeConfig == status.pendingConfig) {
-            "${status.activeConfig.displayLabel()}, ${status.activeConfig.mode.uciValue}"
+            "${status.activeConfig.displayLabel()}, ${NewBrain.playStyle(this, status.activeConfig)}"
         } else {
-            "Active game: ${status.activeConfig.displayLabel()}, ${status.activeConfig.mode.uciValue} | " +
-                "Next game: ${status.pendingConfig.displayLabel()}, ${status.pendingConfig.mode.uciValue}"
+            "Active game: ${status.activeConfig.displayLabel()}, ${NewBrain.playStyle(this, status.activeConfig)} | " +
+                "Next game: ${status.pendingConfig.displayLabel()}, ${NewBrain.playStyle(this, status.pendingConfig)}"
         }
         binding.tvClockStatus.text = "Clock: ${status.lastClockSummary}"
         updateProblemBanner(status)
