@@ -1,0 +1,77 @@
+{
+ "serial": "9ee21517",
+ "passed_all": true,
+ "at": "2026-12-26T17:48:26+0530",
+ "weights": false,
+ "steps": {
+  "without the weights": {
+   "ok": true,
+   "help": "Not on this phone yet: the PC puts it here (0.8 GB). Until then the old brain plays.",
+   "switchNewBrain": {
+    "state": true,
+    "knob_pixels": 4918,
+    "words_pixels": 6873
+   },
+   "switchAiChip": {
+    "state": true,
+    "knob_pixels": 4872,
+    "words_pixels": 10154
+   },
+   "rbModeCalm": {
+    "state": true,
+    "words_pixels": 3736
+   },
+   "rbModePersistent": {
+    "state": true,
+    "words_pixels": 2700
+   }
+  },
+  "AI chip tapped off": {
+   "ok": true,
+   "help": "Not on this phone yet: the PC puts it here (0.8 GB). Until then the old brain plays.",
+   "switchNewBrain": {
+    "state": true,
+    "knob_pixels": 4918,
+    "words_pixels": 6873
+   },
+   "switchAiChip": {
+    "state": true,
+    "knob_pixels": 4880,
+    "words_pixels": 10154
+   },
+   "rbModeCalm": {
+    "state": true,
+    "words_pixels": 3736
+   },
+   "rbModePersistent": {
+    "state": true,
+    "words_pixels": 2700
+   }
+  },
+  "AI chip tapped on": {
+   "ok": true,
+   "help": "Not on this phone yet: the PC puts it here (0.8 GB). Until then the old brain plays.",
+   "switchNewBrain": {
+    "state": true,
+    "knob_pixels": 4918,
+    "words_pixels": 6873
+   },
+   "switchAiChip": {
+    "state": true,
+    "knob_pixels": 4872,
+    "words_pixels": 10154
+   },
+   "rbModeCalm": {
+    "state": true,
+    "words_pixels": 3736
+   },
+   "rbModePersistent": {
+    "state": true,
+    "words_pixels": 2700
+   }
+  },
+  "everything else unchanged": {
+   "ok": true
+  }
+ }
+}

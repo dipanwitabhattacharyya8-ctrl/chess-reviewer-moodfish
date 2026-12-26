@@ -1,0 +1,121 @@
+{
+ "serial": "9ee21517",
+ "passed_all": true,
+ "at": "2026-12-26T17:47:53+0530",
+ "weights": true,
+ "steps": {
+  "at the start": {
+   "ok": true,
+   "help": "Plays, thinks and slips like real people of the level. Calm, Persistent and the AI chip don't matter while it's on.",
+   "switchNewBrain": {
+    "state": true,
+    "knob_pixels": 4872,
+    "words_pixels": 6750
+   },
+   "switchAiChip": {
+    "state": true,
+    "knob_pixels": 4878,
+    "words_pixels": 10532
+   },
+   "rbModeCalm": {
+    "state": true,
+    "words_pixels": 3785
+   },
+   "rbModePersistent": {
+    "state": true,
+    "words_pixels": 2765
+   }
+  },
+  "new brain tapped off": {
+   "ok": true,
+   "help": "Off: the old brain plays, with the settings above.",
+   "switchNewBrain": {
+    "state": true,
+    "knob_pixels": 4880,
+    "words_pixels": 6750
+   },
+   "switchAiChip": {
+    "state": true,
+    "knob_pixels": 4872,
+    "words_pixels": 10154
+   },
+   "rbModeCalm": {
+    "state": true,
+    "words_pixels": 3736
+   },
+   "rbModePersistent": {
+    "state": true,
+    "words_pixels": 2700
+   }
+  },
+  "AI chip tapped off": {
+   "ok": true,
+   "help": "Off: the old brain plays, with the settings above.",
+   "switchNewBrain": {
+    "state": true,
+    "knob_pixels": 4880,
+    "words_pixels": 6750
+   },
+   "switchAiChip": {
+    "state": true,
+    "knob_pixels": 4880,
+    "words_pixels": 10154
+   },
+   "rbModeCalm": {
+    "state": true,
+    "words_pixels": 3736
+   },
+   "rbModePersistent": {
+    "state": true,
+    "words_pixels": 2700
+   }
+  },
+  "AI chip tapped on": {
+   "ok": true,
+   "help": "Off: the old brain plays, with the settings above.",
+   "switchNewBrain": {
+    "state": true,
+    "knob_pixels": 4880,
+    "words_pixels": 6750
+   },
+   "switchAiChip": {
+    "state": true,
+    "knob_pixels": 4872,
+    "words_pixels": 10154
+   },
+   "rbModeCalm": {
+    "state": true,
+    "words_pixels": 3736
+   },
+   "rbModePersistent": {
+    "state": true,
+    "words_pixels": 2700
+   }
+  },
+  "new brain tapped on": {
+   "ok": true,
+   "help": "Plays, thinks and slips like real people of the level. Calm, Persistent and the AI chip don't matter while it's on.",
+   "switchNewBrain": {
+    "state": true,
+    "knob_pixels": 4872,
+    "words_pixels": 6750
+   },
+   "switchAiChip": {
+    "state": true,
+    "knob_pixels": 4878,
+    "words_pixels": 10532
+   },
+   "rbModeCalm": {
+    "state": true,
+    "words_pixels": 3785
+   },
+   "rbModePersistent": {
+    "state": true,
+    "words_pixels": 2765
+   }
+  },
+  "everything else unchanged": {
+   "ok": true
+  }
+ }
+}
