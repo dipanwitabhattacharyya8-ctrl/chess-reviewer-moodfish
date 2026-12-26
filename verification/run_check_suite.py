@@ -584,7 +584,7 @@ def test_engine_low_clock_and_restarts(dev: Device, restarts: int, new_brain: bo
                 cases = [
                     ("w", 1500, "e2e4 e7e5"),
                     ("w", 2000, "e2e4 e7e5 g1f3 b8c6"),
-                    ("w", 2400, "d2d4 d7d5 c2c4"),
+                    ("w", 2400, "d2d4 d7d5 c2c4 e7e6"),   # White to move, or the short clock goes to the wrong side
                     ("w", 2500, "e2e4 c7c5 g1f3 d7d6"),
                     ("w", 2800, "e2e4 e7e5 f1c4 g8f6"),
                     ("b", 1500, "e2e4"),

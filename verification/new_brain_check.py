@@ -56,8 +56,8 @@ class Phone:
 
 
 class Engine:
-    def __init__(self, phone: Phone, weights=True, threads: int | None = None):
-        data = phone.app("pwd").strip(); env = f"HOME={data}/files/moodfish_home XDG_DATA_HOME={data}/files/moodfish_home/data"
+    def __init__(self, phone: Phone, weights=True, threads: int | None = None, env: str = ""):
+        data = phone.app("pwd").strip(); env += f" HOME={data}/files/moodfish_home XDG_DATA_HOME={data}/files/moodfish_home/data"
         if weights: env += f" MOODFISH_ALLIE_DIR={data}/files/allie" + (f" MOODFISH_ALLIE_THREADS={threads}" if threads else "")
         self.p = subprocess.Popen([*phone.adb, "shell", "-T", f"run-as {PKG} sh -c '{env} exec {phone.native}/libstockfish.so'"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
         self.q: queue.Queue = queue.Queue(); self.seen: list[str] = []; threading.Thread(target=self._read, daemon=True).start()
@@ -123,8 +123,12 @@ def main() -> int:
     for ms in (2000, 1200, 500, 150): _, took, _, _ = e.go(line[:-1], f"go wtime 30000 btime {ms} winc 0 binc 0"); late.append((ms, round(1000 * took)))
     check("in_time", all(t <= ms + 100 for ms, t in late), allowed_and_taken_ms=late)
     e.send("setoption name SimulateTime value true"); e.new_game(); e.go(line[:2], "go wtime 60000 btime 60000"); pid = next(p for p, n in phone.procs().items() if "liballie_sidecar" in n); phone.app(f"kill -9 {pid}")
-    move, took, mine, _ = e.go(line[:4], "go wtime 58000 btime 58000"); legal = chess.Board(); [legal.push_uci(m) for m in line[:4]]; e.new_game(); _, _, back, _ = e.go([], "go wtime 60000 btime 60000"); names = list(phone.procs().values()); alone = count("libmaia") == 0 and count("liballie_sidecar") == 1
-    check("killed_helper", chess.Move.from_uci(move) in legal.legal_moves and not mine and back and alone, seconds=round(took, 2), back_next_game=back, old_brain_gone_again=alone)
+    move, took, mine, _ = e.go(line[:4], "go wtime 58000 btime 58000"); legal = chess.Board(); [legal.push_uci(m) for m in line[:4]]; e.new_game(); _, _, back, _ = e.go([], "go wtime 60000 btime 60000"); t = time.monotonic()
+    while True:          # Maia takes seconds to load on a phone and leaves once it is loaded
+        names = list(phone.procs().values()); alone = count("libmaia") == 0 and count("liballie_sidecar") == 1; gone = round(time.monotonic() - t, 1)
+        if alone or gone >= 20: break
+        time.sleep(.5)
+    check("killed_helper", chess.Move.from_uci(move) in legal.legal_moves and not mine and back and alone, seconds=round(took, 2), back_next_game=back, old_brain_gone_again=alone, old_brain_gone_after=gone)
     e.send("setoption name UCI_Elo value 2300"); speed: list[float] = []; heats = [phone.heat()]; t0 = time.monotonic(); games = 0; mem = phone.memory()
     while time.monotonic() - t0 < 60 * a.minutes: g = game(e, (600, 0), 120, every=lambda took: speed.append(took[-1])); games += 1; heats.append(phone.heat()); assert not g["illegal"], g
     k = max(1, len(speed) // 5); check("long_run", len(speed) > 0, minutes=a.minutes, games=games, moves=len(speed), ms_first_fifth=round(1000 * st.median(speed[:k])) if speed else None, ms_last_fifth=round(1000 * st.median(speed[-k:])) if speed else None, ms_max=round(1000 * max(speed, default=0)), battery_c=[heat0, *heats], memory_before=mem0, memory_playing=mem, memory_after=phone.memory())
