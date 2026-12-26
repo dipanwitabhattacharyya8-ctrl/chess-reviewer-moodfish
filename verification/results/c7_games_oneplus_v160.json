@@ -1,0 +1,74 @@
+{
+ "serial": "9ee21517",
+ "games": [
+  {
+   "name": "3p0_1500",
+   "elo": 1500,
+   "time_control": "3+0",
+   "user_is_white": true,
+   "plies": 118,
+   "moves": "e2e4 e7e5 f1c4 b8c6 c4f7 e8f7 g1f3 g8f6 d2d4 d8e7 f3g5 f7e8 c2c3 d7d6 d1b3 d6d5 e4d5 e5d4 e1d1 c6a5 b3a4 e7d7 a4a5 b7b6 g5e6 d4c3 a5c3 d7d5 b1d2 c8e6 h1e1 a8d8 b2b3 e8d7 c1b2 f8c5 b3b4 c5e7 e1e2 e6g4 f2f3 g4h5 g2g4 h5e8 a1c1 c7c6 b4b5 d5b5 b2a3 e7a3 c3a3 a7a5 a3e7 d7c8 d1e1 f6d5 e7e6 c8b8 d2c4 b5b4 e1f2 h8f8 c4d6 b4d6 e6d6 d8d6 c1e1 d6d8 e2e6 b6b5 e1b1 h7h6 a2a4 b8b7 a4b5 f8f3 f2g2 c6b5 e6e5 f3c3 b1e1 d5e3 e5e3 c3e3 e1e3 e8c6 g2g3 d8d7 e3e7 d7e7 g3h4 e7d7 h2h3 c6d5 g4g5 b7c7 h4h5 d5c6 h5g6 d7d5 g6h7 c7d6 g5g6 d6e5 h3h4 d5d8 h4h5 b5b4 h7g7 a5a4 g7h6 d8a8 g6g7 c6d5 h6h7 a4a3 h5h6 d5e4",
+   "result": "0-1",
+   "ended": "CHECKMATE",
+   "moodfish_time_s": 109.9,
+   "opp_time_s": 29.5,
+   "wall_s": 226.9,
+   "lost_on_time": false,
+   "missed_moves": 0,
+   "restart_retry_count": 0,
+   "allie_info_warnings": [],
+   "new_brain_lines": [
+    "2026-12-26 15:47:24.030 NEW_BRAIN on=true installed=true"
+   ],
+   "battery_c_before": 31.6,
+   "battery_c_after": 31.3,
+   "battery_c_max": 31.7,
+   "mid_meminfo": {
+    "app_total_pss_kb": 211461,
+    "engine_pss_kb": {
+     "libstockfish.so:8028": 73837,
+     "libsf19_:8083": 160611,
+     "libsf19_:8118": 145112,
+     "liballie_sidecar:8129": 422510
+    },
+    "engine_sum_pss_kb": 802070
+   },
+   "ok": true
+  },
+  {
+   "name": "10p0_2000",
+   "elo": 2000,
+   "time_control": "10+0",
+   "user_is_white": true,
+   "plies": 57,
+   "moves": "e2e4 e7e6 g1f3 d7d5 e4e5 b8c6 d2d4 h7h6 f1b5 c8d7 e1g1 c6a5 b5d7 d8d7 d1d3 c7c5 c2c3 a5c6 c1e3 c5c4 d3c2 a7a6 b2b3 b7b5 a2a4 c4b3 c2b3 a8b8 b1d2 f8e7 a4b5 c6a7 b5b6 a7b5 a1a6 b5c7 a6a7 e7d8 f1b1 d7c6 b6c7 d8c7 a7c7 b8b3 c7c6 g8e7 b1b3 e8g8 c6c7 f8a8 c7e7 g7g6 e3h6 a8a5 f3g5 a5a4 e7e8",
+   "result": "1-0",
+   "ended": "CHECKMATE",
+   "moodfish_time_s": 33.1,
+   "opp_time_s": 14.0,
+   "wall_s": 92.2,
+   "lost_on_time": false,
+   "missed_moves": 0,
+   "restart_retry_count": 0,
+   "allie_info_warnings": [],
+   "new_brain_lines": [
+    "2026-12-26 15:51:30.652 NEW_BRAIN on=true installed=true"
+   ],
+   "battery_c_before": 31.3,
+   "battery_c_after": 31.2,
+   "battery_c_max": 31.3,
+   "mid_meminfo": {
+    "app_total_pss_kb": 217449,
+    "engine_pss_kb": {
+     "libstockfish.so:16935": 66418,
+     "libsf19_:16984": 160533,
+     "libsf19_:16992": 145071,
+     "liballie_sidecar:17003": 759605
+    },
+    "engine_sum_pss_kb": 1131627
+   },
+   "ok": true
+  }
+ ],
+ "all_ok": true
+}

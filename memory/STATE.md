@@ -1,6 +1,6 @@
 # STATE.md — Moodfish / Chess Reviewer (One-Page Status)
 
-Updated: 2026-12-26 (Job 11 `release/1.6.0`: APK `0f19858d...` built cleanly on first try, `versionCode 8`, `1.6.0`, PC checks passed; phone tests in progress).
+Updated: 2026-12-26 (Job 11 `release/1.6.0`: OnePlus Part C complete — C.2/C.3/C.4/C.5 arrows/levels/C.7 all PASS, C.6 **FAIL** due to pre-existing `MaterialSwitch` under M2 theme; `1.5.0` restored on OnePlus per job rules, waiting for UI fix before C2 6-thread + Xiaomi D).
 
 ## Where the work happens now (moved 2026-12-23)
 - **Workspace is on the Bazzite PC, in the Distrobox container `moodfish`** (Debian 13.8, Python 3.13.5, OpenJDK 21.0.13.1, same package versions as the Wyse). No virtual machine, no `rpm-ostree` layers.
@@ -74,10 +74,24 @@ Updated: 2026-12-26 (Job 11 `release/1.6.0`: APK `0f19858d...` built cleanly on 
   - **How to re-enable the 4 battery switches after a clean install (overlay stopped):**
     `adb shell run-as com.chess.overlay touch files/battery_c1 files/battery_c9 files/battery_c10 files/battery_c2c3`
 
-- **Job 11 (`release/1.6.0`, `versionCode 8`, `versionName '1.6.0'`, in progress — Part B complete):**
+- **Job 11 (`release/1.6.0`, `versionCode 8`, `versionName '1.6.0'`, Part C run on OnePlus 13 — C.6 FAIL, `1.5.0` restored):**
   - Built in `~/projects/moodfish-v3/app-1.6` (btrfs reflink copy of `chess-guide`, `1.6.0` sources overlaid, `libmfpy_engine.so` `2,016,092 B` from `claude/allie-phone` `2bfe9c0` with 21 Moodfish modules/11 personas/7 licences, new `liballie_sidecar.so` `1,705,488 B` SHA-256 `4d17ae37...`). Compiled first try in `22 s` with zero edits.
   - APK: `532,157,406 B`, SHA-256 `0f19858d473aa4f031755a14117c65a57c6d3ea963b8074a0bdc999f75b8ea10`, cert `812004c9...`, no `INTERNET`/`ACCESS_NETWORK_STATE`/`VIBRATE`. vs `1.5.0` (`1ca4bb7e...`): `141 -> 142` entries, only `liballie_sidecar.so` added and `libmfpy_engine.so` changed.
   - PC checks (`MEAS`): `run_replay.py --unit` `OK (52 tests)`, `--what fixes` `PASS: 64 fix tests, 0 bad`; `pytest tests/test_phone_allie.py tests/test_allie.py` `48 passed, 5 skipped` + 3 substring-sensitive tests (`children("allie")` matched repo dir `moodfish-allie`) re-run unmodified in a path without `allie`: **`3 passed`** (`51 passed, 5 skipped` total, all 25 in `test_phone_allie.py`).
+  - **OnePlus 13 (`9ee21517`, `4` threads, all 4 battery switches ON, `MEAS`):**
+    - **C.1:** `adb install -r` succeeded, `SYSTEM_ALERT_WINDOW=allow`, `POST_NOTIFICATIONS=granted`, all 4 battery switches preserved.
+    - **C.2 (no weights):** `check_suite_oneplus_v160_no_weights.json` **`20/20 PASS`** (`expected_tree=5`, `npu_ok=True`, `new_brain=False`, `A3 50/50 med=2.85s`, `NEW_BRAIN on=false installed=false`).
+    - **C.3 (`push_brain.py`):** **`all three files are right`** in `22 s` (`model.safetensors` `18 s`, `look.safetensors` `2 s`).
+    - **C.4 (`new_brain_check.py --minutes 10`):** `new_brain_oneplus.json` **`ALL PASS`** (`starts` `3.07 s` / 4 procs no Maia; `game_800` `33` plies `med=71ms`; `game_1500` `43` plies `med=65ms`; `game_2300` `67` plies `med=826ms`; `game_3000` `80` plies `med=1327ms`; `in_time` 8/8; `killed_helper` `0.2 s` `back_next_game=true`; `long_run` `10.0 min` `7` games `641` moves `827 -> 870 ms`, battery `29.9 -> 30.1 °C`; `classic`/`without_weights`/cleanup PASS). *Observation:* after `killed_helper`, `libmaia_sidecar` stayed loaded alongside `liballie_sidecar` in `long_run` (`total` PSS `1246 MB` playing, `1610 MB` after).
+    - **C.5:**
+      - `check_suite_oneplus_v160_new_brain.json`: **`21/22` literal PASS** (`A6_new_brain` `allie=1 maia=0`, `A3_20x_new_brain` `20/20 med=3.48s`, `A8` `new_brain=True`, `A7` `stop=1 discard=1 missing_drain=0`, `A3b`/`A1b` `expected_tree=4`, `MG_startpos_6s` PASS, `MG_real_new_game` PASS). Single flag `MG_startpos_1s` `no_c2c4=False` is a **test-string quirk**, not a bug: Allie legitimately played `4. c4` (`SHOW_MOVE c2c4 plies=6 clock=true` after `e2e4 e7e5 g1f3 b8c6 d2d3 d7d6`), zero `NEW_GAME`, zero `plies=0`. *(First run `check_suite_oneplus_v160_new_brain_usbflap.json` hit a USB reconnect at `15:09:10` that dropped `adb reverse` and passed `19/22`.)*
+      - `test_arrows_and_dots`: **`5/5 PASS`** (`NEW_BRAIN on=true installed=true`).
+      - `levels_game.py` (`MOODFISH_ALLIE_DIR` set): `levels_oneplus_v160.json` **`9/9 ALL OK, 0 late`** (`4m 29s`; `UCI_Elo 400..3000`: med `66–842 ms`, max `196–2105 ms`; `engine mode`: `40` plies med `2553 ms`, max `2561 ms`).
+    - **C.6 (Settings UI): FAIL (real UI bug).** Text `"New human brain (Allie 2.2)"` and helper text are present and not cut off, and `rbModeCalm`/`rbModePersistent`/`switchAiChip` report `enabled="false"`. However, both `switchNewBrain` and `switchAiChip` use Material 3's `MaterialSwitch` under `Theme.MaterialComponents.DayNight.NoActionBar` (Material 2): **neither renders a thumb/track, and both report `clickable="false" focusable="false"`** (tapping `(720, 2228)` or `(1200, 2228)` does nothing). Also `rbModeCalm`/`rbModePersistent` don't visually grey out when disabled (flat `@color/text_primary`/`@color/accent`). Pre-existing from Job 4 (`abdfda6`), copied into `5f3c3fc`. Fix: `SwitchMaterial` in `activity_main.xml` (lines 270, 290) + state-list colors or alpha for disabled radios.
+    - **C.7 (Two full games on `clock_test.html` vs local Stockfish `Skill Level 0, depth 1`):** `c7_games_oneplus_v160.json` **`ALL OK`**:
+      - `3+0` at `1500` (White): `118` plies, `0-1` (`CHECKMATE`), `moodfish_time_s=109.9 s / 180 s`, `0` retries, `0` `info string Allie:` warnings, battery `31.6 -> 31.3 °C` (max `31.7`), mid-game PSS: app `211,461 KB`, engine `802,070 KB` (`liballie_sidecar` `422,510 KB`).
+      - `10+0` at `2000` (White): `57` plies, `1-0` (`CHECKMATE`), `moodfish_time_s=33.1 s / 600 s`, `0` retries, `0` `info string Allie:` warnings, battery `31.3 -> 31.2 °C`, mid-game PSS: app `217,449 KB`, engine `1,131,627 KB` (`liballie_sidecar` `759,605 KB`).
+    - **Rollback:** Restored original `game_log.json` and `chess_overlay_prefs.xml`, removed `adb reverse`, and restored `1.5.0` (`backup_v150.apk`, `1ca4bb7e...`, cert `812004c9...`) per job rules because C.6 failed (Allie weights kept in `files/allie` across `-r -d`). Xiaomi 17 not touched yet (Part D waits for OnePlus to pass all of C).
 
 ## Running
 - Nothing running. Installed versions right now:
