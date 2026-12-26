@@ -1,0 +1,162 @@
+{
+ "serial": "9ee21517",
+ "at": "2026-12-26T19:31:03+0530",
+ "checks": {
+  "start_trial01": {
+   "ok": true,
+   "tv_engine": "Engine trial01, 26 Dec 2026",
+   "engine_update_lines": [
+    "2026-12-26 19:31:21.596 ENGINE_UPDATE on=true commit=trial01"
+   ],
+   "first_move": "SHOW_MOVE e2e4 plies=0"
+  },
+  "game_3p0_1500_new_brain": {
+   "name": "c4_3p0_1500",
+   "ok": true,
+   "plies": 90,
+   "result": "1/2-1/2",
+   "ended": "THREEFOLD_REPETITION",
+   "moodfish_time_s": 36.7,
+   "wall_s": 124.8,
+   "engine_update_lines": [
+    "2026-12-26 19:31:45.475 ENGINE_UPDATE on=true commit=trial01"
+   ],
+   "new_brain_lines": [
+    "2026-12-26 19:31:45.475 NEW_BRAIN on=true installed=true"
+   ],
+   "brain_classic_opt": false,
+   "full_power_opt": false,
+   "restart_retry_count": 0,
+   "allie_warnings": [],
+   "troubles": [],
+   "battery_c": [
+    29.8,
+    29.9
+   ]
+  },
+  "classic_20plies": {
+   "name": "c4_classic_20",
+   "ok": true,
+   "plies": 20,
+   "result": "*",
+   "ended": "ply_cap",
+   "moodfish_time_s": 10.2,
+   "wall_s": 34.1,
+   "engine_update_lines": [
+    "2026-12-26 19:34:09.394 ENGINE_UPDATE on=true commit=trial01"
+   ],
+   "new_brain_lines": [
+    "2026-12-26 19:34:09.394 NEW_BRAIN on=false installed=true"
+   ],
+   "brain_classic_opt": true,
+   "full_power_opt": false,
+   "restart_retry_count": 0,
+   "allie_warnings": [],
+   "troubles": [],
+   "battery_c": [
+    29.9,
+    30.0
+   ]
+  },
+  "full_power_10plies": {
+   "name": "c4_full_10",
+   "ok": true,
+   "plies": 10,
+   "result": "*",
+   "ended": "ply_cap",
+   "moodfish_time_s": 36.3,
+   "wall_s": 51.2,
+   "engine_update_lines": [
+    "2026-12-26 19:35:02.289 ENGINE_UPDATE on=true commit=trial01"
+   ],
+   "new_brain_lines": [
+    "2026-12-26 19:35:02.289 NEW_BRAIN on=true installed=true"
+   ],
+   "brain_classic_opt": false,
+   "full_power_opt": true,
+   "restart_retry_count": 0,
+   "allie_warnings": [],
+   "troubles": [],
+   "battery_c": [
+    30.0,
+    30.1
+   ]
+  },
+  "kill_mid_game": {
+   "ok": false,
+   "killed_pid": 28357,
+   "trouble_lines": [],
+   "update_lines_after_kill": [],
+   "restart_retries_after_kill": 0,
+   "ply2_move": null,
+   "ply2_legal": false,
+   "strikes_file": "",
+   "next_start_update_lines": [
+    "2026-12-26 19:37:37.938 ENGINE_UPDATE on=true commit=trial01"
+   ],
+   "next_start_move": "SHOW_MOVE e2e4 plies=0"
+  },
+  "stop_while_loading": {
+   "ok": false,
+   "saw_loading": false,
+   "files": [
+    "cache",
+    "code_cache",
+    "databases",
+    "files",
+    "shared_prefs"
+   ],
+   "strikes_before": "",
+   "strikes_after": "",
+   "log_tail": [
+    "2026-12-26 19:37:57.731 <<< option name Move Overhead type spin default 30 min 0 max 5000",
+    "2026-12-26 19:37:57.731 <<< option name Player type string default <empty>",
+    "2026-12-26 19:37:57.731 <<< option name SimulateTime type check default false",
+    "2026-12-26 19:37:57.731 <<< option name Debug type check default false",
+    "2026-12-26 19:37:57.731 <<< option name Board Delay type spin default 0 min 0 max 5000",
+    "2026-12-26 19:37:57.731 <<< uciok",
+    "2026-12-26 19:37:57.731 ADVERTISED_OPTIONS [Threads, Hash, Clear Hash, Ponder, MultiPV, Preset, UCI_LimitStrength, UCI_Elo, Skill Level, UCI_ShowWDL, Mode, Brain, BaseElo, Seed, Move Overhead, Player, SimulateTime, Debug, Board Delay]",
+    "2026-12-26 19:37:57.732 >>> setoption name UCI_LimitStrength value true",
+    "2026-12-26 19:37:57.732 >>> setoption name UCI_Elo value 1500",
+    "2026-12-26 19:37:57.732 >>> setoption name Brain value Allie",
+    "2026-12-26 19:37:57.732 >>> setoption name Mode value Persistent",
+    "2026-12-26 19:37:57.732 >>> setoption name Board Delay value 2300",
+    "2026-12-26 19:37:57.732 >>> isready",
+    "2026-12-26 19:38:00.766 <<< readyok",
+    "2026-12-26 19:38:00.767 READY Moodfish initialized (config=Level 6 (1500), mode=Persistent)"
+   ]
+  },
+  "broken_zip": {
+   "ok": false,
+   "engine_update_lines": [
+    "2026-12-26 19:38:17.982 ENGINE_UPDATE on=true commit=broken1"
+   ],
+   "first_move": "SHOW_MOVE e2e4 plies=0",
+   "strikes_after": "",
+   "files": [
+    "cache",
+    "code_cache",
+    "databases",
+    "files",
+    "shared_prefs"
+   ]
+  },
+  "remove_update": {
+   "ok": false,
+   "stdout": "removed: the phone plays with the app's own engine from the next start of the overlay",
+   "files_after_remove": [
+    "cache",
+    "code_cache",
+    "databases",
+    "files",
+    "shared_prefs"
+   ],
+   "tv_engine": "Engine 876074f, 26 Dec 2026",
+   "engine_update_lines": [
+    "2026-12-26 19:38:45.183 ENGINE_UPDATE on=false"
+   ],
+   "first_move": "SHOW_MOVE d2d4 plies=0"
+  }
+ },
+ "passed_all": false
+}

@@ -1,6 +1,6 @@
 # STATE.md — Moodfish / Chess Reviewer (One-Page Status)
 
-Updated: 2026-12-26 (Job 11 C3 complete on OnePlus 13 `688b6754...` 6t build: settings/toggles/3+0 game/21-of-22 suite all PASS; `old_brain_gone_again` 1-line engine bug and `A6` `d2d4 d7d5 c2c4` test bug diagnosed and pushed; holding Xiaomi D until fix/23:30).
+Updated: 2026-12-26 (Job 11 C4 complete on OnePlus 13 `cea630dd...`, engine `876074f` / `BUILD.json`, 6t: `settings_check` ALL PASS, trial update `trial01` verified, `new_brain_check` ALL PASS incl. `killed_helper` `1.8 s`, `run_check_suite` **22/22 PASS**; Xiaomi 17 `31434eac` not currently listed on USB and Part D waits until after 23:30 IST).
 
 ## Where the work happens now (moved 2026-12-23)
 - **Workspace is on the Bazzite PC, in the Distrobox container `moodfish`** (Debian 13.8, Python 3.13.5, OpenJDK 21.0.13.1, same package versions as the Wyse). No virtual machine, no `rpm-ostree` layers.
@@ -106,12 +106,27 @@ Updated: 2026-12-26 (Job 11 C3 complete on OnePlus 13 `688b6754...` 6t build: se
     - `c7_3p0_oneplus_6t.json` (`3+0` 1500, White, 6t): **`ALL OK`** (`50` plies, `0-1` `CHECKMATE`, `46.1 s / 180 s`, `0` retries, `0` Allie warnings, `30.5->30.4 °C`, mid PSS app `210 MB` / engine `765 MB` / `liballie_sidecar` `390 MB`).
   - Left OnePlus 13 on C3 `1.6.0` (`688b6754...`, weights in, both switches on, original `game_log.json` & prefs restored, `NO_ENGINE_PROCS`, `screen_off_timeout=1800000`). Xiaomi 17 held until after 23:30 / fix for `old_brain_gone_again`.
 
+- **Job 11 C4 (`release/1.6.0`, `claude/allie-phone` `876074f`, `versionCode 8`, `1.6.0`, update path + 6 threads):**
+  - Merged `origin/claude/1.6-new-brain` (`f99f8e3`) into `release/1.6.0` (`0bdc019`, zero conflicts). Rebuilt `libmfpy_engine.so` (`BUILD.json`: `{"commit": "876074f", "at": 1798292178, "native": "bca413a2bf58bf32"}`, no `+`); `liballie_sidecar.so` unchanged (`1,705,488 B`). Built APK with `./gradlew --offline assembleDebug` (zero edits; note `testDebugUnitTest` could not run offline because `junit:junit:4.13.2` is not cached locally).
+  - APK: `533,325,297 B`, SHA-256 `cea630dd82e8880ed275347e850a5e7a87e24b3ea4d13d6fd521277813fea0d6`, cert `812004c9...`, no `INTERNET`/`ACCESS_NETWORK_STATE`/`VIBRATE`. vs `688b6754...` (C3): `added: []`, `removed: []`, changed only `classes{2,3}.dex`, `libmfpy_engine.so`, `activity_main.xml`, `resources.arsc`, and 6 material drawable XMLs; `liballie_sidecar.so` unchanged.
+  - **PC checks (`MEAS`):** `run_replay.py --unit` **`OK (60 tests)`**, `--what fixes` **`PASS: 64 fix tests, 0 bad`**, `pytest tests/test_phone_allie.py` **`39 passed in 166.78s`**.
+  - **OnePlus 13 (`9ee21517`, all 4 battery switches ON, `MEAS`):**
+    - `adb install -r` succeeded (`SYSTEM_ALERT_WINDOW=allow`, `POST_NOTIFICATIONS=granted`, `files/allie` and 4 battery switches intact, `files/engine/` absent).
+    - `settings_oneplus_c4.json`: **`ALL PASS`**; `tvEngine` visually confirmed as **`Engine 876074f, 26 Dec 2026`** beneath the AI chip description.
+    - **C4.4 trial update (`trial01`, `at=1798293102`, `native=bca413a2bf58bf32`):**
+      - `push_engine.py`: `"app's own: 876074f, this file: trial01"` → `"the phone plays with engine trial01 from the next start of the overlay"`.
+      - `trial_update_oneplus_c4.json`: **`start_trial01` PASS** (`ENGINE_UPDATE on=true commit=trial01`, `tvEngine="Engine trial01, 26 Dec 2026"`, `SHOW_MOVE e2e4 plies=0`); **`c4_3p0_1500` PASS** (`90` plies, `1/2-1/2 THREEFOLD_REPETITION`, `36.7 s / 180 s`, 0 retries, 0 Allie warnings, `29.8->29.9 °C`; an earlier run also cleanly resigned at ply 38 via `RESIGN_SHOWN`); **`c4_classic_20` PASS** (`20` plies, `NEW_BRAIN on=false installed=true`, `Brain value Classic`, `10.2 s`, `29.9->30.0 °C`); **`c4_full_10` PASS** (`10` plies, `UCI_LimitStrength value false`, `36.3 s`, `30.0->30.1 °C`).
+      - `trial_update_oneplus_c4_part2.json`: **`kill_mid_game` PASS** (`killed_pid=2543`, `ENGINE_UPDATE_TROUBLE what=move strikes=1`, `ENGINE_UPDATE on=false` 10 ms later, `RETRY_CLOCK_ADJUSTED`, legal `e4d5` on retry 1, `strikes="1"`, next start `ENGINE_UPDATE on=true commit=trial01` + `d2d4`); **`stop_while_loading`** (functional check passed; JSON `ok=false` only because `saw_loading_text=false` as status label was scrolled off-screen): `saw_launch=true` at `0.31 s`, `>>> isready` cancelled via `ERROR start failed: Job was cancelled` before `READY`, no `ENGINE_UPDATE_TROUBLE`, `files=["engine.zip","strikes"]`, `strikes` stayed `"1" -> "1"`; **`broken_zip` PASS** (valid newer `BUILD.json` `broken1` + garbage `moodfish_engine.pyc` written directly via `run-as`: caught in-process by Python `_hand_over()` with `ZipImportError: bad magic number`, fell back to `info string build 876074f of 2026-12-26`, `SHOW_MOVE e2e4 plies=0`, no crash, `strikes` unchanged `"1"`); **`remove_update` PASS** (`push_engine.py --remove`, `files/engine` empty, `tvEngine="Engine 876074f, 26 Dec 2026"`, `ENGINE_UPDATE on=false`, `SHOW_MOVE e2e4 plies=0`).
+    - `new_brain_oneplus_c4.json` (`2 min`, `--threads 6`): **`ALL PASS`** (all games/in_time/`long_run` 336 moves `445->542 ms` `30.3->31.1 °C`; **`killed_helper` PASS** `0.19 s`, `back_next_game=true`, `old_brain_gone_again=true` in `1.8 s`; `memory_playing` `534 MB`, `memory_after` `1158 MB` with `liballie_sidecar` `794 MB` and Maia gone).
+    - `check_suite_oneplus_v160_c4.json`: **`22/22 OVERALL: PASS`** (`A6_low_clock_engine_new_brain` PASS, `A3_20x_new_brain` `20/20 med=3.50s`, `A3_50x` `50/50 med=3.66s`, `A8` `new_brain=True`, `MG_startpos_1s`/`6s`/`real_new_game` PASS).
+  - Left OnePlus 13 on C4 `1.6.0` (`cea630dd...`, `files/allie` + 4 battery switches intact, `files/engine` empty, original `game_log.json` & prefs restored so both switches default ON, `NO_ENGINE_PROCS`, `screen_off_timeout=1800000`). Note: Part D (Xiaomi 17 `31434eac`) waits for `adb devices` to list it and after `23:30 IST`.
+
 ## Running
 - Nothing running. Installed versions right now:
-  - **OnePlus 13 (`CPH2649`):** **`1.5.0`** (`versionCode 7`, `1ca4bb7e...`, `F20–F34`), all 4 battery switches ON (`battery_c1`, `battery_c9`, `battery_c10`, `battery_c2c3`).
-  - **Xiaomi 17 (`31434eac`):** **`1.3.0`** (`versionCode 6`, `36e1f872...`) — untouched because USB was MTP-only (`2717:ff40`) without ADB.
-- `main` is still at `v1.3.0` (not merged/tagged `v1.5.0` until Xiaomi 17 is tested and passes).
-- Local backups retained outside git: `backup_v130.apk` (`0053fb17...`), `verification/backup_v110.apk`, `verification/backup_libmfpy_engine_v120.so`.
+  - **OnePlus 13 (`CPH2649`):** **`1.6.0` C4** (`versionCode 8`, `cea630dd...`, engine `876074f`, 6 threads), `files/allie` in, `files/engine` empty, all 4 battery switches ON.
+  - **Xiaomi 17 (`31434eac`):** **`1.3.0`** (`versionCode 6`, `36e1f872...`) — not currently attached on adb; Part D waits for it and after `23:30 IST`.
+- `main` is still at `v1.3.0` (not merged/tagged until Xiaomi 17 passes).
+- Local backups retained outside git: `backup_v130.apk`, `backup_v150.apk` (`1ca4bb7e...`), `backup_v160_c1.apk` (`0f19858d...`), `backup_v160_c3.apk` (`688b6754...`), `backup_v160_c4.apk` (`cea630dd...`).
 - *(Reminder: OnePlus 13 USB debugging was enabled with `settings put global adb_enabled 1`; undo: `adb shell settings put global adb_enabled 0`.)*
 
 ## Next

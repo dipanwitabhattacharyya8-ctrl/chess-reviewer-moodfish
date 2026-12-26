@@ -1,0 +1,122 @@
+{
+ "serial": "9ee21517",
+ "at": "2026-12-26T19:39:52+0530",
+ "checks": {
+  "kill_mid_game": {
+   "ok": true,
+   "matched_before_kill": "MOVE_OPP ",
+   "killed_pid": 2543,
+   "trouble_lines": [
+    "2026-12-26 19:40:19.497 ENGINE_UPDATE_TROUBLE what=move strikes=1"
+   ],
+   "update_lines": [
+    "2026-12-26 19:40:14.140 ENGINE_UPDATE on=true commit=trial01",
+    "2026-12-26 19:40:19.507 ENGINE_UPDATE on=false"
+   ],
+   "restart_retries_after_kill": 1,
+   "ply2_move": "e4d5",
+   "ply2_legal": true,
+   "strikes_file": "1",
+   "after_kill_tail": [
+    "2026-12-26 19:40:19.752 <<< option name UCI_Elo type spin default 2500 min 400 max 3000",
+    "2026-12-26 19:40:19.752 <<< option name Skill Level type spin default 20 min 0 max 20",
+    "2026-12-26 19:40:19.752 <<< option name UCI_ShowWDL type check default false",
+    "2026-12-26 19:40:19.752 <<< option name Mode type combo default Calm var Calm var Persistent",
+    "2026-12-26 19:40:19.752 <<< option name Brain type combo default Allie var Allie var Classic",
+    "2026-12-26 19:40:19.752 <<< option name BaseElo type spin default 2500 min 0 max 3000",
+    "2026-12-26 19:40:19.752 <<< option name Seed type spin default 0 min 0 max 2147483647",
+    "2026-12-26 19:40:19.752 <<< option name Move Overhead type spin default 30 min 0 max 5000",
+    "2026-12-26 19:40:19.752 <<< option name Player type string default <empty>",
+    "2026-12-26 19:40:19.752 <<< option name SimulateTime type check default false",
+    "2026-12-26 19:40:19.752 <<< option name Debug type check default false",
+    "2026-12-26 19:40:19.752 <<< option name Board Delay type spin default 0 min 0 max 5000",
+    "2026-12-26 19:40:19.752 <<< uciok",
+    "2026-12-26 19:40:19.753 ADVERTISED_OPTIONS [Threads, Hash, Clear Hash, Ponder, MultiPV, Preset, UCI_LimitStrength, UCI_Elo, Skill Level, UCI_ShowWDL, Mode, Brain, BaseElo, Seed, Move Overhead, Player, SimulateTime, Debug, Board Delay]",
+    "2026-12-26 19:40:19.753 >>> setoption name UCI_LimitStrength value true",
+    "2026-12-26 19:40:19.754 >>> setoption name UCI_Elo value 2600",
+    "2026-12-26 19:40:19.754 >>> setoption name Brain value Allie",
+    "2026-12-26 19:40:19.754 >>> setoption name Mode value Persistent",
+    "2026-12-26 19:40:19.754 >>> setoption name Board Delay value 2300",
+    "2026-12-26 19:40:19.754 >>> isready",
+    "2026-12-26 19:40:22.139 <<< readyok",
+    "2026-12-26 19:40:22.140 READY Moodfish initialized (config=Level 9 (2600), mode=Persistent)",
+    "2026-12-26 19:40:22.140 RETRY_CLOCK_ADJUSTED elapsed=2708ms newActual=596292ms newReported=594292ms",
+    "2026-12-26 19:40:22.140 >>> position startpos moves e2e4 d7d5",
+    "2026-12-26 19:40:22.141 >>> go wtime 594292 btime 598000 winc 0 binc 0",
+    "2026-12-26 19:40:22.379 CLOCK_OCR top=[Opponent (Black) 9:58] -> opp=598000ms('9:58') | bot=[You (White) 9:56] -> my=596000ms('9:56') | strips=top(966..1173) bot(2613..2820)",
+    "2026-12-26 19:40:22.817 <<< info depth 12 score cp 59 time 641 pv e4d5 d8d5 g1f3 c8g4 f1e2 b8c6 e1g1 e8c8 b1c3 d5f5 h2h3 g4f3 e2f3 c6d4",
+    "2026-12-26 19:40:22.817 <<< bestmove e4d5",
+    "2026-12-26 19:40:22.818 SHOW_MOVE e4d5 plies=2 clock=true",
+    "2026-12-26 19:40:22.818 OVERLAY_REVIEW move=e4d5 from=e4 to=d5 resigned=false autoShow=true"
+   ],
+   "next_start_update_lines": [
+    "2026-12-26 19:40:43.563 ENGINE_UPDATE on=true commit=trial01"
+   ],
+   "next_start_move": "SHOW_MOVE d2d4 plies=0"
+  },
+  "stop_while_loading": {
+   "ok": false,
+   "saw_launch": true,
+   "saw_loading_text": false,
+   "t_launch_s": 0.31,
+   "files": [
+    "engine.zip",
+    "strikes"
+   ],
+   "strikes_before": "1",
+   "strikes_after": "1",
+   "ui_statuses": [
+    "Single Moodfish process tree (~440\u2013485 MB RAM). First readyok waits up to 2 min for Maia-3 to load. No internet permission is included.",
+    "2026-12-26 19:27 | Level 6 (1500) | New brain | Opponent won (resignation)&#10;2026-12-26 15:22 | Level 6 (1500) | New brain | Opponent won (resignation)&#10;2026-12-21 23:55 | Level 6 (1500) | Persistent | Opponent won (time out)&#10;2026-12-21 23:54 | Level 6 (1500) | Persistent | Opponent won (time out)&#10;2026-12-20 18:37 | Level 6 (1500) | Persistent | Moodfish won (checkmate)&#10;2026-12-20 18:33 | Level 6 (1500) | Persistent | Moodfish won (checkmate)&#10;2026-12-20 18:24 | Level 6 (1500) | Persistent | Moodfish won (checkmate)&#10;2026-12-20 18:19 | Level 6 (1500) | Persistent | Moodfish won (checkmate)&#10;2026-12-20 18:16 | Level 6 (1500) | Persistent | Moodfish won (checkmate)&#10;2026-12-20 16:56 | Level 6 (1500) | Persistent | Moodfish won (checkmate)&#10;2026-12-20 15:43 | Level 6 (1500) | Persistent | Draw (manual fix)&#10;2026-12-20 15:43 | Level 6 (1500) | Persistent | Moodfish won (time out)"
+   ],
+   "log_lines": [
+    "2026-12-26 19:41:04.452 <<< option name Brain type combo default Allie var Allie var Classic",
+    "2026-12-26 19:41:04.452 <<< option name BaseElo type spin default 2500 min 0 max 3000",
+    "2026-12-26 19:41:04.452 <<< option name Seed type spin default 0 min 0 max 2147483647",
+    "2026-12-26 19:41:04.452 <<< option name Move Overhead type spin default 30 min 0 max 5000",
+    "2026-12-26 19:41:04.452 <<< option name Player type string default <empty>",
+    "2026-12-26 19:41:04.452 <<< option name SimulateTime type check default false",
+    "2026-12-26 19:41:04.452 <<< option name Debug type check default false",
+    "2026-12-26 19:41:04.452 <<< option name Board Delay type spin default 0 min 0 max 5000",
+    "2026-12-26 19:41:04.452 <<< uciok",
+    "2026-12-26 19:41:04.453 ADVERTISED_OPTIONS [Threads, Hash, Clear Hash, Ponder, MultiPV, Preset, UCI_LimitStrength, UCI_Elo, Skill Level, UCI_ShowWDL, Mode, Brain, BaseElo, Seed, Move Overhead, Player, SimulateTime, Debug, Board Delay]",
+    "2026-12-26 19:41:04.453 >>> setoption name UCI_LimitStrength value true",
+    "2026-12-26 19:41:04.453 >>> setoption name UCI_Elo value 1500",
+    "2026-12-26 19:41:04.453 >>> setoption name Brain value Allie",
+    "2026-12-26 19:41:04.453 >>> setoption name Mode value Persistent",
+    "2026-12-26 19:41:04.453 >>> setoption name Board Delay value 2300",
+    "2026-12-26 19:41:04.454 >>> isready",
+    "2026-12-26 19:41:06.384 ERROR start failed: Job was cancelled",
+    "2026-12-26 19:41:06.993 KILL_ORPHAN_CHILD pid=5838 rootPid=5734",
+    "2026-12-26 19:41:06.995 KILL_ORPHAN_CHILD pid=5825 rootPid=5734",
+    "2026-12-26 19:41:06.995 KILL_ORPHAN_CHILD pid=5812 rootPid=5734"
+   ]
+  },
+  "broken_zip": {
+   "ok": true,
+   "relevant_lines": [
+    "2026-12-26 19:41:23.769 ENGINE_UPDATE on=true commit=broken1",
+    "2026-12-26 19:41:23.948 <<< moodfish: the engine in /data/user/0/com.chess.overlay/files/engine/engine.zip doesn't start (ZipImportError: module load failed: bad magic number in 'moodfish_engine': b'NOT '); the app's own plays",
+    "2026-12-26 19:41:23.968 <<< info string build 876074f of 2026-12-26"
+   ],
+   "first_move": "SHOW_MOVE e2e4 plies=0",
+   "strikes_after": "1",
+   "files": [
+    "engine.zip",
+    "strikes"
+   ]
+  },
+  "remove_update": {
+   "ok": true,
+   "stdout": "removed: the phone plays with the app's own engine from the next start of the overlay",
+   "files_after_remove": [],
+   "tv_engine": "Engine 876074f, 26 Dec 2026",
+   "engine_update_lines": [
+    "2026-12-26 19:41:50.627 ENGINE_UPDATE on=false",
+    "2026-12-26 19:41:50.829 <<< info string build 876074f of 2026-12-26"
+   ],
+   "first_move": "SHOW_MOVE e2e4 plies=0"
+  }
+ },
+ "passed_all": false
+}

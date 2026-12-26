@@ -88,3 +88,4 @@
 - 2026-12-26 | The settings show which engine plays (commit and day), and `push_engine.py` tries a zip on the phone before putting it in place | The owner doesn't check by hand; a broken zip must not get as far as a game.
 - 2026-12-26 | `run_check_suite.py` A6: the 2.4 s case is `d2d4 d7d5 c2c4 e7e6` | With Black to move the short clock went to the wrong side.
 - 2026-12-26 | `new_brain_check.py` `killed_helper` waits up to 20 s for the old brain to leave | Maia takes seconds to load on a phone and leaves only once it is loaded.
+- 2026-12-26 | Keep `1.6.0` C4 (`cea630dd...`, engine `876074f`) on OnePlus 13 after full C4 pass (`22/22` check suite, `new_brain_check` ALL PASS incl. `killed_helper` `1.8 s`, trial update `trial01` verified); hold Xiaomi D until `31434eac` is listed and after `23:30 IST` | Verified both Kotlin `ENGINE_UPDATE_TROUBLE` fallback on mid-game `kill -9` and Python `_hand_over()` in-process fallback on a corrupt `moodfish_engine.pyc`.
