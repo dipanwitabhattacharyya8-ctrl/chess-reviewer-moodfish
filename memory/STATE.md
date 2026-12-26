@@ -1,6 +1,6 @@
 # STATE.md — Moodfish / Chess Reviewer (One-Page Status)
 
-Updated: 2026-12-26 (Job 10 / Job 9 complete on OnePlus 13 with `1.5.0` `versionCode 7` + F20–F34 + all 4 battery switches ON; Xiaomi 17 unreachable in MTP-only mode `2717:ff40` so `main` untouched & untagged).
+Updated: 2026-12-26 (Job 11 `release/1.6.0`: APK `0f19858d...` built cleanly on first try, `versionCode 8`, `1.6.0`, PC checks passed; phone tests in progress).
 
 ## Where the work happens now (moved 2026-12-23)
 - **Workspace is on the Bazzite PC, in the Distrobox container `moodfish`** (Debian 13.8, Python 3.13.5, OpenJDK 21.0.13.1, same package versions as the Wyse). No virtual machine, no `rpm-ostree` layers.
@@ -73,6 +73,11 @@ Updated: 2026-12-26 (Job 10 / Job 9 complete on OnePlus 13 with `1.5.0` `version
   - **Battery run (`battery_run.py --switch all`, unplugged on OnePlus 13):** **STILL TO DO** (skipped tonight per Job 10; does not hold the release back once Xiaomi passes).
   - **How to re-enable the 4 battery switches after a clean install (overlay stopped):**
     `adb shell run-as com.chess.overlay touch files/battery_c1 files/battery_c9 files/battery_c10 files/battery_c2c3`
+
+- **Job 11 (`release/1.6.0`, `versionCode 8`, `versionName '1.6.0'`, in progress — Part B complete):**
+  - Built in `~/projects/moodfish-v3/app-1.6` (btrfs reflink copy of `chess-guide`, `1.6.0` sources overlaid, `libmfpy_engine.so` `2,016,092 B` from `claude/allie-phone` `2bfe9c0` with 21 Moodfish modules/11 personas/7 licences, new `liballie_sidecar.so` `1,705,488 B` SHA-256 `4d17ae37...`). Compiled first try in `22 s` with zero edits.
+  - APK: `532,157,406 B`, SHA-256 `0f19858d473aa4f031755a14117c65a57c6d3ea963b8074a0bdc999f75b8ea10`, cert `812004c9...`, no `INTERNET`/`ACCESS_NETWORK_STATE`/`VIBRATE`. vs `1.5.0` (`1ca4bb7e...`): `141 -> 142` entries, only `liballie_sidecar.so` added and `libmfpy_engine.so` changed.
+  - PC checks (`MEAS`): `run_replay.py --unit` `OK (52 tests)`, `--what fixes` `PASS: 64 fix tests, 0 bad`; `pytest tests/test_phone_allie.py tests/test_allie.py` `48 passed, 5 skipped` + 3 substring-sensitive tests (`children("allie")` matched repo dir `moodfish-allie`) re-run unmodified in a path without `allie`: **`3 passed`** (`51 passed, 5 skipped` total, all 25 in `test_phone_allie.py`).
 
 ## Running
 - Nothing running. Installed versions right now:
