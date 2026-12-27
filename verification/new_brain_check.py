@@ -57,9 +57,15 @@ class Phone:
         return dict({n: round(v) for n, v in pss.items() if v}, total=round(sum(pss.values())), available=int(free[1]) // 1024 if free else None)
 
 
+INSTALLED = False
+
+
 class Engine:
     def __init__(self, phone: Phone, weights=True, threads: int | None = None, env: str = ""):
-        data = phone.app("pwd").strip(); env += f" HOME={data}/files/moodfish_home XDG_DATA_HOME={data}/files/moodfish_home/data"
+        data = phone.app("pwd").strip()
+        if INSTALLED:          # the engine installed with "Update engine", started as the app starts it
+            folder = f"{data}/files/engine/" + phone.app("cat files/engine/current").strip(); env += f" MOODFISH_APP=1 MOODFISH_ENGINE_DIR={phone.native} MOODFISH_ENGINE_ZIP={folder}/engine.zip MOODFISH_UPDATE_DIR={folder}"
+        env += f" HOME={data}/files/moodfish_home XDG_DATA_HOME={data}/files/moodfish_home/data"
         if weights: env += f" MOODFISH_ALLIE_DIR={data}/files/allie" + (f" MOODFISH_ALLIE_THREADS={threads}" if threads else "")
         self.p = subprocess.Popen([*phone.adb, "shell", "-T", f"run-as {PKG} sh -c '{env} exec {phone.native}/libstockfish.so'"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
         self.q: queue.Queue = queue.Queue(); self.seen: list[str] = []; threading.Thread(target=self._read, daemon=True).start()
@@ -108,7 +114,8 @@ def game(e: Engine, clock: tuple[int, int], plies: int, every=None) -> dict:
 
 
 def main() -> int:
-    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("--serial", required=True); a.add_argument("--out", type=Path, required=True); a.add_argument("--minutes", type=float, default=10); a.add_argument("--threads", type=int); a.add_argument("--plies", type=int, default=80); a = a.parse_args()
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("--serial", required=True); a.add_argument("--out", type=Path, required=True); a.add_argument("--minutes", type=float, default=10); a.add_argument("--threads", type=int); a.add_argument("--plies", type=int, default=80); a.add_argument("--installed", action="store_true", help="the engine now installed in files/engine, with its own bin/"); a = a.parse_args()
+    global INSTALLED; INSTALLED = a.installed
     phone = Phone(a.serial); res: dict = {}; checks: dict[str, bool] = {}
 
     def check(name: str, ok, **details): checks[name] = bool(ok); res[name] = dict(ok=bool(ok), **details); print("PASS" if ok else "FAIL", name, json.dumps(details)[:600], flush=True)
@@ -118,6 +125,9 @@ def main() -> int:
     e = Engine(phone, threads=a.threads); lines, s = e.begin("UCI_LimitStrength value true", "UCI_Elo value 1500", "Mode value Persistent", "SimulateTime value true")
     names = list(phone.procs().values()); count = lambda x: sum(x in n for n in names)              # noqa: E731
     check("starts", any(x.startswith("option name Brain ") for x in lines) and count("liballie_sidecar") == 1 and count("libmaia") == 0, seconds=round(s, 2), processes=len(names), names=[n.split("/")[-1][:40] for n in names])
+    if INSTALLED:
+        own = [n for n in names if "/files/engine/" in n and "/bin/liballie_sidecar" in n]
+        check("own_helper_through_linker", own and all(n.split()[0].endswith("linker64") for n in own), found=own)
     for level, clock in ((800, (300, 0)), (1500, (60, 0)), (2300, (180, 2)), (3000, (600, 0))):
         e.send(f"setoption name UCI_Elo value {level}"); g = game(e, clock, a.plies); check(f"game_{level}", g["plies"] >= 12 and not g["illegal"] and g["new_brain"] == g["plies"], clock=clock, **g)
     line = "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 d2d3 f8c5 c2c3 d7d6 e1g1 e8g8 f1e1 a7a6 a2a4 h7h6 h2h3 c5a7".split(); e.send("setoption name SimulateTime value false"); e.new_game(); late = []
