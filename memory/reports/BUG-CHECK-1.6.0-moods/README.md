@@ -63,6 +63,9 @@ of their own: G4, G12, G15, G17 to G21, G23.
 - OnePlus, 30 minutes: 12 games, 349 moves, 177 arrows. No illegal arrow, no crash, memory, threads and open files steady.
 - Stop, start and double start, app killed in a game, landscape, takeback, own flag at 0:00, tile, Moods switch in a game.
 - 153 replayed games with 0 unexplained differences; the app's own 71 unit and 66 fix tests pass.
+- The engine's own tests at `cf2180a`: 1,332 pass, 19 skipped. They need four things, or up to ten fail without a fault in the engine:
+  Stockfish 19 in front of Debian's 17.1 (`test_review_patterns`), Maia in the project folder (`test_h4_same_seed...`), the Python of
+  `.venv-allie` (`test_whole_games_as_on_the_pc`), and no other job holding `~/heavy-run.lock` (`test_partial_rmtree_failure...`).
 - 100,259 legal moves compared with python-chess; 1,051,366 games of moods stay within their limits.
 - No move, result or name in any file or in Android's log; no internet permission.
 - Cheap phones: it works on a Motorola g54, slower. Numbers, the GPU question and a suggestion: [cheap-phones.md](cheap-phones.md).

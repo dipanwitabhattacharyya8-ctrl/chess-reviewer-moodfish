@@ -39,8 +39,8 @@ app `28db13b` and engine `cf2180a`, and compared with the OnePlus 13 and the Xia
 | 3000 | 2.24 s for 1,040 positions | 1.50 s for 1,120 positions |
 
 The OnePlus 13 and the Xiaomi 17 keep their 6 threads. The engine with the patch passed the arrow and clock test on the Motorola.
-On the PC, `tests/test_phone_allie.py` has 33 passes and 6 fails, the same six with and without the patch
-(`test_whole_games_as_on_the_pc`); I haven't found out why. Run that file again before using the patch.
+On the PC, `tests/test_phone_allie.py` passes completely with and without the patch, 39 of 39. (`MOODFISH_ALLIE_PYTHON` must be the Python
+in `moodfish/project/.venv-allie`; with another one the six `test_whole_games_as_on_the_pc` fail.)
 
 It fits the engine repository at `cf2180a`: `git apply cheap-phones-engine.patch`. It is in no branch there.
 
