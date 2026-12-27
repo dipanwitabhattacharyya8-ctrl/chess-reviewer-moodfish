@@ -70,7 +70,10 @@ class ClockReader {
 
     // Matches H:MM:SS, MM:SS.d, M:SS, MM:SS (tolerant to spaces around ':')
     private val hmsRegex = Regex("""(?<!\d)(\d{1,2})\s*:\s*([0-5]\d)\s*:\s*([0-5]\d)(?!\d)""")
-    private val msRegex = Regex("""(?<!\d)(\d{1,2})\s*:\s*([0-5]\d)(?:\s*\.\s*(\d{1,2}))?(?!\d)""")
+    // Not a part of a longer row of numbers: "0:00:000" is not 0:00.
+    private val msRegex = Regex("""(?<!\d)(?<!\d:)(\d{1,2})\s*:\s*([0-5]\d)(?:\s*\.\s*(\d{1,2}))?(?!\d|:\d)""")
+    /** A 1 read as a small L or a capital i, as in "l0:00": read as 0:00 it would end the game on time. */
+    private val oneReadAsLetter = Regex("""(?<![A-Za-z])[Il|](?=[0-9:])|(?<=[0-9:])[Il|](?![A-Za-z])""")
 
     /**
      * Synchronously crops only the narrow top and bottom strips around the board so the caller
@@ -211,6 +214,7 @@ class ClockReader {
             .replace(';', ':')
             .replace('；', ':')
             .replace('：', ':')
+            .replace(oneReadAsLetter, "1")
     }
 
     private fun parseMsMatch(m: MatchResult): Pair<Long, Boolean>? {
