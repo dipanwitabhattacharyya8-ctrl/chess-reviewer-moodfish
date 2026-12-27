@@ -321,8 +321,10 @@ class Device:
 
     def new_brain_on(self) -> bool:
         """1.6: what the app itself said at its latest engine start."""
-        said = re.findall(r"NEW_BRAIN on=(\w+)", self.read_log())
-        return bool(said) and said[-1] == "true"
+        said = re.findall(r"ENGINE_STARTED [^\n]*brain=(\w+)", self.read_log())
+        if said:
+            self.brain_said = said[-1]   # the log is forgotten between tests, what the engine said holds
+        return getattr(self, "brain_said", "") == "OK"
 
     def expected_tree_size(self) -> int:
         # The new brain (1.6): launcher + liballie_sidecar.so + 2x sf19, no Maia.
@@ -1084,16 +1086,18 @@ def test_app_flow(dev: Device) -> List[Dict]:
             rem_after_stop=rem_after_stop,
         ))
     else:
-        zero_a2, rem_a2 = dev.wait_zero_engine_procs(8.0)
+        # 2.0 tries the engine again when a start fails (LAST-APP.md section 4), so it comes up; 1.6 stayed down.
+        ok_a2_ready, _ = dev.wait_for_log("READY Moodfish initialized", 0, 60.0)
         dev.stop_overlay()
-        dev.wait_zero_engine_procs(5.0)
+        zero_a2, rem_a2 = dev.wait_zero_engine_procs(8.0)
         results.append({
             "name": "A2_kill_during_startup_no_hang",
-            "passed": bool(killed_startup) and ok_a2_err and zero_a2,
+            "passed": bool(killed_startup) and ok_a2_err and ok_a2_ready and zero_a2,
             "details": [
                 f"killed_startup_pid={killed_startup}",
                 f"error_logged={ok_a2_err}",
-                f"zero_procs={zero_a2}",
+                f"started_again={ok_a2_ready}",
+                f"zero_procs_after_stop={zero_a2}",
                 f"leftover={len(rem_a2)}",
             ],
         })
@@ -1108,7 +1112,7 @@ def test_app_flow(dev: Device) -> List[Dict]:
         dev.sh("run-as", PKG, "kill", "-STOP", str(pids_a2b[0]))
     dev.open_url(f"{BASE_URL}?tc=10+0&my=0:12.0&opp=0:30.0&ts={int(time.time() * 1000)}_a2b", 1.0)
     ok_a2b, chunk_a2b = dev.wait_for_log("SHOW_MOVE", l_a2b, 75.0)
-    ng_to = "WARN newGame timed out/EOF; restarting" in chunk_a2b
+    ng_to = bool(re.search(r"ENGINE_ENDED what=hung [^\n]*at=newgame", chunk_a2b))
     ng_kill_root = "KILL_ROOT_SIGKILL" in chunk_a2b
     ng_launch = "LAUNCH " in chunk_a2b
     dev.stop_overlay()

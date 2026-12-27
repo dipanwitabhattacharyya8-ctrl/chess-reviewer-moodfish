@@ -2,6 +2,7 @@
 """Verify indication arrows, OverlayArrowMask (S1), legal-move dot filter, Black orientation, and stash recovery."""
 import argparse
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -10,6 +11,8 @@ from pathlib import Path
 from app_events import AppEvents, old_files_left
 
 ADB = "/home/amitava/projects/moodfish-v3/.build-tools/android-sdk/platform-tools/adb"
+if not Path(ADB).exists():          # outside the box
+    ADB = shutil.which("adb") or ADB
 SERIAL = ""  # --serial; no default, or a run could land on the owner's own phone
 PKG = "com.chess.overlay"
 BASE = "http://127.0.0.1:8765/clock_test.html"
