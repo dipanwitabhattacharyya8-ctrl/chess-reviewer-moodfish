@@ -134,6 +134,11 @@ class ScreenBoardTracker(
     private var lastLogEntryId: String? = null
     @Volatile
     private var needsNewGame = false
+    /** G10: the engine's last move didn't fit the board. Shown like an engine that gave none: red, and a tap asks again. */
+    @Volatile
+    private var moveRejected = false
+
+    private fun shown(state: EngineState) = if (moveRejected && state == EngineState.READY) EngineState.NOT_RUNNING else state
     @Volatile
     private var gameOver = false
     @Volatile
@@ -423,6 +428,7 @@ class ScreenBoardTracker(
     /** R6: no engine gave a move. Starts one again, and asks for the move of this turn on the next matching picture. */
     fun askAgain() {
         UciLogger.log("USER_ASKS_AGAIN")
+        moveRejected = false
         trackerScope.launch {
             if (!engine.startEngine(activeConfig)) return@launch
             lastGameStatus = "Asking again…"
@@ -537,7 +543,7 @@ class ScreenBoardTracker(
     }
 
     fun getCurrentStatus(): TrackerStatus = TrackerStatus(
-        engineState = engine.currentState,
+        engineState = shown(engine.currentState),
         activeConfig = activeConfig,
         pendingConfig = pendingConfig,
         moveCount = moveList.size,
@@ -555,7 +561,7 @@ class ScreenBoardTracker(
     private fun emitStatus(engineStateOverride: EngineState? = null) {
         onStatusChanged(
             TrackerStatus(
-                engineState = engineStateOverride ?: engine.currentState,
+                engineState = shown(engineStateOverride ?: engine.currentState),
                 activeConfig = activeConfig,
                 pendingConfig = pendingConfig,
                 moveCount = moveList.size,
@@ -2158,6 +2164,7 @@ class ScreenBoardTracker(
         history.addLast(snap)
         moveList.clear()
         lookBackTail.clear()
+        moveRejected = false
         return if (newEngineGame) {
             val cfg = activeConfig
             gameActiveAtMs = System.currentTimeMillis()
@@ -2228,6 +2235,7 @@ class ScreenBoardTracker(
 
     private fun recordMoveAndSnapshot(uci: String, snapshot: BoardSnapshot) {
         gameActiveAtMs = System.currentTimeMillis()
+        moveRejected = false
         moveList.add(uci.lowercase())
         currentSnapshot = snapshot
         history.addLast(snapshot)
@@ -2284,6 +2292,7 @@ class ScreenBoardTracker(
         }
 
         val gen = evaluationGeneration.incrementAndGet()
+        moveRejected = false
         // F25: the clocks were already read in this turn (a look back, a resume). The time between two reads of one turn says
         // nothing about an increment, and a wrong one stays for the rest of the game.
         val readBefore = myTurnStartedAtMs > 0L
@@ -2443,7 +2452,8 @@ class ScreenBoardTracker(
             if (fromPiece == null || fromPiece.isUpperCase() != userIsWhite) {
                 UciLogger.log("REJECT_BAD_ARROW move=${result.bestMoveUci} from=${result.from} piece=${fromPiece ?: "EMPTY"} userIsWhite=$userIsWhite")
                 onFault?.invoke("MOVE_DOES_NOT_FIT why=no_own_piece_there plies=${movesSoFar.size}")
-                lastGameStatus = "Needs a new game"
+                moveRejected = true
+                lastGameStatus = "Moodfish's move didn't fit the board. Tap the bubble to ask again."
                 emitStatus()
                 return@launch
             }

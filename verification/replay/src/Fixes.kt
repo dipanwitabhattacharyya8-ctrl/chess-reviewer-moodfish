@@ -704,33 +704,28 @@ object Fixes {
             pass(1000); for (m in listOf("f2f3", "e7e5", "g2g4", "d8h4")) { play(m); pass(550) }
             lookBack(2, 1500); pass(3000)
         }, check = { val g = v.gameLog(); if (g.startsWith("Opponent won/checkmate") && !g.contains("|")) null else "Game Log: $g" }),
-        // G10: engine returns a move from an empty square; app must enter real needsNewGame state with red bubble.
-        s("G10", "bad-arrow-move", clock = null, blink = true, noBase = "Gemini bug check",
-            engine = { seed, quick ->
-                object : EngineScript {
-                    private val inner = ThinkingEngine(seed, quick)
-                    private var fired = false
-                    override fun onGo(position: String, go: String): List<Pair<Long, String>> {
-                        val n = position.substringAfter("moves ", "").split(" ").count { it.isNotEmpty() }
-                        if (!fired && n == 2) { fired = true; return listOf(150L to "bestmove e5e6") }
-                        return inner.onGo(position, go)
-                    }
+        // G10: the game is still followed, so no new game is asked for: the bubble is red and a tap on it asks again.
+        s("G10a", "impossible-move-from-the-engine", clock = null, blink = true, noBase = LAST,
+            engine = { seed, quick -> object : EngineScript {
+                private val inner = ThinkingEngine(seed, quick)
+                private var fired = false
+                override fun onGo(position: String, go: String): List<Pair<Long, String>> {
+                    val n = position.substringAfter("moves ", "").split(" ").count { it.isNotEmpty() }
+                    if (!fired && n == 2) { fired = true; return listOf(150L to "bestmove e5e6") }
+                    return inner.onGo(position, go)
                 }
-            },
+            } },
             script = {
-                pass(1000); line("e2e4", "e7e5"); pass(1500)
+                pass(1000); line("e2e4", "e7e5"); pass(3000)
+                known = listOf(v.get(v.bubble, "bubbleState").toString(), shownMove().toString())
+                v.service.javaClass.getDeclaredMethod("onBubbleClicked").apply { isAccessible = true }.invoke(v.service)
+                Sim.drain(); waitMove(5000); pass(500)
             },
             check = {
-                val nng = v.get(v.tracker, "needsNewGame")
-                val status = v.get(v.tracker, "lastGameStatus")
-                val bv = v.get(v.service, "bubbleView")
-                val bState = bv?.let { v.get(it, "bubbleState")?.toString() }
-                when {
-                    log().none { it.startsWith("REJECT_BAD_ARROW ") } -> "bad move was not rejected: ${log().takeLast(6)}"
-                    nng != true -> "status='$status' but needsNewGame=$nng bubbleState=$bState"
-                    bState != "PROBLEM" -> "needsNewGame=true but bubbleState=$bState (expected PROBLEM)"
-                    else -> null
-                }
+                val now = v.get(v.bubble, "bubbleState").toString()
+                if (known != listOf("PROBLEM", "null")) "after the impossible move the bubble and arrow were $known"
+                else if (now != "MOVE_READY" || trackerMoves() != moves) "after the tap: bubble $now, arrow ${shownMove()}, app has ${trackerMoves()}"
+                else null
             }),
         // F33: the owner starts the next game right after the result was first read, or leaves the page and starts it later.
         s("F33", "quick-rematch", blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code", script = {
@@ -1114,6 +1109,34 @@ object Fixes {
                 else -> null
             }
         }),
+        // G10: engine returns a move from an empty square; app must enter real needsNewGame state with red bubble.
+        s("G10", "bad-arrow-move", clock = null, blink = true, noBase = "x",
+            engine = { seed, quick ->
+                object : EngineScript {
+                    private val inner = ThinkingEngine(seed, quick)
+                    private var fired = false
+                    override fun onGo(position: String, go: String): List<Pair<Long, String>> {
+                        val n = position.substringAfter("moves ", "").split(" ").count { it.isNotEmpty() }
+                        if (!fired && n == 2) { fired = true; return listOf(150L to "bestmove e5e6") }
+                        return inner.onGo(position, go)
+                    }
+                }
+            },
+            script = {
+                pass(1000); line("e2e4", "e7e5"); pass(1500)
+            },
+            check = {
+                val nng = v.get(v.tracker, "needsNewGame")
+                val status = v.get(v.tracker, "lastGameStatus")
+                val bv = v.get(v.service, "bubbleView")
+                val bState = bv?.let { v.get(it, "bubbleState")?.toString() }
+                when {
+                    log().none { it.startsWith("REJECT_BAD_ARROW ") } -> "bad move was not rejected: ${log().takeLast(6)}"
+                    nng != true -> "status='$status' but needsNewGame=$nng bubbleState=$bState"
+                    bState != "PROBLEM" -> "needsNewGame=true but bubbleState=$bState (expected PROBLEM)"
+                    else -> null
+                }
+            }),
         s("S4", "first-move-taken-back", white = false, blink = true, noBase = "x", script = {
             pass(1000); play("e2e4"); pass(1500); waitMove(); pass(3000); setPosition(emptyList()); pass(3500); play("d2d4"); pass(5000); waitMove(6000); pass(300)
         }, check = { newGameFound() }),
