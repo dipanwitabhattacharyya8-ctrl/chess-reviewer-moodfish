@@ -777,6 +777,22 @@ object Fixes {
         s("R7a", "increment-of-2-is-learned", clock = 180_000, inc = 2_000, blink = true, noBase = LAST, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5", "d2d3", "d7d6", "c2c3", "a7a6"); waitMove(); pass(500)
         }, check = { learnedIncrement(2) }),
+        // R8: S3a and S3b with a check that can pass (theirs returns the text "null" when all is well).
+        s("R8b", "next-game-white-clock-already-runs", blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(20000)
+            boardGone = true; pass(1500); newGame(); running = true; pass(2500); boardGone = false; pass(4000); waitMove(6000); pass(300)
+            play("d2d4"); pass(900); play("d7d5"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("R8c", "next-game-as-black-white-clock-already-runs", white = false, blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); pass(20000)
+            boardGone = true; pass(1500); newGame(); running = true; pass(2500); boardGone = false; pass(6000)
+            play("d2d4"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        // R8's other side: the start position looked back at while the game's clock runs on is no new game.
+        s("R8a", "start-looked-back-at-while-the-clock-runs", blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(20000); markNow()
+            lookBack(6, 8000); pass(3000)
+        }, check = { if (newGames() != mark) "a new game was started from a look back at the start" else newGameFound() }),
         s("R3a", "opening-position-during-an-unfinished-game", blink = true, noBase = LAST, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(20_000); markNow()
             val k = moves; running = false; setPosition(listOf("d2d4")); pass(3000); setPosition(k); pass(3000)

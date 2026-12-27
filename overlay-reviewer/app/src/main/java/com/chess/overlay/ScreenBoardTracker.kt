@@ -151,6 +151,9 @@ class ScreenBoardTracker(
     private var lastClockWasEstimate = false
     /** F28: how many plies were played at that reading. */
     private var lastClockPlies = 0
+    /** R8: both clocks as last seen while the board showed the game, also on the opponent's turn. */
+    @Volatile
+    private var seenClocks: Pair<Long, Long>? = null
     /** R7: since the last clock reading the board was out of sight, or moves came as a pair or were taken back. */
     private var clockGapTainted = false
     private var boardUnseenSinceMs = 0L
@@ -692,6 +695,7 @@ class ScreenBoardTracker(
                 // 0:00 clock loss detection (fires even on ply 1 when both clocks are visible and one is 0:00 while the other is > 0)
                 val clk = clockReader.readStrips(strips)
                 resultGate?.onClocksRead(clk, ofCheckedFrame = worth != null)
+                if (clk.bothFound && moveList.size == gameMoves) seenClocks = clk.myClockMs!! to clk.oppClockMs!!
                 if (!resultLoggedForCurrentGame && clk.bothFound) {
                     val myZero = clk.myClockMs == 0L && clk.myRawText.contains("0:00")
                     val oppZero = clk.oppClockMs == 0L && clk.oppRawText.contains("0:00")
@@ -1056,7 +1060,12 @@ class ScreenBoardTracker(
                     } else {
                         // Not 1 legal move away from prev.board (e.g. endgame or mid-game false startpos)
                         if (clkReading.bothFound) {
-                            if (!clockReset) {
+                            // R8: the next game's first clock already runs, so neither clock is at the start any more.
+                            val another = !clockReset && clocksOfAnotherGame(clkReading.myClockMs!!, clkReading.oppClockMs!!,
+                                StartposGuard("tracked", userIsWhite, moverIsWhite, clockInitialMs, clockIncMs, seenClocks?.first ?: myLastClockMs, seenClocks?.second ?: oppLastClockMs, lastMyClockElapsedMs), startOrientation)
+                            if (another) {
+                                UciLogger.log("NEW_GAME_OTHER_CLOCKS prevMy=${myLastClockMs} currMy=${clkReading.myClockMs} prevOpp=${oppLastClockMs} currOpp=${clkReading.oppClockMs} init=$clockInitialMs")
+                            } else if (!clockReset) {
                                 if (!startposClocksHeld(clkReading, clockInitialMs)) {
                                     midGameStartposFirstSeenMs = 0L
                                     midGameStartposLogged = false
@@ -2039,6 +2048,7 @@ class ScreenBoardTracker(
         lastClockReadAtMs = 0L
         lastClockWasEstimate = false
         lastClockPlies = 0
+        seenClocks = null
         clockGapTainted = false
         incrementSeenMs = 0L
         lastClockSummary = "No clock read yet"
@@ -2253,6 +2263,7 @@ class ScreenBoardTracker(
                 lastClockWasEstimate = estimate != null
                 lastClockReadAtMs = System.currentTimeMillis()
                 lastClockPlies = movesSoFar.size
+                seenClocks = myMs to oppMs
                 clockGapTainted = false
                 if (estimate != null || wasEstimate) {
                     incrementSeenMs = 0L // no increment is learned from an estimate
