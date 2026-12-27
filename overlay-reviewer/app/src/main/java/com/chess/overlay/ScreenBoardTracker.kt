@@ -11,6 +11,7 @@ import android.media.projection.MediaProjection
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -62,6 +63,7 @@ class ScreenBoardTracker(
         private const val OWN_TURN_STILL_MS = 1_500L
         private const val INCREMENT_UNSEEN_MS = 1_000L
         private const val INCREMENT_AGREE_MS = 1_500L
+        private const val MAX_LOOP_RESTARTS = 3
         private const val STILL_AFTER_MS = 1_200L // a running clock changes the picture more often than this
         private const val BOARD_NOT_FOUND_SCANS = 10
         private const val FRAME_STATS_INTERVAL_MS = 60_000L
@@ -70,7 +72,9 @@ class ScreenBoardTracker(
 
     private val trackerJob = SupervisorJob()
     // Must stay off Dispatchers.Main: stop() uses runBlocking { scanMutex.withLock ... } (CHECK.md §B).
-    private val trackerScope = CoroutineScope(Dispatchers.Default + trackerJob)
+    private val trackerScope = CoroutineScope(Dispatchers.Default + trackerJob + CoroutineExceptionHandler { where, t -> onTrackerFault(where[Job], t) })
+    /** R11: when the reading loop was last started again after an error. */
+    private val loopRestarts = ArrayDeque<Long>()
     private val scanMutex = Mutex()
     private val evaluationGeneration = AtomicLong(0L)
 
@@ -274,7 +278,25 @@ class ScreenBoardTracker(
             null
         )
 
+        startPollLoop(0L)
+
+        frameStatsJob = trackerScope.launch {
+            while (isActive) {
+                repeat(6) {
+                    delay(FRAME_STATS_INTERVAL_MS / 6)
+                    AppExits.mainThreadStuck()?.let { line ->
+                        Events.add(line)
+                        onFault?.invoke(line)
+                    }
+                }
+                logFrameStats()
+            }
+        }
+    }
+
+    private fun startPollLoop(waitMs: Long) {
         pollJob = trackerScope.launch {
+            delay(waitMs)
             while (isActive) {
                 delay(POLL_INTERVAL_MS)
                 try {
@@ -289,19 +311,24 @@ class ScreenBoardTracker(
                 }
             }
         }
+    }
 
-        frameStatsJob = trackerScope.launch {
-            while (isActive) {
-                repeat(6) {
-                    delay(FRAME_STATS_INTERVAL_MS / 6)
-                    AppExits.mainThreadStuck()?.let { line ->
-                        Events.add(line)
-                        onFault?.invoke(line)
-                    }
-                }
-                logFrameStats()
-            }
-        }
+    /**
+     * R11: an error nobody caught, such as an Error rather than an Exception, would end the app. It is noted, and the reading
+     * loop, if it was the one, starts again: at most [MAX_LOOP_RESTARTS] times a minute, later if it keeps failing.
+     */
+    private fun onTrackerFault(job: Job?, t: Throwable) {
+        framesErrors.incrementAndGet()
+        val line = "TRACKER_FAULT why=${AppExits.where(t)}"
+        Log.e(TAG, "Unexpected error: ${AppExits.where(t)}")
+        Events.add(line)
+        onFault?.invoke(line)
+        if (job !== pollJob) return
+        val nowMs = System.currentTimeMillis()
+        loopRestarts.addLast(nowMs)
+        while (loopRestarts.size > MAX_LOOP_RESTARTS + 1) loopRestarts.removeFirst()
+        val waitMs = if (loopRestarts.size > MAX_LOOP_RESTARTS) (loopRestarts.first() + 60_000L - nowMs).coerceAtLeast(0L) else 0L
+        startPollLoop(waitMs)
     }
 
     private fun logFrameStats() {

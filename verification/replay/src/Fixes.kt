@@ -143,6 +143,21 @@ object Fixes {
         return if (go.contains("winc ${secs * 1000} binc ${secs * 1000}")) null else "the increment of $secs s was not learned: $go"
     }
 
+    /** Lets the app's own reading loop run for [ms]; its first [errors] looks for a picture throw an Error. */
+    private fun Game.loopErrors(errors: Int, ms: Long): Int {
+        var calls = 0
+        // The replay steps the app itself and has stopped its loop: start it for this part.
+        if (!(v.get(v.tracker, "pollJob") as kotlinx.coroutines.Job).isActive) {
+            v.tracker.javaClass.getDeclaredMethod("startPollLoop", Long::class.java).apply { isAccessible = true }.invoke(v.tracker, 0L)
+        }
+        android.media.ImageReader.source = java.util.function.Supplier { if (++calls <= errors) throw AssertionError("test fault"); null }
+        val end = Sim.now + ms
+        while (Sim.now < end) { Sim.advanceTo(Sim.now + 200); Sim.drain() }
+        android.media.ImageReader.source = java.util.function.Supplier { null }
+        if (errors == 0 || errors == 1) (v.get(v.tracker, "pollJob") as kotlinx.coroutines.Job).cancel()
+        return calls
+    }
+
     /** F34: a clock ran out at [shownAt]; the loss on time must be in the Game Log within 5 s. */
     private fun Game.timeOut(): String? = resultWithin(5000) ?: if (log().none { it.startsWith("CLOCK_ZERO_TIMEOUT ") }) "no CLOCK_ZERO_TIMEOUT line" else null
 
@@ -800,6 +815,15 @@ object Fixes {
             play("f1c4"); pass(900); play("f8c5"); pass(800); waitMove(); pass(400); play("d2d3"); pass(900); play("d7d6"); pass(900); waitMove()
             running = false; popup = Triple("White won by resignation", "top", 1); pass(8000)
         }, check = { val g = v.gameLog(); if (g.startsWith("Moodfish won/resignation") && !g.contains("|")) null else "Game Log: $g" }),
+        // R11: an Error in the reading loop (here from asking for a picture) is noted and the loop starts again.
+        s("R11a", "error-in-the-reading-loop", blink = true, noBase = LAST, script = {
+            pass(1000); val calls = loopErrors(1, 2000)
+            if (calls < 3) error("after one error the reading loop asked for a picture only ${calls} times in 2 s")
+            pass(1000); line("e2e4", "e7e5"); waitMove()
+        }, check = { newGameFound() }),
+        s("R11b", "error-again-and-again-in-the-reading-loop", blink = true, noBase = LAST, script = {
+            pass(1000); seenMoving = loopErrors(1000, 30_000); shownAt = loopErrors(0, 70_000).toLong()
+        }, check = { if (seenMoving !in 2..4) "$seenMoving restarts in 30 s of errors" else if (shownAt < 100) "the reading loop did not come back: $shownAt looks in 70 s" else null }),
         s("R3a", "opening-position-during-an-unfinished-game", blink = true, noBase = LAST, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(20_000); markNow()
             val k = moves; running = false; setPosition(listOf("d2d4")); pass(3000); setPosition(k); pass(3000)
