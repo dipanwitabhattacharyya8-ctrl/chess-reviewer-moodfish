@@ -1,12 +1,9 @@
 package com.chess.overlay
 
-import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
-import android.util.Log
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -33,25 +30,15 @@ data class DetectedBoard(
     val medianOddBg: Int
 )
 
-data class MidGameReconstruction(
-    val board: Map<String, Char>,
-    val userIsWhite: Boolean,
-    val sideToMoveIsWhite: Boolean,
-    val avgScore: Float,
-    val themeName: String
-)
-
 class BoardVisionEngine {
 
     companion object {
-        private const val TAG = "BoardVisionEngine"
         private const val PATCH_N = 20
         private const val PATCH_LEN = PATCH_N * PATCH_N
         private const val DEFAULT_LUMA_THRESHOLD = 138f
         private const val OCC_FG_THRESHOLD = 0.10f
         private const val PIXEL_FG_DIFF_THRESHOLD = 36
         private const val PIXEL_SILHOUETTE_DIFF_THRESHOLD = 32
-        private const val MIN_MIDGAME_THEME_SCORE = 0.78f
     }
 
     private data class PieceTemplate(
@@ -60,8 +47,6 @@ class BoardVisionEngine {
     )
 
     private val activeTemplates = mutableMapOf<Char, MutableList<PieceTemplate>>()
-    private val neoTemplates = mutableMapOf<Char, MutableList<PieceTemplate>>()
-    private val classicTemplates = mutableMapOf<Char, MutableList<PieceTemplate>>()
     private var calibratedLumaThreshold: Float? = null
     private var hasLiveStartCalibration = false
 
@@ -94,78 +79,6 @@ class BoardVisionEngine {
             }
         }
         return out
-    }
-
-    fun loadBuiltInThemes(context: Context) {
-        if (neoTemplates.isEmpty()) {
-            loadNeoAssets(context)
-        }
-        if (classicTemplates.isEmpty()) {
-            loadClassicAssets(context)
-        }
-    }
-
-    private fun loadNeoAssets(context: Context) {
-        val mapping = listOf(
-            "WP" to 'P', "WN" to 'N', "WB" to 'B', "WR" to 'R', "WQ" to 'Q', "WK" to 'K',
-            "BP" to 'p', "BN" to 'n', "BB" to 'b', "BR" to 'r', "BQ" to 'q', "BK" to 'k'
-        )
-        val bgs = intArrayOf(Color.rgb(238, 238, 210), Color.rgb(118, 150, 86))
-        val size = 135
-        val pixels = IntArray(size * size)
-
-        for ((code, pieceChar) in mapping) {
-            try {
-                val raw = context.assets.open("pieces/neo/$code.png").use { BitmapFactory.decodeStream(it) } ?: continue
-                val scaled = Bitmap.createScaledBitmap(raw, size, size, true)
-                if (raw !== scaled) raw.recycle()
-
-                val list = neoTemplates.getOrPut(pieceChar) { mutableListOf() }
-                for (bg in bgs) {
-                    val comp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-                    val canvas = Canvas(comp)
-                    canvas.drawColor(bg)
-                    canvas.drawBitmap(scaled, 0f, 0f, null)
-                    comp.getPixels(pixels, 0, size, 0, 0, size, size)
-                    comp.recycle()
-
-                    val patch = patchAt(pixels, size, size, 0f, 0f, size.toFloat(), bg, null, null) ?: continue
-                    list.add(PieceTemplate(patch.diffVec, patch.gradVec))
-                    list.add(PieceTemplate(mirrorHorizontal(patch.diffVec), mirrorHorizontal(patch.gradVec)))
-                }
-                scaled.recycle()
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to load Neo asset $code.png", e)
-            }
-        }
-        Log.i(TAG, "Loaded Neo built-in templates for ${neoTemplates.size} piece types")
-    }
-
-    private fun loadClassicAssets(context: Context) {
-        try {
-            context.assets.open("pieces/classic_templates.txt").bufferedReader().useLines { lines ->
-                lines.forEach { line ->
-                    val trimmed = line.trim()
-                    if (trimmed.isEmpty()) return@forEach
-                    val parts = trimmed.split('|')
-                    if (parts.size != 3 || parts[0].isEmpty()) return@forEach
-                    val piece = parts[0][0]
-                    val diffStr = parts[1]
-                    val gradParts = parts[2].split(',')
-                    if (diffStr.length != PATCH_LEN || gradParts.size != PATCH_LEN) return@forEach
-
-                    val diffVec = FloatArray(PATCH_LEN) { i -> if (diffStr[i] == '1') 1f else 0f }
-                    val gradVec = FloatArray(PATCH_LEN) { i -> gradParts[i].toFloatOrNull() ?: 0f }
-
-                    val list = classicTemplates.getOrPut(piece) { mutableListOf() }
-                    list.add(PieceTemplate(diffVec, gradVec))
-                    list.add(PieceTemplate(mirrorHorizontal(diffVec), mirrorHorizontal(gradVec)))
-                }
-            }
-            Log.i(TAG, "Loaded Classic built-in templates for ${classicTemplates.size} piece types")
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to load Classic templates", e)
-        }
     }
 
     fun resetCalibration() {
@@ -387,168 +300,6 @@ class BoardVisionEngine {
                 list.add(PieceTemplate(mirrorHorizontal(patch.diffVec), mirrorHorizontal(patch.gradVec)))
             }
         }
-    }
-
-    /**
-     * Reconstructs the full chess board, orientation, and side-to-move mid-game without needing move 1,
-     * using live calibrated templates if available, or built-in Chess.com Neo / Classic templates.
-     */
-    fun reconstructBoardMidGame(detected: DetectedBoard): MidGameReconstruction? {
-        val whiteRows = mutableListOf<Int>()
-        val blackRows = mutableListOf<Int>()
-
-        for (r in 0..7) {
-            for (c in 0..7) {
-                when (detected.squareColors[r][c]) {
-                    SquareColor.WHITE -> whiteRows.add(r)
-                    SquareColor.BLACK -> blackRows.add(r)
-                    else -> Unit
-                }
-            }
-        }
-
-        if (whiteRows.isEmpty() || blackRows.isEmpty()) return null
-        if (whiteRows.size > 16 || blackRows.size > 16) return null
-
-        val userIsWhite = (whiteRows.sum().toFloat() / whiteRows.size) >= (blackRows.sum().toFloat() / blackRows.size)
-
-        val candidates = mutableListOf<Pair<String, Map<Char, List<PieceTemplate>>>>()
-        if (activeTemplates.isNotEmpty()) {
-            candidates.add("calibrated" to activeTemplates)
-        }
-        if (neoTemplates.isNotEmpty()) {
-            candidates.add("neo" to neoTemplates)
-        }
-        if (classicTemplates.isNotEmpty()) {
-            candidates.add("classic" to classicTemplates)
-        }
-
-        var bestResult: MidGameReconstruction? = null
-        var bestThemeTemplates: Map<Char, List<PieceTemplate>>? = null
-
-        for ((themeName, bank) in candidates) {
-            val attempt = attemptReconstruction(detected, userIsWhite, themeName, bank) ?: continue
-            if (bestResult == null || attempt.avgScore > bestResult.avgScore) {
-                bestResult = attempt
-                bestThemeTemplates = bank
-            }
-        }
-
-        val chosen = bestResult ?: return null
-        if (chosen.avgScore < MIN_MIDGAME_THEME_SCORE) {
-            Log.d(TAG, "Mid-game reconstruction confidence too low (${chosen.avgScore} on ${chosen.themeName})")
-            return null
-        }
-
-        // Adopt the winning theme bank if we don't yet have a live start-position calibration,
-        // or if a built-in bank clearly outperformed an old app's calibration.
-        if (bestThemeTemplates != null && (!hasLiveStartCalibration || chosen.themeName != "calibrated")) {
-            activeTemplates.clear()
-            for ((k, v) in bestThemeTemplates) {
-                activeTemplates[k] = v.toMutableList()
-            }
-            if (chosen.themeName != "calibrated") {
-                hasLiveStartCalibration = false
-            }
-        }
-
-        return chosen
-    }
-
-    private fun attemptReconstruction(
-        detected: DetectedBoard,
-        userIsWhite: Boolean,
-        themeName: String,
-        bank: Map<Char, List<PieceTemplate>>
-    ): MidGameReconstruction? {
-        data class CellScore(val r: Int, val c: Int, val sq: String, val isWhite: Boolean, val patch: SquarePatch)
-
-        val occupied = mutableListOf<CellScore>()
-        for (r in 0..7) {
-            for (c in 0..7) {
-                val sc = detected.squareColors[r][c]
-                if (sc != SquareColor.WHITE && sc != SquareColor.BLACK) continue
-                val patch = detected.patches[r][c] ?: return null
-                val sq = rowColToSquare(r, c, userIsWhite)
-                occupied.add(CellScore(r, c, sq, sc == SquareColor.WHITE, patch))
-            }
-        }
-
-        val whites = occupied.filter { it.isWhite }
-        val blacks = occupied.filter { !it.isWhite }
-        if (whites.isEmpty() || blacks.isEmpty()) return null
-
-        // Pick exactly 1 White King and 1 Black King (the cell with highest King similarity)
-        val whiteKingCell = whites.maxByOrNull { scorePiece(it.patch, 'K', bank) } ?: return null
-        val blackKingCell = blacks.maxByOrNull { scorePiece(it.patch, 'k', bank) } ?: return null
-
-        val board = HashMap<String, Char>(occupied.size)
-        var scoreSum = 0f
-
-        board[whiteKingCell.sq] = 'K'
-        scoreSum += scorePiece(whiteKingCell.patch, 'K', bank)
-        board[blackKingCell.sq] = 'k'
-        scoreSum += scorePiece(blackKingCell.patch, 'k', bank)
-
-        for (cell in occupied) {
-            if (cell === whiteKingCell || cell === blackKingCell) continue
-            val rank = cell.sq[1]
-            val cands = if (cell.isWhite) {
-                if (rank == '1' || rank == '8') charArrayOf('Q', 'R', 'B', 'N') else charArrayOf('P', 'Q', 'R', 'B', 'N')
-            } else {
-                if (rank == '1' || rank == '8') charArrayOf('q', 'r', 'b', 'n') else charArrayOf('p', 'q', 'r', 'b', 'n')
-            }
-            var bestP = cands[0]
-            var bestS = -1f
-            for (p in cands) {
-                val sc = scorePiece(cell.patch, p, bank)
-                if (sc > bestS) {
-                    bestS = sc
-                    bestP = p
-                }
-            }
-            board[cell.sq] = bestP
-            scoreSum += bestS
-        }
-
-        if (!ChessBoardState.isValidBoardState(board)) return null
-
-        val sideToMoveIsWhite = inferSideToMoveFromHighlights(detected, userIsWhite) ?: userIsWhite
-        val avgScore = scoreSum / occupied.size.toFloat()
-        return MidGameReconstruction(board, userIsWhite, sideToMoveIsWhite, avgScore, themeName)
-    }
-
-    /**
-     * Infers who moved last from Chess.com's 2 highlighted last-move squares, and returns `!lastMover`.
-     */
-    private fun inferSideToMoveFromHighlights(detected: DetectedBoard, userIsWhite: Boolean): Boolean? {
-        data class HighlightCell(val dist: Int, val color: SquareColor)
-
-        val highlights = mutableListOf<HighlightCell>()
-        for (r in 0..7) {
-            for (c in 0..7) {
-                val sc = detected.squareColors[r][c]
-                if (sc == SquareColor.OCCLUDED) continue
-                val med = if ((r + c) % 2 == 0) detected.medianEvenBg else detected.medianOddBg
-                val bg = detected.squareBgs[r][c]
-                if (bg == 0 || med == 0) continue
-                val d = colorDist(bg, med)
-                if (d > 25) {
-                    highlights.add(HighlightCell(d, sc))
-                }
-            }
-        }
-
-        if (highlights.size < 2) return null
-        highlights.sortByDescending { it.dist }
-        val topTwo = highlights.take(2)
-        val hasEmpty = topTwo.any { it.color == SquareColor.EMPTY }
-        val movedPiece = topTwo.firstOrNull { it.color == SquareColor.WHITE || it.color == SquareColor.BLACK }
-        if (hasEmpty && movedPiece != null) {
-            val lastMovedWhite = (movedPiece.color == SquareColor.WHITE)
-            return !lastMovedWhite
-        }
-        return null
     }
 
     private fun scorePiece(patch: SquarePatch, piece: Char, bank: Map<Char, List<PieceTemplate>>): Float {

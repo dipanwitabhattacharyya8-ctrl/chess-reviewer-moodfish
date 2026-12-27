@@ -266,7 +266,6 @@ class ScreenBoardTracker(
         ReplayRecorder.startIfRequested(context, screenWidth, screenHeight, screenDensityDpi, activeConfig)
 
         trackerScope.launch {
-            vision.loadBuiltInThemes(context.applicationContext)
             lastGameStatus = "Loading Moodfish…"
             emitStatus(engineStateOverride = EngineState.LOADING)
             OverlayService.instance?.showLoadingMessage("Loading Moodfish…")
