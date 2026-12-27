@@ -58,6 +58,9 @@ class OverlayService : Service() {
         const val EXTRA_RESULT_CODE = "media_projection_result_code"
         const val EXTRA_DATA = "media_projection_data"
         const val ACTION_THAT_WAS_WRONG = "com.chess.overlay.THAT_WAS_WRONG"
+        const val ACTION_STOP = "com.chess.overlay.STOP"
+        private const val RUNNING_CHANNEL = "moodfish_overlay_channel"
+        private const val RUNNING_NOTIFICATION = 1001
         private const val ENDED_CHANNEL = "moodfish_ended_channel"
         private const val ENDED_NOTIFICATION = 1002
         private const val SCREEN_ON_CHECK_MS = 5_000L
@@ -102,6 +105,9 @@ class OverlayService : Service() {
     private var lastStatus: TrackerStatus? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    /** What the notification says now; it is only posted again when this changes. */
+    private var shownNotice: ScreenText.Notice? = null
 
     /** R4: Android ended the screen capture; nobody pressed Stop. */
     private var endedByAndroid = false
@@ -198,6 +204,13 @@ class OverlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            // His own stop, so nothing is kept.
+            endedByAndroid = false
+            KeptGame.forget()
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (intent?.action == ACTION_THAT_WAS_WRONG) {
             if (boardTracker == null) {
                 stopSelf()
@@ -278,6 +291,7 @@ class OverlayService : Service() {
                             currentReview == null -> statusPillView?.visibility = View.GONE
                         }
                     }
+                    updateNotification()
                     onStatusChanged?.invoke(status)
                 }
             },
@@ -335,33 +349,45 @@ class OverlayService : Service() {
     }
 
     private fun startForegroundServiceNotification() {
-        val channelId = "moodfish_overlay_channel"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                channelId,
-                "Moodfish Overlay",
-                NotificationManager.IMPORTANCE_LOW
-            )
-            val manager = getSystemService(NotificationManager::class.java)
-            manager?.createNotificationChannel(channel)
+            val channel = NotificationChannel(RUNNING_CHANNEL, "Moodfish Overlay", NotificationManager.IMPORTANCE_LOW)
+            getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
         }
+        val notice = ScreenText.notice(null, paused = false, moveReady = false)
+        shownNotice = notice
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(RUNNING_NOTIFICATION, runningNotification(notice), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        } else {
+            startForeground(RUNNING_NOTIFICATION, runningNotification(notice))
+        }
+    }
 
-        val notification: Notification = NotificationCompat.Builder(this, channelId)
-            .setContentTitle("Moodfish Overlay Running")
-            .setContentText("Moodfish's move will appear automatically when ready")
+    private fun runningNotification(notice: ScreenText.Notice): Notification {
+        fun service(code: Int, action: String) = PendingIntent.getService(
+            this, code, Intent(this, OverlayService::class.java).setAction(action),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val open = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        return NotificationCompat.Builder(this, RUNNING_CHANNEL)
+            .setContentTitle(notice.title)
+            .setContentText(notice.text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(notice.text))
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .addAction(0, "That was wrong", PendingIntent.getService(
-                this, 1, Intent(this, OverlayService::class.java).setAction(ACTION_THAT_WAS_WRONG),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-            ))
+            .setOnlyAlertOnce(true)
+            .setContentIntent(PendingIntent.getActivity(this, 3, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .addAction(0, "Stop", service(4, ACTION_STOP))
+            .addAction(0, "That was wrong", service(1, ACTION_THAT_WAS_WRONG))
             .build()
+    }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(1001, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
-        } else {
-            startForeground(1001, notification)
-        }
+    /** Main thread only. */
+    private fun updateNotification() {
+        if (instance !== this) return
+        val notice = ScreenText.notice(lastStatus, !isAssistanceActive, currentReview != null)
+        if (notice == shownNotice) return
+        shownNotice = notice
+        getSystemService(NotificationManager::class.java)?.notify(RUNNING_NOTIFICATION, runningNotification(notice))
     }
 
     private fun setupOverlayViews(): Boolean {
@@ -730,6 +756,7 @@ class OverlayService : Service() {
             boardTracker?.onAssistanceResumed()
             Toast.makeText(this, "Moodfish Overlay active", Toast.LENGTH_SHORT).show()
         }
+        updateNotification()
     }
 
     /** R6: a tap on the red bubble, or on the app's card, after every engine failed. */
@@ -831,6 +858,7 @@ class OverlayService : Service() {
             currentReview = review
             bubbleView?.hasMoveAvailable = true
             syncBubbleVisualState(lastStatus)
+            updateNotification()
             if (autoShow && isAssistanceActive && isBoardVisible) {
                 arrowTemporarilyHidden = false
                 showReview(review)
@@ -874,6 +902,7 @@ class OverlayService : Service() {
             currentReview = null
             bubbleView?.hasMoveAvailable = false
             syncBubbleVisualState(lastStatus)
+            updateNotification()
             highlightView?.dismiss()
             val st = lastStatus
             if (st?.needsNewGame != true && st?.resigned != true && st?.gameOver != true && st?.engineState != EngineState.LOADING) {
