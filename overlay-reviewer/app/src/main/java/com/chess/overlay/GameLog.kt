@@ -50,6 +50,12 @@ object OldGameFiles {
     val NAMES = listOf("active_game.json", "game_log.json", "moodfish_uci.log")
 
     fun remove(context: Context) {
+        // Recordings of the debug mode from before; once only, or a new one would be gone before it is fetched.
+        val prefs = context.getSharedPreferences("moodfish_cleanup", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("old_recordings", false)) {
+            File(context.filesDir, "replay").deleteRecursively()
+            prefs.edit().putBoolean("old_recordings", true).apply()
+        }
         for (name in NAMES) for (f in listOf(File(context.filesDir, name), File(context.filesDir, "$name.tmp"))) if (f.exists()) f.delete()
     }
 }

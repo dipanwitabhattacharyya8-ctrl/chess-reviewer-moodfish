@@ -15,7 +15,7 @@ public final class SimProcessBuilder {
     /** The last engine started. */
     public static volatile FakeEngine last;
     public Process start() {
-        FakeEngine e = new FakeEngine();
+        FakeEngine e = new FakeEngine(env);
         last = e;
         Runnable r = onStart;
         if (r != null) { onStart = null; r.run(); }

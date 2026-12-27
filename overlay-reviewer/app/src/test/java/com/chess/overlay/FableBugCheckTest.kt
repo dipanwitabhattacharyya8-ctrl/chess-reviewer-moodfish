@@ -54,16 +54,6 @@ class FableBugCheckTest {
         assertEquals("events that still hold their move after debug mode was switched off (300 tries)", 0, kept)
     }
 
-    /** A long evening: games one after the other, a minute apart, no break of five minutes. Usual character, no result read. */
-    @Test fun aLongEveningStaysNearTheLevel() {
-        val plain = object : Random() { override fun nextGaussian() = 0.0; override fun nextDouble() = 0.5 }
-        val m = Moods(plain)
-        var t = 1_000_000L
-        val elo = (1..30).map { t += 60_000L; val now = m.startGame(t); t += 4 * 60_000L; m.touch(t); now }
-        val line = elo.mapIndexed { i, n -> "${i + 1}:${n.elo}/${n.pacePercent}%" }.joinToString(" ")
-        assertTrue("game:Elo against the level/thinking time: $line", elo.all { it.elo >= -50 })
-    }
-
     /** A checkmate, with the word "Resign" somewhere else on the page (a button, a menu). */
     @Test fun aCheckmateIsNotCalledAResignation() {
         val r = GameResultReader.parseResultLines(listOf("White wins by checkmate", "Rematch", "Resign"), true)

@@ -89,6 +89,8 @@ class MainActivity : AppCompatActivity() {
     private fun handleTileLaunchIntent(launchIntent: Intent?) {
         if (launchIntent?.getBooleanExtra(OverlayTileService.EXTRA_START_FROM_TILE, false) != true) return
         launchIntent.removeExtra(OverlayTileService.EXTRA_START_FROM_TILE)
+        // Opened again from Recents, Android delivers the old intent a second time; nobody asked for a start then.
+        if (launchIntent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         if (OverlayService.instance == null) {
             if (!Settings.canDrawOverlays(this)) {
                 Toast.makeText(this, "Turn on Display over other apps first", Toast.LENGTH_LONG).show()
@@ -267,16 +269,18 @@ class MainActivity : AppCompatActivity() {
 
         binding.rgMode.setOnCheckedChangeListener { _, checkedId ->
             if (suppressUiCallbacks) return@setOnCheckedChangeListener
-            val mode = if (checkedId == R.id.rbModePersistent) MoodfishMode.PERSISTENT else MoodfishMode.CALM
+            val mode = if (checkedId == R.id.rbModePersistent) "Persistent" else "Calm"
             val cur = PreferencesManager.getPendingConfig(this)
             if (cur.mode != mode) {
-                applyConfig(cur.copy(mode = mode))
+                PreferencesManager.setEngineSetting(this, "Mode", mode)
+                applyConfig(PreferencesManager.getPendingConfig(this))
             }
         }
 
         binding.switchNewBrain.setOnCheckedChangeListener { _, isChecked ->
             if (suppressUiCallbacks) return@setOnCheckedChangeListener
-            PreferencesManager.setNewBrainWanted(this, isChecked)
+            PreferencesManager.setEngineSetting(this, "Brain", if (isChecked) "Allie" else "Classic")
+            OverlayService.instance?.onPendingConfigChanged()
             syncConfigViews(PreferencesManager.getPendingConfig(this))
             renderStatus(OverlayService.instance?.getCurrentStatus())
             Toast.makeText(
@@ -288,8 +292,8 @@ class MainActivity : AppCompatActivity() {
 
         binding.switchMoods.setOnCheckedChangeListener { _, isChecked ->
             if (suppressUiCallbacks) return@setOnCheckedChangeListener
-            PreferencesManager.setMoodsOn(this, isChecked)
-            OverlayService.instance?.onMoodsSwitched()
+            PreferencesManager.setEngineSetting(this, "Moods", isChecked.toString())
+            OverlayService.instance?.onPendingConfigChanged()
             renderMood(OverlayService.instance?.getCurrentStatus())
             Toast.makeText(this, if (isChecked) "Moods ON (applies next game)" else "Moods OFF (applies next game)", Toast.LENGTH_SHORT).show()
         }
@@ -307,7 +311,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderMood(status: TrackerStatus?) {
         binding.tvMood.text = when {
-            !PreferencesManager.areMoodsOn(this) -> "Mood: off. Every game is played at the level you set."
+            Engines.values(this, PreferencesManager.getPendingConfig(this))["Moods"]?.value != "true" -> "Mood: off. Every game is played at the level you set."
             status == null -> "Mood: drawn when the overlay starts."
             status.mood == null -> "Mood: from the next game."
             else -> "Mood: ${status.mood}"
@@ -337,15 +341,15 @@ class MainActivity : AppCompatActivity() {
             } else {
                 "Custom Elo: ${cfg.elo}"
             }
-            if (cfg.mode == MoodfishMode.PERSISTENT) {
+            if (cfg.mode == "Persistent") {
                 binding.rbModePersistent.isChecked = true
             } else {
                 binding.rbModeCalm.isChecked = true
             }
-            binding.switchMoods.isChecked = PreferencesManager.areMoodsOn(this)
+            binding.switchMoods.isChecked = (Engines.values(this, cfg)["Moods"]?.value == "true")
             binding.switchAiChip.isChecked = PreferencesManager.isAiChipEnabled(this)
-            val installed = NewBrain.isInstalled(this)
-            val on = NewBrain.isOn(this)
+            val installed = Engines.brainThere(this)
+            val on = (Engines.values(this, cfg)["Brain"]?.value == "Allie")
             binding.switchNewBrain.isEnabled = installed
             binding.switchNewBrain.isChecked = on
             binding.tvNewBrain.text = when {
@@ -353,7 +357,7 @@ class MainActivity : AppCompatActivity() {
                 on -> "Plays, thinks and slips like real people of the level. Calm, Persistent and the AI chip don't matter while it's on."
                 else -> "Off: the old brain plays, with the settings above."
             }
-            binding.tvEngine.text = EngineUpdate.label(this)
+            binding.tvEngine.text = Engines.title(Engines.inUse(this))
             binding.rbModeCalm.isEnabled = !on
             binding.rbModePersistent.isEnabled = !on
             binding.switchAiChip.isEnabled = !on
@@ -369,7 +373,7 @@ class MainActivity : AppCompatActivity() {
         renderStatus(OverlayService.instance?.getCurrentStatus())
         Toast.makeText(
             this,
-            "${saved.displayLabel()}, ${NewBrain.playStyle(this, saved)} (applies next game)",
+            "${saved.displayLabel()}, ${Engines.playStyle(this, saved)} (applies next game)",
             Toast.LENGTH_SHORT
         ).show()
     }
@@ -392,7 +396,7 @@ class MainActivity : AppCompatActivity() {
         if (status == null) {
             binding.tvEngineStatus.text = "Moodfish: not running"
             binding.tvGameStatus.text = "Start the overlay to launch Moodfish (single process tree)."
-            binding.tvLevelStatus.text = "Next game: ${pendingCfg.displayLabel()}, ${NewBrain.playStyle(this, pendingCfg)}"
+            binding.tvLevelStatus.text = "Next game: ${pendingCfg.displayLabel()}, ${Engines.playStyle(this, pendingCfg)}"
             binding.tvClockStatus.text = "Clock: —"
             updateProblemBanner(null)
             return
@@ -408,10 +412,10 @@ class MainActivity : AppCompatActivity() {
         binding.tvEngineStatus.text = "Moodfish: $stateWord"
         binding.tvGameStatus.text = "${status.gameStatus} (${status.moveCount} plies)"
         binding.tvLevelStatus.text = if (status.activeConfig == status.pendingConfig) {
-            "${status.activeConfig.displayLabel()}, ${NewBrain.playStyle(this, status.activeConfig)}"
+            "${status.activeConfig.displayLabel()}, ${Engines.playStyle(this, status.activeConfig)}"
         } else {
-            "Active game: ${status.activeConfig.displayLabel()}, ${NewBrain.playStyle(this, status.activeConfig)} | " +
-                "Next game: ${status.pendingConfig.displayLabel()}, ${NewBrain.playStyle(this, status.pendingConfig)}"
+            "Active game: ${status.activeConfig.displayLabel()}, ${Engines.playStyle(this, status.activeConfig)} | " +
+                "Next game: ${status.pendingConfig.displayLabel()}, ${Engines.playStyle(this, status.pendingConfig)}"
         }
         binding.tvClockStatus.text = "Clock: ${status.lastClockSummary}"
         updateProblemBanner(status)

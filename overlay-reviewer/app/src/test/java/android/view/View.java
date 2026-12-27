@@ -14,6 +14,9 @@ public class View {
     public View(android.content.Context c) { ctx = c; }
     public final android.content.Context getContext() { return ctx; }
     public android.content.res.Resources getResources() { return ctx.getResources(); }
+    private boolean keepScreenOn;
+    public boolean getKeepScreenOn() { return keepScreenOn; }
+    public void setKeepScreenOn(boolean on) { keepScreenOn = on; }
     public int getVisibility() { return visibility; }
     public void setVisibility(int v) { visibility = v; WindowManager.requestLayoutPass(); }
     public final int getWidth() { return laidOutW; }

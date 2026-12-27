@@ -120,6 +120,21 @@ class Game(val spec: Spec, val classes: File, private val dir: File, private val
         lastKey = ""
     }
 
+    /** The phone locks: Android ends the screen capture, and with it the overlay; the app's process lives on. */
+    fun lockPhone() {
+        v.call(v.get(v.tracker, "projectionCallback")!!, "onStop")
+        Sim.drain()
+        v.call(v.service, "onDestroy")
+        Sim.drain()
+        v.finish()
+    }
+
+    /** The next start of the overlay in the same process, after [lockPhone]. */
+    fun startAgain() {
+        v = Variant(spec.name, classes, dir, spec.w, spec.h, spec.dpi, flags, assetDir, spec.prefs, spec.aiChip, sameProcess = v)
+        lastKey = ""
+    }
+
     private fun drawPage() {
         val th = page.theme
         val shape = "$boardGone|$popup|$userWhite"
@@ -210,6 +225,9 @@ class Game(val spec: Spec, val classes: File, private val dir: File, private val
     var onFrame: ((Game) -> Unit)? = null
     var onTick: ((Game) -> Unit)? = null
 
+    /** Nobody looks at the screen for a while. */
+    fun awayFor(ms: Long) = Sim.advanceTo(Sim.now + ms)
+
     fun pass(ms: Long) { val end = Sim.now + ms; while (Sim.now < end) tick() }
 
     /** Waits for Moodfish's arrow, at most [max] ms. */
@@ -235,6 +253,7 @@ class Game(val spec: Spec, val classes: File, private val dir: File, private val
     fun run(): Game {
         Sim.reset(1_766_000_000_000L + spec.seed * 1000)
         dir.deleteRecursively()
+        FakeEngine.installed = emptyMap()
         FakeEngine.script = spec.engine?.invoke(spec.seed, spec.quick) ?: ThinkingEngine(spec.seed, spec.quick)
         assetDir = spec.assets?.invoke(File(dir.parentFile, "assets-${spec.name}")) ?: assets
         spec.prepare?.invoke(dir.also { it.mkdirs() })
