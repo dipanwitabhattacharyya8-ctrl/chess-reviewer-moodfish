@@ -973,6 +973,19 @@ object Fixes {
         s("S13e", "held-and-put-back-running-clock", noBase = "repaired on 28 December 2026, new code only", script = {
             pass(1000); line("e2e4", "e7e5"); waitMove(); pass(300); drag = "g1f3"; pass(3000); drag = null; pass(1500); play("b1c3"); pass(1500); play("d7d5"); pass(5000); waitMove(6000); pass(300)
         }, check = { newGameFound() }),
+        // The same with the other side's piece, which is dragged on this screen too in a local game.
+        s("S13f", "their-piece-held-over-another-square-clock", noBase = LAST, script = {
+            pass(1000); waitMove(); play("e2e4"); pass(1500); drag = "e7e6"; pass(3000); drag = null; play("e7e5"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("S13g", "their-piece-held-over-another-square-still-page", clock = null, noBase = LAST, script = {
+            pass(1000); waitMove(); play("e2e4"); pass(1500); drag = "e7e6"; pass(3000); drag = null; play("e7e5"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("S13h", "their-piece-held-and-put-back", noBase = LAST, script = {
+            pass(1000); waitMove(); play("e2e4"); pass(1500); drag = "e7e6"; pass(3000); drag = null; pass(1500); play("d7d5"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("S13i", "their-piece-held-then-my-quick-reply", noBase = LAST, script = {
+            pass(1000); waitMove(); play("e2e4"); pass(1500); drag = "e7e6"; pass(3000); drag = null; play("e7e5"); pass(900); play("g1f3"); pass(3000); play("b8c6"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
         s("S1a", "black-first-move-already-there", white = false, blink = true, noBase = LAST, script = {
             setPosition(listOf("e2e4")); running = true; pass(5000); waitMove(6000); pass(300)
         }, check = { newGameFound() }),

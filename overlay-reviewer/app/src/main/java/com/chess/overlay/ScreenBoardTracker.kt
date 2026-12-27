@@ -1526,14 +1526,22 @@ class ScreenBoardTracker(
             }
         }
 
-        // A piece held still over one square and dropped on another counts as his move too early. When the picture fits a
-        // different move of his from the position before (or that and the reply), that one takes its place.
-        if (lookBackTail.isEmpty() && moveList.isNotEmpty() && history.size >= 2 && prev.sideToMoveIsWhite != userIsWhite) {
+        // A piece held still over one square and dropped on another counts as a move too early. When the picture fits a
+        // different move of the same side from the position before (or that and the reply), that one takes its place. In a
+        // local game the other side's piece is dragged on this screen too; then the search on the wrong position ends first.
+        if (lookBackTail.isEmpty() && moveList.isNotEmpty() && history.size >= 2) {
             val before = history[history.size - 2]
-            val other = vision.inferNextBoardForSingleMove(before.board, detected, userIsWhite, moverIsWhite = userIsWhite, enPassantTarget = before.enPassantTarget)
-                ?.let { ChessBoardState.detectMove(before.board, it, moverIsWhite = userIsWhite) }
+            val mover = !prev.sideToMoveIsWhite
+            val other = vision.inferNextBoardForSingleMove(before.board, detected, userIsWhite, moverIsWhite = mover, enPassantTarget = before.enPassantTarget)
+                ?.let { ChessBoardState.detectMove(before.board, it, moverIsWhite = mover) }
             if (other != null || vision.inferNextBoardForTwoMoves(before.board, detected, userIsWhite, before.sideToMoveIsWhite) != null) {
                 UciLogger.log("MOVE_CORRECTED ${moveList.last()} was only held there (plies=${moveList.size - 1})")
+                if (mover != userIsWhite) {
+                    clockGapTainted = true
+                    evaluationGeneration.incrementAndGet()
+                    engine.requestStop()
+                    OverlayService.instance?.clearReview()
+                }
                 history.removeLast()
                 moveList.removeAt(moveList.lastIndex)
                 currentSnapshot = before
