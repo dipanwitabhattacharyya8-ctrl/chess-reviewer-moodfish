@@ -324,7 +324,8 @@ class OverlayService : Service() {
     private fun getScreenMetrics(): Triple<Int, Int, Int> {
         val dpi = resources.displayMetrics.densityDpi
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val bounds = windowManager.currentWindowMetrics.bounds
+            // The capture is of the whole screen, also while this app has only a part of it (split screen).
+            val bounds = windowManager.maximumWindowMetrics.bounds
             Triple(bounds.width(), bounds.height(), dpi)
         } else {
             val dm = DisplayMetrics()
