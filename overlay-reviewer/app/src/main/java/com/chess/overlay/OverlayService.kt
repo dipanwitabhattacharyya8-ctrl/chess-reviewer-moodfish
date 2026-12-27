@@ -1,6 +1,7 @@
 package com.chess.overlay
 
 import android.app.Activity
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -18,6 +19,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.util.DisplayMetrics
 import android.util.Log
@@ -56,6 +58,9 @@ class OverlayService : Service() {
         const val EXTRA_RESULT_CODE = "media_projection_result_code"
         const val EXTRA_DATA = "media_projection_data"
         const val ACTION_THAT_WAS_WRONG = "com.chess.overlay.THAT_WAS_WRONG"
+        private const val ENDED_CHANNEL = "moodfish_ended_channel"
+        private const val ENDED_NOTIFICATION = 1002
+        private const val SCREEN_ON_CHECK_MS = 5_000L
 
         @Volatile
         var instance: OverlayService? = null
@@ -98,12 +103,22 @@ class OverlayService : Service() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    /** R4: Android ended the screen capture; nobody pressed Stop. */
+    private var endedByAndroid = false
+    private val screenOnCheck = object : Runnable {
+        override fun run() {
+            bubbleView?.keepScreenOn = boardTracker?.keepsScreenOn() == true
+            mainHandler.postDelayed(this, SCREEN_ON_CHECK_MS)
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
         startForegroundServiceNotification()
-        forgetEverything()
+        getSystemService(NotificationManager::class.java)?.cancel(ENDED_NOTIFICATION)
+        if (!KeptGame.isThere(System.currentTimeMillis())) forgetEverything()
         BatterySwitches.load(this)
         OldAiFiles.remove(this)
         OldGameFiles.remove(this)
@@ -231,7 +246,10 @@ class OverlayService : Service() {
             screenHeight = height,
             screenDensityDpi = dpi,
             onProjectionStopped = {
-                mainHandler.post { stopSelf() }
+                mainHandler.post {
+                    endedByAndroid = true
+                    stopSelf()
+                }
             },
             onStatusChanged = { status ->
                 val prevEngineState = lastStatus?.engineState
@@ -258,11 +276,35 @@ class OverlayService : Service() {
                     }
                     onStatusChanged?.invoke(status)
                 }
-            }
+            },
+            kept = KeptGame.take(System.currentTimeMillis())
         )
         boardTracker = tracker
         tracker.onFault = { saveFault(it) }
         tracker.start()
+        mainHandler.post(screenOnCheck)
+    }
+
+    /** R4: says why there are no more arrows; a tap starts the overlay again, and the game goes on. */
+    private fun tellThatAndroidEndedIt(gameUnderWay: Boolean) {
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(NotificationChannel(ENDED_CHANNEL, "Moodfish stopped", NotificationManager.IMPORTANCE_HIGH))
+        }
+        val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true ||
+            getSystemService(PowerManager::class.java)?.isInteractive == false
+        val start = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(OverlayTileService.EXTRA_START_FROM_TILE, true)
+        manager.notify(ENDED_NOTIFICATION, NotificationCompat.Builder(this, ENDED_CHANNEL)
+            .setContentTitle(if (locked) "Moodfish stopped because the phone was locked" else "Moodfish stopped: Android ended the screen reading")
+            .setContentText(if (gameUnderWay) "Tap to start it again. Your game goes on." else "Tap to start it again.")
+            .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setTimeoutAfter(KeptGame.KEEP_MS)
+            .setContentIntent(PendingIntent.getActivity(this, 2, start, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .build())
     }
 
     fun onPendingConfigChanged() {
@@ -925,11 +967,22 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        val kept = if (endedByAndroid) boardTracker?.whatToKeep() else null
         boardTracker?.stop()
         boardTracker = null
         currentReview = null
         lastStatus = null
-        forgetEverything()
+        if (kept != null) {
+            KeptGame.keep(kept)
+            tellThatAndroidEndedIt(gameUnderWay = kept.game != null)
+            // The games of this run are kept as long as the mood, and forgotten with it.
+            Handler(Looper.getMainLooper()).postDelayed({
+                if (instance == null && !KeptGame.isThere(System.currentTimeMillis())) forgetEverything()
+            }, KeptGame.KEEP_MS + 1_000L)
+        } else {
+            KeptGame.forget()
+            forgetEverything()
+        }
         if (instance == this) {
             instance = null
             onServiceStateChanged?.invoke(false)

@@ -715,6 +715,17 @@ object Fixes {
             var t = 0L; while (t < 620_000 && log().drop(n).none { it.startsWith("TIMEOUT/EOF") }) { pass(1000); t += 1000 }
             markLog = (t / 1000).toInt()
         }, check = { if (markLog > 235) "a hung engine was noticed after $markLog s, clock then: ${left(true) / 1000} s; last: ${log().takeLast(2)}" else null }),
+        // R4: the phone locks in mid-game, and Android ends the overlay.
+        s("R4a", "locked-in-mid-game", noBase = "repaired for 2.0.0, new code only", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); lockPhone(); awayFor(60_000); startAgain(); pass(3000); waitMove(); pass(400)
+            play("f1b5"); pass(900); play("a7a6"); pass(3000); waitMove()
+        }, check = { newGameFound() }),
+        s("R4b", "both-moved-while-it-was-locked", noBase = "repaired for 2.0.0, new code only", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); lockPhone(); play("f1b5"); play("a7a6"); awayFor(60_000); startAgain(); pass(3000); waitMove(); pass(400)
+        }, check = { newGameFound() }),
+        s("R4c", "locked-for-too-long", noBase = "repaired for 2.0.0, new code only", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); lockPhone(); awayFor(16 * 60_000L); startAgain(); pass(5000)
+        }, check = { if (trackerMoves().isNotEmpty()) "a game from 16 minutes ago was kept: ${trackerMoves()}" else null }),
         // Without a clock, he takes and is taken back; and a piece held still over the wrong square (LAST-APP.md, R1 and R2).
         s("S12a", "still-page-capture-and-recapture", clock = null, noBase = "repaired on 28 December 2026, new code only", script = {
             pass(1000); line("e2e4", "d7d5"); waitMove(); pass(400); play("e4d5"); pass(2000); play("d8d5"); pass(9000)

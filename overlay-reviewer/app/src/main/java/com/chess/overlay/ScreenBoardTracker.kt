@@ -45,7 +45,9 @@ class ScreenBoardTracker(
     private val screenHeight: Int,
     private val screenDensityDpi: Int,
     private val onProjectionStopped: () -> Unit,
-    private val onStatusChanged: (TrackerStatus) -> Unit
+    private val onStatusChanged: (TrackerStatus) -> Unit,
+    /** The game and the mood of an overlay that Android ended a moment ago (R4). */
+    private val kept: KeptGame.Kept? = null
 ) {
 
     companion object {
@@ -63,6 +65,7 @@ class ScreenBoardTracker(
         private const val STILL_AFTER_MS = 1_200L // a running clock changes the picture more often than this
         private const val BOARD_NOT_FOUND_SCANS = 10
         private const val FRAME_STATS_INTERVAL_MS = 60_000L
+        private const val SCREEN_ON_MS = 10 * 60_000L
         private val STANDARD_STARTING_SECS = longArrayOf(15, 30, 45, 60, 120, 180, 240, 300, 420, 480, 600, 900, 1200, 1800, 2700, 3600)
     }
 
@@ -82,7 +85,7 @@ class ScreenBoardTracker(
     }
 
     /** This start of the overlay's character. It lives and dies with the tracker; an engine restart doesn't touch it. */
-    private val moods = Moods()
+    private val moods = kept?.moods ?: Moods()
     @Volatile
     private var moodsOn = PreferencesManager.areMoodsOn(context)
     /** The most plies the game under way has had, also when its moves were lost since. */
@@ -103,8 +106,11 @@ class ScreenBoardTracker(
     private val history = ArrayDeque<BoardSnapshot>()
     private val moveList = mutableListOf<String>()
 
-    private var pendingSavedGame: SavedGameState? = null
-    private var pendingSavedSnapshot: BoardSnapshot? = null
+    private var pendingSavedGame: SavedGameState? = kept?.game
+    private var pendingSavedSnapshot: BoardSnapshot? = kept?.position
+    /** R4: when the game under way last began, moved or ended; 0 before the first one. */
+    @Volatile
+    private var gameActiveAtMs = 0L
     // In-memory verified snapshot stashed if a long popup/drag triggers Needs a new game mid-game
     // (resumed ONLY on exact match or 1 legal move — never guesses history, no ucinewgame).
     private var lastLostGame: SavedGameState? = null
@@ -513,6 +519,23 @@ class ScreenBoardTracker(
         else -> moods.words()
     }
 
+    /** R4: the phone must not lock while a game is followed: Android would end the screen capture, and with it the overlay. */
+    fun keepsScreenOn(): Boolean = gameActiveAtMs > 0L && System.currentTimeMillis() - gameActiveAtMs in 0..SCREEN_ON_MS
+
+    /** R4: what the next start goes on with when Android ends this overlay. Call it before [stop]. */
+    fun whatToKeep(): KeptGame.Kept = runBlocking {
+        scanMutex.withLock {
+            val now = System.currentTimeMillis()
+            val position = currentSnapshot
+            when {
+                gameOver || gameResigned -> KeptGame.Kept(null, null, moods, now)
+                position != null && moveList.isNotEmpty() -> KeptGame.Kept(buildSavedState(), position, moods, now)
+                pendingSavedGame != null -> KeptGame.Kept(pendingSavedGame, pendingSavedSnapshot, moods, now)
+                else -> KeptGame.Kept(lastLostGame?.takeIf { !it.resultLogged }, lastLostSnapshot, moods, now)
+            }
+        }
+    }
+
     /** The switch in the app: like the level, it counts from the next game. */
     fun onMoodsSwitched() {
         UciLogger.log("MOODS_SWITCHED on=${PreferencesManager.areMoodsOn(context)} (applies next game)")
@@ -539,6 +562,7 @@ class ScreenBoardTracker(
         if (resultLoggedForCurrentGame) return
         resultLoggedForCurrentGame = true
         lastResultKey = "$resultLabel/$endedBy"
+        gameActiveAtMs = System.currentTimeMillis()
         moodResult(resultLabel)
         val reopenedId = lastLogEntryId
         if (resultReopened && reopenedId != null) {
@@ -1524,10 +1548,19 @@ class ScreenBoardTracker(
                 saved.userIsWhite,
                 moverIsWhite = savedSnap.sideToMoveIsWhite,
                 enPassantTarget = savedSnap.enPassantTarget
-            ) ?: return false
-            val move = ChessBoardState.detectMove(savedSnap.board, nextBoard, savedSnap.sideToMoveIsWhite) ?: return false
-            resumedMoves.add(move.uci)
-            resumeReason = "continued by ${move.uci}"
+            )
+            if (nextBoard != null) {
+                val move = ChessBoardState.detectMove(savedSnap.board, nextBoard, savedSnap.sideToMoveIsWhite) ?: return false
+                resumedMoves.add(move.uci)
+                resumeReason = "continued by ${move.uci}"
+            } else {
+                // While the phone was locked and the overlay gone, both sides may have moved.
+                if (saved !== kept?.game) return false
+                val (first, second, _) = vision.inferNextBoardForTwoMoves(savedSnap.board, detected, saved.userIsWhite, savedSnap.sideToMoveIsWhite) ?: return false
+                resumedMoves.add(first.uci)
+                resumedMoves.add(second.uci)
+                resumeReason = "continued by ${first.uci} ${second.uci}"
+            }
         }
 
         val rebuiltHistory = ArrayDeque<BoardSnapshot>()
@@ -1567,6 +1600,8 @@ class ScreenBoardTracker(
         pendingSavedGame = null
         pendingSavedSnapshot = null
 
+        gameActiveAtMs = System.currentTimeMillis()
+        mostPlies = maxOf(mostPlies, moveList.size)
         // Per spec: NEVER send ucinewgame when resuming the same game after a crash!
         UciLogger.log("RESUMED_GAME reason=[$resumeReason] plies=${moveList.size} config=${activeConfig.displayLabel()} mode=${activeConfig.mode.uciValue} [no ucinewgame]")
         lastGameStatus = "Resumed game (${moveList.size} plies)"
@@ -1948,6 +1983,7 @@ class ScreenBoardTracker(
         lookBackTail.clear()
         return if (newEngineGame) {
             val cfg = activeConfig
+            gameActiveAtMs = System.currentTimeMillis()
             trackerScope.launch {
                 engine.newGame(cfg)
             }
@@ -2011,6 +2047,7 @@ class ScreenBoardTracker(
     }
 
     private fun recordMoveAndSnapshot(uci: String, snapshot: BoardSnapshot) {
+        gameActiveAtMs = System.currentTimeMillis()
         moveList.add(uci.lowercase())
         currentSnapshot = snapshot
         history.addLast(snapshot)

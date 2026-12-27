@@ -1,3 +1,8 @@
 // Test stand-in, not the real Android class. See app/src/test/README.md.
 package android.app;
-public class NotificationManager { public static final int IMPORTANCE_LOW = 2; public void createNotificationChannel(NotificationChannel c) {} }
+public class NotificationManager {
+    public static final int IMPORTANCE_LOW = 2, IMPORTANCE_HIGH = 4;
+    public void createNotificationChannel(NotificationChannel c) {}
+    public void notify(int id, Notification n) {}
+    public void cancel(int id) {}
+}

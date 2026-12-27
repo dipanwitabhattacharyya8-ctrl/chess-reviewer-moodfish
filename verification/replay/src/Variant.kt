@@ -12,8 +12,8 @@ import kotlin.coroutines.Continuation
 import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
 
 /** One version of the app with one set of switches, started on the stand-in phone. */
-class Variant(val name: String, classes: File, val filesDir: File, w: Int, h: Int, dpi: Int, flags: List<String>, assets: File, prefs: Map<String, Any>, aiChip: Boolean = false) {
-    val loader = VariantLoader(classes, Variant::class.java.classLoader)
+class Variant(val name: String, classes: File, val filesDir: File, w: Int, h: Int, dpi: Int, flags: List<String>, assets: File, prefs: Map<String, Any>, aiChip: Boolean = false, sameProcess: Variant? = null) {
+    val loader: VariantLoader = sameProcess?.loader ?: VariantLoader(classes, Variant::class.java.classLoader)
     val ocr = FakeOcr()
     val windows = WindowManager(w, h)
     private val serviceClass = loader.loadClass("com.chess.overlay.OverlayService")
