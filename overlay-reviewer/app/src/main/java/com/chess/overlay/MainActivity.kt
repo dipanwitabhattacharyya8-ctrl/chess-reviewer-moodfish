@@ -89,6 +89,8 @@ class MainActivity : AppCompatActivity() {
     private fun handleTileLaunchIntent(launchIntent: Intent?) {
         if (launchIntent?.getBooleanExtra(OverlayTileService.EXTRA_START_FROM_TILE, false) != true) return
         launchIntent.removeExtra(OverlayTileService.EXTRA_START_FROM_TILE)
+        // Opened again from Recents, Android delivers the old intent a second time; nobody asked for a start then.
+        if (launchIntent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         if (OverlayService.instance == null) {
             if (!Settings.canDrawOverlays(this)) {
                 Toast.makeText(this, "Turn on Display over other apps first", Toast.LENGTH_LONG).show()

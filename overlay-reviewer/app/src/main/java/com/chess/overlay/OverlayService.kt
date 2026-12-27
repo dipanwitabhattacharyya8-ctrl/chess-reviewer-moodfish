@@ -173,6 +173,8 @@ class OverlayService : Service() {
         when (a.getOrNull(0)) {
             "debug" -> {
                 Events.debug = a.getOrNull(1) == "on"
+                // A recording holds pictures and moves: it ends with the debug mode it needs.
+                if (!Events.debug) ReplayRecorder.stop("debug off")
                 out.println("debug ${if (Events.debug) "on" else "off"}")
             }
             "since" -> for (e in Events.since(a.getOrNull(1)?.toLongOrNull() ?: 0L)) out.println("${e.seq}\t${Events.time(e.atMs)} ${e.raw ?: e.text}")
