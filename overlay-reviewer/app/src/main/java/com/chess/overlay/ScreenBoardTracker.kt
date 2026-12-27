@@ -1097,36 +1097,7 @@ class ScreenBoardTracker(
                     lastLostSnapshot = null
                 }
 
-                userIsWhite = startOrientation
-                vision.calibrateFromStartingPosition(detected, userIsWhite)
-                pendingSavedGame = null
-                pendingSavedSnapshot = null
-
-                // Level and Mode apply only between games (locked for this game)
-                activeConfig = PreferencesManager.getPendingConfig(context)
-                pendingConfig = activeConfig
-                resultLoggedForCurrentGame = false
-                lastLogEntryId = null
-                pendingResult = null
-                falseResults.clear()
-                pageTexts.clear()
-                resultReopened = false
-                gameOverByText = false
-                lastResultKey = null
-                needsNewGame = false
-                gameOver = false
-                gameEndedOnBoard = false
-                gameResigned = false
-
-                moodForNewGame(barelyPlayed = mostPlies < 2)
-                mostPlies = 0
-                resetClockState()
-                unrecognizedTransitionCount = 0
-                forgetStartposLooks()
-                val newGameJob = resetGameState(startBoard, sideToMoveIsWhite = true, newEngineGame = true)
-                lastNewGameJob = newGameJob
-                sessionNewGameCount++
-                UciLogger.log("NEW_GAME count=$sessionNewGameCount calibrated userIsWhite=$userIsWhite config=${activeConfig.displayLabel()} mode=${activeConfig.mode.uciValue}")
+                val newGameJob = beginGame(detected, startOrientation)
                 lastGameStatus = if (userIsWhite) "New game (White) - thinking..." else "New game (Black) - waiting"
                 OverlayService.instance?.hideResultBanner()
                 OverlayService.instance?.clearReview()
@@ -1194,6 +1165,10 @@ class ScreenBoardTracker(
                 return
             }
 
+            // R3: a game that had already begun when it was first looked at.
+            val unfinished = lost?.takeUnless { it.resultLogged }?.let { keptGuard(it, lostSnap!!) }
+                ?: saved?.takeUnless { it.resultLogged }?.let { keptGuard(it, savedSnap!!) }
+            if (startFromOpening(frame, detected, bubbleRect, unfinished, clocksNeeded = false)) return
             if (!needsNewGame) {
                 markNeedsNewGame("Mid-game detected without saved move list")
             }
@@ -1223,6 +1198,15 @@ class ScreenBoardTracker(
             return
         }
         pendingBoardSignature = null
+
+        // R3: the next game after a finished one, its first move or two already made. Never while a game is unfinished, and
+        // not when a legal move or two explain the picture: then play goes on. A picture the finished game has been through
+        // may be a look back at it, so only the clocks can tell that it is a new game.
+        if (gameOver &&
+            vision.inferNextBoardForSingleMove(prev.board, detected, userIsWhite, moverIsWhite = prev.sideToMoveIsWhite, enPassantTarget = prev.enPassantTarget) == null &&
+            vision.inferNextBoardForTwoMoves(prev.board, detected, userIsWhite, prev.sideToMoveIsWhite) == null &&
+            startFromOpening(frame, detected, bubbleRect, null, clocksNeeded = findHistoryMatchIndex(detected) != -1)
+        ) return
 
         // If a NEW_GAME started over an unfinished non-startpos game and no move has been played yet,
         // recover the old stashed game when the board matches it exactly or by 1 legal move.
@@ -1473,6 +1457,117 @@ class ScreenBoardTracker(
         } else {
             markNeedsNewGame("Ambiguous board transition (lost move order) ${diffSq.take(12)}")
         }
+    }
+
+    /** Everything that starts over with a new game. The result is the engine's "new game", to wait for before the first move. */
+    private fun beginGame(detected: DetectedBoard, white: Boolean): Job? {
+        val startBoard = buildStartingBoard()
+        userIsWhite = white
+        vision.calibrateFromStartingPosition(detected, userIsWhite)
+        pendingSavedGame = null
+        pendingSavedSnapshot = null
+
+        // Level and Mode apply only between games (locked for this game)
+        activeConfig = PreferencesManager.getPendingConfig(context)
+        pendingConfig = activeConfig
+        resultLoggedForCurrentGame = false
+        lastLogEntryId = null
+        pendingResult = null
+        falseResults.clear()
+        pageTexts.clear()
+        resultReopened = false
+        gameOverByText = false
+        lastResultKey = null
+        needsNewGame = false
+        gameOver = false
+        gameEndedOnBoard = false
+        gameResigned = false
+
+        moodForNewGame(barelyPlayed = mostPlies < 2)
+        mostPlies = 0
+        resetClockState()
+        unrecognizedTransitionCount = 0
+        forgetStartposLooks()
+        val newGameJob = resetGameState(startBoard, sideToMoveIsWhite = true, newEngineGame = true)
+        lastNewGameJob = newGameJob
+        sessionNewGameCount++
+        UciLogger.log("NEW_GAME count=$sessionNewGameCount calibrated userIsWhite=$userIsWhite config=${activeConfig.displayLabel()} mode=${activeConfig.mode.uciValue}")
+        return newGameJob
+    }
+
+    /** A new game found [plies] after its start: the moves so far and the positions they lead to. */
+    private class Opening(val userIsWhite: Boolean, val plies: List<Pair<MoveResult, Map<String, Char>>>)
+
+    /** The start position plus one or two plies, seen from either side. Every square has to be readable. */
+    private fun findOpening(detected: DetectedBoard): Opening? {
+        if (detected.squareColors.any { row -> row.any { it == SquareColor.OCCLUDED } }) return null
+        val start = buildStartingBoard()
+        for (white in listOf(true, false)) {
+            val one = vision.inferNextBoardForSingleMove(start, detected, white, moverIsWhite = true)
+            if (one != null && vision.matchesObservedColors(one, detected, white)) {
+                val move = ChessBoardState.detectMove(start, one, moverIsWhite = true) ?: continue
+                return Opening(white, listOf(move to one))
+            }
+            val two = vision.inferNextBoardForTwoMoves(start, detected, white, firstMoverIsWhite = true) ?: continue
+            if (vision.matchesObservedColors(two.third, detected, white)) {
+                return Opening(white, listOf(two.first to ChessBoardState.applyMove(start, two.first), two.second to two.third))
+            }
+        }
+        return null
+    }
+
+    /**
+     * R3: whether the clocks can be those of a game a move or two old: one still about at a usual starting time, none far
+     * from it. Without clocks on the screen there is nothing against it.
+     */
+    private fun clocksFitAnOpening(clk: ClockReading): Boolean {
+        val read = listOfNotNull(clk.myClockMs, clk.oppClockMs)
+        return read.isEmpty() || STANDARD_STARTING_SECS.any { secs ->
+            val start = secs * 1000L
+            read.any { kotlin.math.abs(it - start) <= 3_000L } && read.all { it > 0L && it >= start - 60_000L && it <= start + 30_000L }
+        }
+    }
+
+    private fun keptGuard(g: SavedGameState, snap: BoardSnapshot): StartposGuard =
+        StartposGuard("kept", g.userIsWhite, snap.sideToMoveIsWhite, g.clockInitialMs, g.clockIncMs, g.myLastClockMs, g.oppLastClockMs, null)
+
+    /**
+     * R3: the overlay started a moment late, or the first move came at once (as Black). Call only for a picture seen twice,
+     * with no unfinished game being followed. [unfinished] is one that was lost and could still come back: the clocks then
+     * have to say that this is another one.
+     */
+    private suspend fun startFromOpening(
+        frame: ScreenFrame,
+        detected: DetectedBoard,
+        bubbleRect: Rect?,
+        unfinished: StartposGuard?,
+        clocksNeeded: Boolean
+    ): Boolean {
+        val opening = findOpening(detected) ?: return false
+        val clk = clockReader.readStrips(clockReader.captureStrips(frame, boardBounds, bubbleRect))
+        if (!clocksFitAnOpening(clk) || (clocksNeeded && !clk.bothFound)) return false
+        if (unfinished != null && !barelyBegun(unfinished) &&
+            (!clk.bothFound || !clocksOfAnotherGame(clk.myClockMs!!, clk.oppClockMs!!, unfinished, opening.userIsWhite))
+        ) return false
+
+        evaluationGeneration.incrementAndGet()
+        engine.requestStop()
+        val job = beginGame(detected, opening.userIsWhite)
+        for ((move, board) in opening.plies) {
+            val before = currentSnapshot!!
+            recordMoveAndSnapshot(move.uci, advanceSnapshot(before, move, !before.sideToMoveIsWhite, board))
+        }
+        UciLogger.log("NEW_GAME_FROM_OPENING plies=${moveList.size} userIsWhite=$userIsWhite")
+        val snap = currentSnapshot!!
+        lastGameStatus = if (snap.sideToMoveIsWhite == userIsWhite) "New game - thinking..." else "New game - waiting"
+        OverlayService.instance?.hideResultBanner()
+        OverlayService.instance?.clearReview()
+        emitStatus()
+        if (snap.sideToMoveIsWhite == userIsWhite) {
+            val strips = clockReader.captureStrips(frame, boardBounds, bubbleRect)
+            evaluateCurrentTurnAsync(snap, moveList.toList(), activeConfig, strips, waitForNewGameJob = job)
+        }
+        return true
     }
 
     /** C2 and C3. Goes back to 1.3.0's copy for a picture with see-through pixels, which a bitmap would change. */

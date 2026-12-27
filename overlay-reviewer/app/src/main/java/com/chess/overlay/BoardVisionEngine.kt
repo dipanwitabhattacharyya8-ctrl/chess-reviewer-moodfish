@@ -341,14 +341,15 @@ class BoardVisionEngine {
         var botLumaSum = 0f
         var botCount = 0
         for (c in 0..7) {
+            // A game first seen a move or two in has empty squares here: they say nothing about the pieces.
             for (r in 0..1) {
-                if (detected.squareColors[r][c] != SquareColor.OCCLUDED) {
+                if (detected.squareColors[r][c] != SquareColor.OCCLUDED && detected.squareColors[r][c] != SquareColor.EMPTY) {
                     topLumaSum += detected.meanFgLuma[r][c]
                     topCount++
                 }
             }
             for (r in 6..7) {
-                if (detected.squareColors[r][c] != SquareColor.OCCLUDED) {
+                if (detected.squareColors[r][c] != SquareColor.OCCLUDED && detected.squareColors[r][c] != SquareColor.EMPTY) {
                     botLumaSum += detected.meanFgLuma[r][c]
                     botCount++
                 }
@@ -379,6 +380,7 @@ class BoardVisionEngine {
             }
 
             for ((r, col, piece) in mappings) {
+                if (detected.squareColors[r][col] == SquareColor.EMPTY) continue
                 val patch = detected.patches[r][col] ?: continue
                 val list = activeTemplates.getOrPut(piece) { mutableListOf() }
                 list.add(PieceTemplate(patch.diffVec, patch.gradVec))

@@ -738,7 +738,43 @@ object Fixes {
         }, check = { newGameFound() }),
         s("S13e", "held-and-put-back-running-clock", noBase = "repaired on 28 December 2026, new code only", script = {
             pass(1000); line("e2e4", "e7e5"); waitMove(); pass(300); drag = "g1f3"; pass(3000); drag = null; pass(1500); play("b1c3"); pass(1500); play("d7d5"); pass(5000); waitMove(6000); pass(300)
-        }, check = { newGameFound() })
+        }, check = { newGameFound() }),
+        s("S1a", "black-first-move-already-there", white = false, blink = true, noBase = LAST, script = {
+            setPosition(listOf("e2e4")); running = true; pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("S1b", "rematch-as-black-first-move-at-once", white = false, blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); running = false; popup = Triple("White won by resignation", "top", 1); pass(6000)
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
+            newGame(); play("d2d4"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("S1c", "rematch-as-black-first-move-after-300ms", white = false, blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); running = false; popup = Triple("White won by resignation", "top", 1); pass(6000)
+            newGame(); pass(200); play("d2d4"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("S1d", "overlay-started-after-both-first-moves", blink = true, noBase = LAST, script = {
+            setPosition(listOf("e2e4", "e7e5")); running = true; pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        // R3's guards: a position a move or two old is no new game while a game is followed, from one look, or with clocks
+        // that can't be a new game's.
+        s("R3a", "opening-position-during-an-unfinished-game", blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(20_000); markNow()
+            val k = moves; running = false; setPosition(listOf("d2d4")); pass(3000); setPosition(k); pass(3000)
+        }, check = { if (newGames() != mark) "a new game was started over an unfinished one" else newGameFound() }),
+        s("R3e", "opening-position-after-a-game-was-lost-early", blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); markNow()
+            running = false; setPosition(listOf("d2d4")); pass(12_000)
+        }, check = { if (newGames() != mark) "the lost game was given up for a new one although its clocks could go on" else null }),
+        s("R3b", "opening-position-seen-once", white = false, blink = true, noBase = LAST, script = {
+            setPosition(listOf("e2e4")); running = true; tick(); boardGone = true; pass(3000)
+        }, check = { if (newGames() != 0 || shownMove() != null) "a game was started from a single look" else null }),
+        s("R3c", "opening-position-with-clocks-of-a-long-game", white = false, blink = true, noBase = LAST, script = {
+            myMs = 313_000; oppMs = 461_000; setPosition(listOf("e2e4")); running = true; pass(6000)
+        }, check = { if (newGames() != 0 || shownMove() != null) "a game was started although the clocks are those of a long game" else null }),
+        s("R3d", "finished-game-looked-back-at", blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(70_000); running = false; popup = Triple("White won by resignation", "top", 1); pass(6000)
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
+            markNow(); popup = null; clockHidden = true; setPosition(moves.take(2)); pass(5000)
+        }, check = { if (newGames() != mark) "looking back at a finished game started a new one" else null })
     )
 
     /** The page's status bar shows the minute; let it change now rather than inside the part that must stay still. */
@@ -746,6 +782,8 @@ object Fixes {
 
     private fun Game.behindOnStillPage(): String? =
         if (trackerMoves() != moves) "8 s after the answer on a still page the app has ${trackerMoves()}, the page has $moves; old arrow still drawn: ${v.call(v.service, "getArrowMask") != null} (${shownMove()})" else null
+
+    private val LAST = "repaired for the last version, new code only"
 
     private val NB: String? = if (System.getenv("FB_BASE") != null) null else "Fable's bug check: new code only"
 
@@ -755,21 +793,6 @@ object Fixes {
      * S4 and S11 stay as they are by decision.
      */
     fun suspects(): List<Spec> = listOf(
-        s("S1a", "black-first-move-already-there", white = false, blink = true, noBase = "x", script = {
-            setPosition(listOf("e2e4")); running = true; pass(5000); waitMove(6000); pass(300)
-        }, check = { newGameFound() }),
-        s("S1b", "rematch-as-black-first-move-at-once", white = false, blink = true, noBase = "x", script = {
-            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); running = false; popup = Triple("White won by resignation", "top", 1); pass(6000)
-            if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
-            newGame(); play("d2d4"); pass(5000); waitMove(6000); pass(300)
-        }, check = { newGameFound() }),
-        s("S1c", "rematch-as-black-first-move-after-300ms", white = false, blink = true, noBase = "x", script = {
-            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); running = false; popup = Triple("White won by resignation", "top", 1); pass(6000)
-            newGame(); pass(200); play("d2d4"); pass(5000); waitMove(6000); pass(300)
-        }, check = { newGameFound() }),
-        s("S1d", "overlay-started-after-both-first-moves", blink = true, noBase = "x", script = {
-            setPosition(listOf("e2e4", "e7e5")); running = true; pass(5000); waitMove(6000); pass(300)
-        }, check = { newGameFound() }),
         s("S2", "resigned-but-played-on-and-won", blink = true, noBase = "x", engine = { seed, quick -> ResigningEngine(seed, quick, 4) }, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)
             if (!log().any { it.startsWith("RESIGN_SHOWN ") }) error("Moodfish did not resign")
