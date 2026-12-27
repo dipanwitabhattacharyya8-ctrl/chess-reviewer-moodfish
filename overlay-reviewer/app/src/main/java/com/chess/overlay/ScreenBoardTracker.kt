@@ -2130,6 +2130,11 @@ class ScreenBoardTracker(
         if (!gameResigned) return
         gameResigned = false
         moods.ended(null, System.currentTimeMillis())
+        // R9: the loss by resignation is logged already; what the game really ends with takes its place.
+        if (resultLoggedForCurrentGame) {
+            resultLoggedForCurrentGame = false
+            resultReopened = true
+        }
         UciLogger.log("RESIGNATION_PLAYED_ON plies=${moveList.size}")
     }
 

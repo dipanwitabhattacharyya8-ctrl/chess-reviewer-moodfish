@@ -30,4 +30,12 @@ class GameResultReaderTest {
         assertEquals("0-1", GameResultReader.bareScoreIgnored(listOf("Last game", "0-1")))
         assertEquals("Opponent won/result", read("0-1", "Black won"))
     }
+
+    @Test fun theReasonStandsBesideTheResult() {
+        assertEquals("Moodfish won/checkmate", read("Friend", "White wins by checkmate", "Rematch", "Resign"))
+        assertEquals("Moodfish won/checkmate", read("White wins", "by checkmate", "Menu", "Resign"))
+        assertEquals("Opponent won/resignation", read("Black wins", "by resignation", "Rematch"))
+        assertEquals("Moodfish won/time out", read("Game over", "1 - 0", "on time", "Rematch", "Resign"))
+        assertEquals("Moodfish won/result", read("White wins", "Rematch", "New game", "Resign"))
+    }
 }

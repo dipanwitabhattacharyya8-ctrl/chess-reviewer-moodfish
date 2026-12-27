@@ -793,6 +793,13 @@ object Fixes {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(20000); markNow()
             lookBack(6, 8000); pass(3000)
         }, check = { if (newGames() != mark) "a new game was started from a look back at the start" else newGameFound() }),
+        // R9: S2 with a check that can pass (theirs only prints the Game Log).
+        s("R9a", "resigned-but-played-on-and-won", blink = true, noBase = LAST, engine = { seed, quick -> ResigningEngine(seed, quick, 4) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)
+            if (!log().any { it.startsWith("RESIGN_SHOWN ") }) error("Moodfish did not resign")
+            play("f1c4"); pass(900); play("f8c5"); pass(800); waitMove(); pass(400); play("d2d3"); pass(900); play("d7d6"); pass(900); waitMove()
+            running = false; popup = Triple("White won by resignation", "top", 1); pass(8000)
+        }, check = { val g = v.gameLog(); if (g.startsWith("Moodfish won/resignation") && !g.contains("|")) null else "Game Log: $g" }),
         s("R3a", "opening-position-during-an-unfinished-game", blink = true, noBase = LAST, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(20_000); markNow()
             val k = moves; running = false; setPosition(listOf("d2d4")); pass(3000); setPosition(k); pass(3000)

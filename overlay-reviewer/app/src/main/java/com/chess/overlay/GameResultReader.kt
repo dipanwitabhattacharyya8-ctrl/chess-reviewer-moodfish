@@ -104,7 +104,15 @@ class GameResultReader(
                 .replace('\u2019', '\'')
                 .replace('\u00bd', '½')
 
-            val reason = detectReason(norm)
+            // R9: why the game ended is read from the result's own line, then the lines beside it. A "Resign" button
+            // elsewhere on the page says nothing.
+            val normLines = norm.split('\n')
+            fun reasonAt(from: Int, to: Int): String {
+                fun at(a: Int, b: Int) = detectReason(normLines.subList(a.coerceAtLeast(0), (b + 1).coerceAtMost(normLines.size)).joinToString(" \n "))
+                return at(from, to).ifEmpty { at(from - 1, to + 1) }
+            }
+            fun lineOf(offset: Int) = norm.substring(0, offset).count { it == '\n' }
+            fun reasonFor(m: MatchResult) = reasonAt(lineOf(m.range.first), lineOf(m.range.last))
 
             if (abortedRegex.containsMatchIn(norm)) {
                 return DetectedGameResult(
@@ -119,34 +127,38 @@ class GameResultReader(
             val whiteWinLbl = if (userIsWhite) "Moodfish won" else "Opponent won"
             val blackWinLbl = if (userIsWhite) "Opponent won" else "Moodfish won"
 
-            fun buildWin(who: String, match: String): DetectedGameResult {
+            fun buildWin(who: String, match: String, reason: String): DetectedGameResult {
                 val lbl = if (reason.isNotEmpty()) "$who: $reason" else who
                 return DetectedGameResult(who, false, reason.ifEmpty { "result" }, lbl, match)
             }
 
-            fun buildDraw(match: String): DetectedGameResult {
+            fun buildDraw(match: String, reason: String): DetectedGameResult {
                 val lbl = if (reason.isNotEmpty()) "Draw: $reason" else "Draw"
                 return DetectedGameResult("Draw", false, reason.ifEmpty { "draw" }, lbl, match)
             }
 
-            youWonRegex.find(norm)?.let { return buildWin("Moodfish won", it.value) }
-            youLostRegex.find(norm)?.let { return buildWin("Opponent won", it.value) }
-            oppWonRegex.find(norm)?.let { return buildWin("Opponent won", it.value) }
-            oppLostRegex.find(norm)?.let { return buildWin("Moodfish won", it.value) }
+            youWonRegex.find(norm)?.let { return buildWin("Moodfish won", it.value, reasonFor(it)) }
+            youLostRegex.find(norm)?.let { return buildWin("Opponent won", it.value, reasonFor(it)) }
+            oppWonRegex.find(norm)?.let { return buildWin("Opponent won", it.value, reasonFor(it)) }
+            oppLostRegex.find(norm)?.let { return buildWin("Moodfish won", it.value, reasonFor(it)) }
 
-            whiteWonRegex.find(norm)?.let { return buildWin(whiteWinLbl, it.value) }
-            blackWonRegex.find(norm)?.let { return buildWin(blackWinLbl, it.value) }
-            whiteLostRegex.find(norm)?.let { return buildWin(blackWinLbl, it.value) }
-            blackLostRegex.find(norm)?.let { return buildWin(whiteWinLbl, it.value) }
+            whiteWonRegex.find(norm)?.let { return buildWin(whiteWinLbl, it.value, reasonFor(it)) }
+            blackWonRegex.find(norm)?.let { return buildWin(blackWinLbl, it.value, reasonFor(it)) }
+            whiteLostRegex.find(norm)?.let { return buildWin(blackWinLbl, it.value, reasonFor(it)) }
+            blackLostRegex.find(norm)?.let { return buildWin(whiteWinLbl, it.value, reasonFor(it)) }
 
-            youResignedRegex.find(norm)?.let { return buildWin("Opponent won", it.value) }
-            oppResignedRegex.find(norm)?.let { return buildWin("Moodfish won", it.value) }
+            youResignedRegex.find(norm)?.let { return buildWin("Opponent won", it.value, reasonFor(it)) }
+            oppResignedRegex.find(norm)?.let { return buildWin("Moodfish won", it.value, reasonFor(it)) }
 
-            drawPhraseRegex.find(norm)?.let { return buildDraw(it.value) }
+            drawPhraseRegex.find(norm)?.let { return buildDraw(it.value, reasonFor(it)) }
             // F8: a bare score ("Friend 1 - 0 You" is a series score) counts only with a result word on its line or next to it.
-            scoreNearResultWord(lines, scoreDraw)?.let { return buildDraw(it) }
-            scoreNearResultWord(lines, scoreWhiteWin)?.let { return buildWin(whiteWinLbl, it) }
-            scoreNearResultWord(lines, scoreBlackWin)?.let { return buildWin(blackWinLbl, it) }
+            fun reasonForScore(score: String): String {
+                val i = normLines.indexOfFirst { score in it }
+                return reasonAt(i, i)
+            }
+            scoreNearResultWord(lines, scoreDraw)?.let { return buildDraw(it, reasonForScore(it)) }
+            scoreNearResultWord(lines, scoreWhiteWin)?.let { return buildWin(whiteWinLbl, it, reasonForScore(it)) }
+            scoreNearResultWord(lines, scoreBlackWin)?.let { return buildWin(blackWinLbl, it, reasonForScore(it)) }
 
             if (norm.contains("game abandoned")) {
                 return DetectedGameResult(
