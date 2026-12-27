@@ -14,6 +14,7 @@ class NoticesActivity : AppCompatActivity() {
     private val docs = listOf(
         "Third-Party Notices" to "licenses/THIRD_PARTY_NOTICES.md",
         "Stockfish GPL-3.0" to "licenses/Stockfish-GPL-3.0.txt",
+        "Allie MIT (new brain)" to "licenses/Allie-MIT.txt",
         "Maia-3 AGPL-3.0" to "licenses/maia3-AGPL-3.0.txt",
         "ONNX Runtime MIT" to "licenses/onnxruntime-LICENSE.txt",
         "Python PSF" to "licenses/Python-LICENSE.txt"
@@ -66,14 +67,13 @@ class NoticesActivity : AppCompatActivity() {
             buttonRow.addView(btn)
         }
         root.addView(buttonRow)
-
-        val scroll = ScrollView(this).apply {
-            addView(bodyView)
-        }
-        root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(bodyView)
 
         bodyView.text = loadAssetText(docs.first().second)
-        setContentView(root)
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(getColor(R.color.background))
+            addView(root)
+        })
     }
 
     private fun loadAssetText(path: String): String {

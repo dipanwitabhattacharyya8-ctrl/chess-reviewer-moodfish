@@ -110,11 +110,11 @@ def main():
         time.sleep(0.5)
         if 'package="com.chess.overlay"' in dump_xml():
             break
-    b = find_btn("Start Overlay Service")
-    assert b, "Start Overlay Service not found"
+    b = find_btn("Start overlay")
+    assert b, "Start overlay not found"
     tap(b[0], b[1], 0.9)
     xml = dump_xml()
-    if 'text="Stop Overlay Service"' not in xml:
+    if 'text="Stop overlay"' not in xml:
         m = re.search(r'text="(?:Cast|Share screen|Start now)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
         assert m, "Share screen button not found"
         tap((int(m.group(1)) + int(m.group(3))) // 2, (int(m.group(2)) + int(m.group(4))) // 2, 0.4)
@@ -197,7 +197,7 @@ def main():
     # Clean stop overlay via button
     sh("am", "start", "-n", f"{PKG}/.MainActivity")
     time.sleep(0.7)
-    sb = find_btn("Stop Overlay Service")
+    sb = find_btn("Stop overlay")
     if sb:
         EVENTS.debug(False)
         tap(sb[0], sb[1], 0.8)
