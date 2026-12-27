@@ -1,0 +1,33 @@
+# The app is finished
+
+Version 2.0.0 (December 2026) is the last version of this app. New strength, style, moods, times and settings come as an
+**engine file**, which the user installs himself with the button "Update engine". How one is made: `ENGINE-UPDATE.md` in the
+repo `moodfish`, branch `engine`. If the job is "a new engine for my app", you are in the wrong repo.
+
+## What it does
+It looks at the chess board on the phone's screen, follows the game, asks the engine inside the app for Moodfish's move and
+draws it as an arrow. A bubble shows the state (tap: arrow on/off, red: ask again, hold: pause). It works without internet; the
+app has no permission for it. It is used on the user's own site with friends who know it's Moodfish, in local games and
+against bots, nowhere else. It keeps no game, name or move after the overlay stops.
+
+- What an engine file is, how it is installed, tried and taken back: `LAST-APP.md` section 4.
+- What app and engine say to each other: `LAST-APP.md` section 5 (`android/engine/APP-CONTRACT.md` in `moodfish`). Final.
+
+## What only a new app could change
+Reading the board, clocks and results; the arrow and the bubble; permissions; the AI chip (NPU); Android itself breaking
+something. Before a new app: can the engine do it with a new setting, a status line or its own program? Then it's an engine file.
+Known risks and what was left out on purpose: `LAST-APP.md` sections 7 and 9. If the look of the board on his site changes,
+play a test game afterwards.
+
+## Building and testing it again
+The engines, weights and Android's build tools aren't in git. They are in the backup folder `~/Moodfish-app-2.0.0/` on the PC
+(copy on the home server), with the signing key; `RESTORE.md` there has the steps. Without that key a build can't replace the app on
+the phones, and Android would remove the brain with the old app.
+
+    overlay-reviewer/gradlew --offline assembleDebug          # Java 21; certificate 812004c9..., no INTERNET permission
+    python3 verification/replay/run_replay.py --unit          # unit tests
+    python3 verification/replay/run_replay.py --what fixes    # one replayed game per repaired fault
+    python3 verification/replay/run_replay.py --what random   # random games against the app before
+
+`verification/replay/README.md` explains the replays, `verification/*.py` are the checks with a phone. If the engine inside the
+APK or a native part changes, record it again: `make_engine_file.py --record-app` in `moodfish`.
