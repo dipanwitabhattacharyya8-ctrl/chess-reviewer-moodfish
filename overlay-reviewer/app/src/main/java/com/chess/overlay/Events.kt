@@ -44,8 +44,9 @@ object Events {
     fun add(line: String, durationMs: Long? = null) {
         if (isEngineChatter(line)) return // about a hundred lines a move, which would push everything else out
         val e = scrub(line)
-        val raw = if (debug) line else null
         synchronized(lock) {
+            // Read inside the lock: debug off forgets the kept moves under it, so none can slip in afterwards.
+            val raw = if (debug) line else null
             ring.addLast(Event(++seq, System.currentTimeMillis(), e, raw, durationMs))
             while (ring.size > MAX) ring.removeFirst()
         }
@@ -61,8 +62,10 @@ object Events {
 
     private val REASON = Regex("""\b(?:reason|why|what)=(\[[^\]]*]|\S+)""")
     private val FEN = Regex("""(?:[pnbrqkPNBRQK1-8]{1,8}/){7}[pnbrqkPNBRQK1-8]{1,8}(?: [wb] \S+ \S+(?: \d+ \d+)?)?""")
-    private val MOVE = Regex("""(?<![A-Za-z0-9])(?:[a-h][1-8][a-h][1-8][qrbnQRBN]?|[a-h][1-8]|[KQRBN][a-h1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8]|O-O(?:-O)?)(?:=[QRBN])?(?![A-Za-z0-9])""")
-    private val QUOTED = Regex("""'[^']*'""")
+    private val MOVE = Regex("""(?<![A-Za-z0-9])(?:[a-h][1-8][a-h][1-8][qrbnQRBN]?|[a-h][1-8]|[KQRBN](?:[a-h][1-8]|[a-h1-8])?x?[a-h][1-8]|[a-h]x[a-h][1-8]|O-O(?:-O)?|(?<!-)0-0(?:-0)?(?!-))(?:=[QRBNqrbn])?(?![A-Za-z0-9])""")
+    private val QUOTED = Regex("""'[^']*'|"[^"]*\"""")
+    // The engine's own lines that are known. Anything else it might say could hold a name, which no pattern finds.
+    private val KNOWN_SAYS = Regex("""<<< info string (?:(?:build|app|moodfish) |error:|Allie:|resign\b).*""")
     private val COUNTS = Regex("""\b(?:plies|trigger|count|ranOn)=\S+""")
     private val ENDINGS = listOf("RESIGN_SHOWN", "CLOCK_ZERO_TIMEOUT", "TERMINAL_BOARD", "RESIGNATION_PLAYED_ON", "GAME_OVER_CLEARED")
 
@@ -78,10 +81,11 @@ object Events {
         return when {
             name == ">>> position" -> ">>> position plies=" + line.substringAfter(" moves ", "").split(" ").count { it.isNotEmpty() }
             name == "<<< bestmove" -> name
+            line.startsWith("<<< info string ") && !KNOWN_SAYS.matches(line) -> "<<< info string *"
             line.startsWith("<<< info string resign") -> "GAME_END_SEEN"
             ENDINGS.any { it == name } -> "GAME_END_SEEN" + counts()
             name.startsWith("RESULT_") && !name.startsWith("RESULT_SCAN") || name.startsWith("GAME_LOG_") -> name + counts()
-            else -> MOVE.replace(FEN.replace(QUOTED.replace(line, "'*'"), "*"), "*")
+            else -> MOVE.replace(FEN.replace(QUOTED.replace(line) { "${it.value.first()}*${it.value.first()}" }, "*"), "*")
         }
     }
 

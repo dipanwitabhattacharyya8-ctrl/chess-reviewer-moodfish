@@ -3,9 +3,8 @@ package replay
 import java.io.File
 import kotlin.system.exitProcess
 
-/** The switch sets the check runs. "off" must equal 1.3.0 line for line; the others may only read text less often. */
-val SETS = linkedMapOf("off" to emptyList(), "c1" to listOf("battery_c1"), "c9" to listOf("battery_c9"), "c10" to listOf("battery_c10"), "c2c3" to listOf("battery_c2c3"),
-    "all" to listOf("battery_c1", "battery_c9", "battery_c10", "battery_c2c3"))
+/** The battery savings off and on (the app's default). "off" must equal 1.3.0 line for line; "on" may only read text less often. */
+val SETS = linkedMapOf("off" to listOf("battery_off"), "on" to emptyList())
 
 object Main {
     @JvmStatic
@@ -34,7 +33,7 @@ object Main {
         for (spec in specs) {
             if (o["record"] != null) {
                 // Makes a recording the way a phone would, so the recorder and the playback can be tested here.
-                val dir = File(work, "recorded"); Game(spec, new, dir, listOf("replay_record"), assets).run()
+                val dir = File(work, "recorded"); Game(spec, new, dir, listOf("replay_record", "battery_off"), assets).run()
                 println("RECORDED ${File(dir, "replay").listFiles()!!.first()}"); exitProcess(0)
             }
             val t0 = System.currentTimeMillis()
@@ -51,7 +50,7 @@ object Main {
                 val r = one(new, flags, "new")
                 add(name, r)
                 if (System.getenv("REPLAY_DUMP") != null) r.timed.filter { !it.second.startsWith(">>> setoption") }.forEach { println("  log ${it.first} ${it.second.take(200)}") }
-                val d = Compare.diff(old, r, strictLog = name == "off", sameReads = "battery_c1" !in flags, arrowMayRound = "battery_c10" in flags)
+                val d = Compare.diff(old, r, strictLog = name == "off", sameReads = name == "off", arrowMayRound = name != "off")
                 if (d.isEmpty()) continue
                 val why = Compare.explainedBy(old, r, d, strictLog = name == "off")
                 if (why != null) {

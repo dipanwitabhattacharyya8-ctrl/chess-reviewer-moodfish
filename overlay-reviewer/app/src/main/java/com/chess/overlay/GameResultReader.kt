@@ -70,25 +70,58 @@ class GameResultReader(
         private val scoreBlackWin = Regex("""(?<!\d)0\s*[-–—]\s*1(?!\d)""")
         private val scoreDraw = Regex("""(½\s*[-–—]\s*½|1\s*/\s*2\s*[-–—]\s*1\s*/\s*2)""")
 
-        private val youWonRegex = Regex("""\b(you\s+won|you\s+win)\b""")
-        private val youLostRegex = Regex("""\b(you\s+lost|you\s+lose)\b""")
-        private val oppWonRegex = Regex("""\b(opponent\s+won|opponent\s+wins|friend\s+won|friend\s+wins|computer\s+won|computer\s+wins|engine\s+won|engine\s+wins)\b""")
-        private val oppLostRegex = Regex("""\b(opponent\s+lost|friend\s+lost|computer\s+lost|engine\s+lost)\b""")
-        private val whiteWonRegex = Regex("""\b(white\s+won|white\s+wins|white\s+is\s+victorious)\b""")
-        private val blackWonRegex = Regex("""\b(black\s+won|black\s+wins|black\s+is\s+victorious)\b""")
-        private val whiteLostRegex = Regex("""\bwhite\s+(resigned|timed\s+out|timeout|lost|abandoned|flagged|forfeited)\b""")
-        private val blackLostRegex = Regex("""\bblack\s+(resigned|timed\s+out|timeout|lost|abandoned|flagged|forfeited)\b""")
-        private val youResignedRegex = Regex("""\byou\s+(resigned|timed\s+out|abandoned|flagged|forfeited)\b""")
-        private val oppResignedRegex = Regex("""\b(opponent|friend|computer|engine)\s+(resigned|timed\s+out|abandoned|flagged|forfeited)\b""")
+        // G5: a result is a clause of its own, not words inside a sentence. "You won't get away with that", "White wins a
+        // piece" or "Stalemate trap" say nothing about this game. These may follow the phrase; anything else makes it prose.
+        private const val AFTER_RESULT = """(?:\s+by\s+(?:resignation|resigning|checkmate|mate|time\s*out|time|repetition|threefold\s+repetition|""" +
+            """agreement|abandonment|stalemate|insufficient\s+material|(?:the\s+)?50[- ]move\s+rule|adjudication|forfeit)""" +
+            """(?:\s+vs\.?\s+insufficient\s+material)?|\s+on\s+time|\s+the\s+(?:game|match)|\s+[+-]\d+)*"""
 
-        private val drawPhraseRegex = Regex(
-            """\b(draw\s+by\s+agreement|drawn\s+by\s+agreement|agreed\s+draw|mutual\s+agreement|""" +
-                """draw\s+by\s+repetition|threefold\s+repetition|repetition\s+draw|""" +
-                """insufficient\s+material|stalemate|game\s+drawn|it'?s\s+a\s+draw|match\s+drawn|draw\s+agreed|""" +
-                """game\s+is\s+a\s+draw|ended\s+in\s+a\s+draw|by\s+repetition)\b"""
+        private fun clause(phrase: String) = Regex("($phrase)$AFTER_RESULT")
+
+        private const val OTHERS = """(?:your\s+)?(?:opponent|friend|computer|engine)"""
+        private const val ENDED = """(?:resigned|resigns|timed\s+out|timeout|abandoned|flagged|forfeited)"""
+
+        private val youWonRegex = clause("""you\s+won|you\s+win""")
+        private val youLostRegex = clause("""you\s+lost|you\s+lose""")
+        private val oppWonRegex = clause("""$OTHERS\s+(?:won|wins)""")
+        private val oppLostRegex = clause("""$OTHERS\s+lost""")
+        private val whiteWonRegex = clause("""white\s+(?:won|wins|is\s+victorious)""")
+        private val blackWonRegex = clause("""black\s+(?:won|wins|is\s+victorious)""")
+        private val whiteLostRegex = clause("""white\s+(?:lost|$ENDED)""")
+        private val blackLostRegex = clause("""black\s+(?:lost|$ENDED)""")
+        private val youResignedRegex = clause("""you\s+(?:resigned|timed\s+out|abandoned|flagged|forfeited)""")
+        private val oppResignedRegex = clause("""$OTHERS\s+$ENDED""")
+
+        private val drawPhraseRegex = clause(
+            """draw\s+by\s+agreement|drawn\s+by\s+agreement|agreed\s+draw|(?:by\s+)?mutual\s+agreement|""" +
+                """draw\s+by\s+repetition|threefold\s+repetition|repetition\s+draw|(?:draw\s+by\s+)?insufficient\s+material|""" +
+                """draw\s+by\s+(?:the\s+)?50[- ]move\s+rule|draw\s+by\s+stalemate|stalemate|game\s+drawn|it'?s\s+a\s+draw|match\s+drawn|""" +
+                """draw\s+agreed|(?:the\s+)?game\s+is\s+a\s+draw|(?:the\s+)?game\s+ended\s+in\s+a\s+draw|by\s+repetition"""
         )
-        private val abortedRegex = Regex("""\b(game\s+aborted|match\s+aborted|aborted)\b""")
+        private val abortedRegex = clause("""(?:(?:the\s+)?(?:game|match)\s+(?:was\s+)?)?aborted""")
+        private val abandonedRegex = clause("""(?:the\s+)?(?:game|match)\s+(?:was\s+)?abandoned""")
+        /** What may stand beside a bare score to make it a result, besides the phrases above. */
+        private val scoreContextRegex = clause(
+            """game\s+over|checkmate|checkmated|by\s+mate|resignation|by\s+resignation|on\s+time|time\s*out|draw|by\s+checkmate|by\s+time\s*out"""
+        )
         private val abandonedGenericRegex = Regex("""\b(game\s+abandoned|abandoned|abandonment)\b""")
+        private val clauseBreak = Regex("""[•·|!?.,;()\[\]]|\s[-–—]\s""")
+        private val leadIn = Regex("""^(?:game\s+over|checkmate)\s*:?\s+""")
+
+        private fun clauses(text: String): List<String> = text.split(clauseBreak).map { c ->
+            c.trim { !it.isLetterOrDigit() }.replace(leadIn, "")
+        }.filter { it.isNotEmpty() }
+
+        private val statements by lazy {
+            listOf(youWonRegex, youLostRegex, oppWonRegex, oppLostRegex, whiteWonRegex, blackWonRegex, whiteLostRegex, blackLostRegex,
+                youResignedRegex, oppResignedRegex, drawPhraseRegex, scoreContextRegex)
+        }
+
+        /** Whether [text] says that a game ended, rather than merely using such words. */
+        private fun isStatement(text: String) = clauses(text).any { c ->
+            statements.any { it.matches(c) } || (c.startsWith("game over") || c == "checkmate")
+        }
+
         private val reasonResignRegex = Regex("""\b(resign|resigned|resignation|resigns)\b""")
         private val reasonTimeRegex = Regex("""\b(on\s+time|time\s*out|timed\s+out|flagged)\b""")
         private val reasonMateRegex = Regex("""\b(checkmate|checkmated|by\s+mate)\b""")
@@ -104,51 +137,76 @@ class GameResultReader(
                 .replace('\u2019', '\'')
                 .replace('\u00bd', '½')
 
-            val reason = detectReason(norm)
+            // R9: why the game ended is read from the result's own line, then the lines beside it. A "Resign" button
+            // elsewhere on the page says nothing.
+            val normLines = norm.split('\n')
+            fun reasonAt(from: Int, to: Int): String {
+                fun at(a: Int, b: Int) = detectReason(normLines.subList(a.coerceAtLeast(0), (b + 1).coerceAtMost(normLines.size)).joinToString(" \n "))
+                return at(from, to).ifEmpty { at(from - 1, to + 1) }
+            }
+            val spoken = normLines.indices.flatMap { i ->
+                val withoutScore = listOf(scoreDraw, scoreWhiteWin, scoreBlackWin).fold(normLines[i]) { l, r -> r.replace(l, " | ") }
+                clauses(withoutScore).map { i to it }
+            }
+            /** The first clause that [regex] describes: its line and the phrase itself. */
+            fun said(regex: Regex): Pair<Int, String>? = spoken.firstNotNullOfOrNull { (i, c) -> regex.matchEntire(c)?.let { i to it.groupValues[1] } }
 
-            if (abortedRegex.containsMatchIn(norm)) {
+            val whiteWinLbl = if (userIsWhite) "Moodfish won" else "Opponent won"
+            val blackWinLbl = if (userIsWhite) "Opponent won" else "Moodfish won"
+
+            fun buildWin(who: String, match: String, reason: String): DetectedGameResult {
+                val lbl = if (reason.isNotEmpty()) "$who: $reason" else who
+                return DetectedGameResult(who, false, reason.ifEmpty { "result" }, lbl, match)
+            }
+
+            fun buildDraw(match: String, reason: String): DetectedGameResult {
+                val lbl = if (reason.isNotEmpty()) "Draw: $reason" else "Draw"
+                return DetectedGameResult("Draw", false, reason.ifEmpty { "draw" }, lbl, match)
+            }
+
+            /** A score nearby that says otherwise makes the whole reading doubtful. */
+            fun unless(line: Int, winner: String, result: DetectedGameResult): DetectedGameResult? {
+                val near = lines.subList((line - 1).coerceAtLeast(0), (line + 2).coerceAtMost(lines.size))
+                val other = listOf(scoreDraw to "Draw", scoreWhiteWin to whiteWinLbl, scoreBlackWin to blackWinLbl)
+                    .any { (score, means) -> means != winner && scoreOfResult(near, score) != null }
+                return if (other) null else result
+            }
+            fun win(who: String, at: Pair<Int, String>) = unless(at.first, who, buildWin(who, at.second, reasonAt(at.first, at.first)))
+
+            said(abortedRegex)?.let { (_, phrase) ->
                 return DetectedGameResult(
                     resultLabel = "Aborted",
                     aborted = true,
                     endedBy = "aborted",
                     displayLabel = "Game aborted",
-                    matchedText = abortedRegex.find(norm)?.value ?: "aborted"
+                    matchedText = phrase
                 )
             }
 
-            val whiteWinLbl = if (userIsWhite) "Moodfish won" else "Opponent won"
-            val blackWinLbl = if (userIsWhite) "Opponent won" else "Moodfish won"
+            said(youWonRegex)?.let { return win("Moodfish won", it) }
+            said(youLostRegex)?.let { return win("Opponent won", it) }
+            said(oppWonRegex)?.let { return win("Opponent won", it) }
+            said(oppLostRegex)?.let { return win("Moodfish won", it) }
 
-            fun buildWin(who: String, match: String): DetectedGameResult {
-                val lbl = if (reason.isNotEmpty()) "$who: $reason" else who
-                return DetectedGameResult(who, false, reason.ifEmpty { "result" }, lbl, match)
+            said(whiteWonRegex)?.let { return win(whiteWinLbl, it) }
+            said(blackWonRegex)?.let { return win(blackWinLbl, it) }
+            said(whiteLostRegex)?.let { return win(blackWinLbl, it) }
+            said(blackLostRegex)?.let { return win(whiteWinLbl, it) }
+
+            said(youResignedRegex)?.let { return win("Opponent won", it) }
+            said(oppResignedRegex)?.let { return win("Moodfish won", it) }
+
+            said(drawPhraseRegex)?.let { return unless(it.first, "Draw", buildDraw(it.second, reasonAt(it.first, it.first))) }
+            // F8: a bare score ("Friend 1 - 0 You" is a series score) counts only with a result beside it.
+            fun reasonForScore(score: String): String {
+                val i = normLines.indexOfFirst { score in it }
+                return reasonAt(i, i)
             }
+            scoreOfResult(lines, scoreDraw)?.let { return buildDraw(it, reasonForScore(it)) }
+            scoreOfResult(lines, scoreWhiteWin)?.let { return buildWin(whiteWinLbl, it, reasonForScore(it)) }
+            scoreOfResult(lines, scoreBlackWin)?.let { return buildWin(blackWinLbl, it, reasonForScore(it)) }
 
-            fun buildDraw(match: String): DetectedGameResult {
-                val lbl = if (reason.isNotEmpty()) "Draw: $reason" else "Draw"
-                return DetectedGameResult("Draw", false, reason.ifEmpty { "draw" }, lbl, match)
-            }
-
-            youWonRegex.find(norm)?.let { return buildWin("Moodfish won", it.value) }
-            youLostRegex.find(norm)?.let { return buildWin("Opponent won", it.value) }
-            oppWonRegex.find(norm)?.let { return buildWin("Opponent won", it.value) }
-            oppLostRegex.find(norm)?.let { return buildWin("Moodfish won", it.value) }
-
-            whiteWonRegex.find(norm)?.let { return buildWin(whiteWinLbl, it.value) }
-            blackWonRegex.find(norm)?.let { return buildWin(blackWinLbl, it.value) }
-            whiteLostRegex.find(norm)?.let { return buildWin(blackWinLbl, it.value) }
-            blackLostRegex.find(norm)?.let { return buildWin(whiteWinLbl, it.value) }
-
-            youResignedRegex.find(norm)?.let { return buildWin("Opponent won", it.value) }
-            oppResignedRegex.find(norm)?.let { return buildWin("Moodfish won", it.value) }
-
-            drawPhraseRegex.find(norm)?.let { return buildDraw(it.value) }
-            // F8: a bare score ("Friend 1 - 0 You" is a series score) counts only with a result word on its line or next to it.
-            scoreNearResultWord(lines, scoreDraw)?.let { return buildDraw(it) }
-            scoreNearResultWord(lines, scoreWhiteWin)?.let { return buildWin(whiteWinLbl, it) }
-            scoreNearResultWord(lines, scoreBlackWin)?.let { return buildWin(blackWinLbl, it) }
-
-            if (norm.contains("game abandoned")) {
+            said(abandonedRegex)?.let {
                 return DetectedGameResult(
                     resultLabel = "Abandoned",
                     aborted = false,
@@ -161,20 +219,20 @@ class GameResultReader(
             return null
         }
 
-        private val resultWordRegex = Regex(
-            """\b(won|wins|win|victorious|victory|resign|resigns|resigned|resignation|checkmate|checkmated|mate|time|timeout|""" +
-                """flagged|draw|drawn|agreement|stalemate|repetition|abandoned|aborted|game\s+over)\b"""
-        )
-
         private fun normLine(l: String) = l.lowercase().replace('\u2019', '\'').replace('\u00bd', '½')
 
-        /** F8: the score [regex] finds, if a line with it or the line before or after it has a result word. */
-        private fun scoreNearResultWord(lines: List<String>, regex: Regex): String? {
+        /**
+         * F8: the score [regex] finds, if it is the game's result: the rest of its line says a game ended, or the score
+         * stands alone and the line before or after it does.
+         */
+        private fun scoreOfResult(lines: List<String>, regex: Regex): String? {
             val norm = lines.map { normLine(it) }
             for ((i, l) in norm.withIndex()) {
                 val m = regex.find(l) ?: continue
-                val near = (maxOf(0, i - 1)..minOf(norm.lastIndex, i + 1)).any { resultWordRegex.containsMatchIn(norm[it]) }
-                if (near) return m.value
+                val rest = l.removeRange(m.range).trim { !it.isLetterOrDigit() }
+                val counts = if (rest.isNotEmpty()) isStatement(rest)
+                else listOfNotNull(norm.getOrNull(i - 1), norm.getOrNull(i + 1)).any { isStatement(it) }
+                if (counts) return m.value
             }
             return null
         }
@@ -183,7 +241,7 @@ class GameResultReader(
         fun bareScoreIgnored(lines: List<String>): String? {
             val norm = lines.map { normLine(it) }
             for (r in listOf(scoreDraw, scoreWhiteWin, scoreBlackWin)) {
-                if (scoreNearResultWord(lines, r) != null) continue
+                if (scoreOfResult(lines, r) != null) continue
                 norm.firstNotNullOfOrNull { r.find(it)?.value }?.let { return it }
             }
             return null

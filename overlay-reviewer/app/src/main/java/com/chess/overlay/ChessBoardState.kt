@@ -3,12 +3,6 @@ package com.chess.overlay
 import android.graphics.Rect
 import kotlin.math.abs
 
-data class ChessSquare(
-    val square: String, // e.g. "e2"
-    val piece: Char?,   // 'P', 'N', 'B', 'R', 'Q', 'K' for White; 'p', 'n', 'b', 'r', 'q', 'k' for Black; null if empty
-    val bounds: Rect
-)
-
 data class MoveResult(
     val from: String,
     val to: String,
@@ -43,15 +37,6 @@ data class CastlingRights(
         if (from == "a8" || to == "a8") bq = false
 
         return CastlingRights(wk, wq, bk, bq)
-    }
-
-    fun toFenString(): String {
-        val sb = StringBuilder(4)
-        if (whiteKingside) sb.append('K')
-        if (whiteQueenside) sb.append('Q')
-        if (blackKingside) sb.append('k')
-        if (blackQueenside) sb.append('q')
-        return if (sb.isEmpty()) "-" else sb.toString()
     }
 
     companion object {
@@ -112,69 +97,9 @@ object ChessBoardState {
         return Rect(left, top, right, bottom)
     }
 
-    /**
-     * Parses Chess.com accessibility content descriptions into a ChessSquare.
-     */
-    fun parseSquare(contentDesc: String, bounds: Rect): ChessSquare? {
-        val desc = contentDesc.trim()
-        if (desc.isEmpty()) return null
-
-        // Format 1: "a6, empty" or "e4, empty" or "e4 empty"
-        if (desc.contains("empty", ignoreCase = true)) {
-            val parts = desc.split(',', ' ', ';')
-            for (p in parts) {
-                val s = p.trim().lowercase()
-                if (isValidSquareName(s)) {
-                    return ChessSquare(s, null, bounds)
-                }
-            }
-        }
-
-        // Format 2: "White Pawn on e2", "Black Knight on g8, selected", "White King on e1, in check"
-        val onIndex = desc.lastIndexOf(" on ")
-        if (onIndex != -1) {
-            val rawAfterOn = desc.substring(onIndex + 4).trim()
-            val parts = rawAfterOn.split(',', ' ', ';')
-            var square: String? = null
-            for (p in parts) {
-                val s = p.trim().lowercase()
-                if (isValidSquareName(s)) {
-                    square = s
-                    break
-                }
-            }
-            if (square != null) {
-                val pieceDesc = desc.substring(0, onIndex).trim()
-                val pieceChar = parsePiece(pieceDesc)
-                if (pieceChar != null) {
-                    return ChessSquare(square, pieceChar, bounds)
-                }
-            }
-        }
-
-        return null
-    }
-
     private fun isValidSquareName(s: String): Boolean {
         if (s.length != 2) return false
         return s[0] in 'a'..'h' && s[1] in '1'..'8'
-    }
-
-    private fun parsePiece(pieceDesc: String): Char? {
-        val isWhite = pieceDesc.startsWith("White", ignoreCase = true)
-        val isBlack = pieceDesc.startsWith("Black", ignoreCase = true)
-        if (!isWhite && !isBlack) return null
-
-        val p = when {
-            pieceDesc.contains("Pawn", ignoreCase = true) -> 'p'
-            pieceDesc.contains("Knight", ignoreCase = true) -> 'n'
-            pieceDesc.contains("Bishop", ignoreCase = true) -> 'b'
-            pieceDesc.contains("Rook", ignoreCase = true) -> 'r'
-            pieceDesc.contains("Queen", ignoreCase = true) -> 'q'
-            pieceDesc.contains("King", ignoreCase = true) -> 'k'
-            else -> return null
-        }
-        return if (isWhite) p.uppercaseChar() else p
     }
 
     /**
@@ -219,48 +144,6 @@ object ChessBoardState {
             if (board["${file}8"] != startingBackRankBlack[i]) return false
         }
         return true
-    }
-
-    /**
-     * Converts a board map and game state into a full FEN string.
-     */
-    fun toFen(
-        board: Map<String, Char>,
-        activeColor: Char = 'w',
-        castlingRights: CastlingRights = CastlingRights.fromBoard(board),
-        enPassantTarget: String? = null,
-        fullmoveNumber: Int = 1
-    ): String {
-        val sb = StringBuilder()
-        for (rank in 8 downTo 1) {
-            var emptyCount = 0
-            for (file in 'a'..'h') {
-                val sq = "$file$rank"
-                val piece = board[sq]
-                if (piece == null) {
-                    emptyCount++
-                } else {
-                    if (emptyCount > 0) {
-                        sb.append(emptyCount)
-                        emptyCount = 0
-                    }
-                    sb.append(piece)
-                }
-            }
-            if (emptyCount > 0) {
-                sb.append(emptyCount)
-            }
-            if (rank > 1) {
-                sb.append('/')
-            }
-        }
-
-        sb.append(' ').append(activeColor)
-        sb.append(' ').append(castlingRights.toFenString())
-        sb.append(' ').append(enPassantTarget ?: "-")
-        sb.append(" 0 ").append(fullmoveNumber.coerceAtLeast(1))
-
-        return sb.toString()
     }
 
     /**
@@ -432,61 +315,6 @@ object ChessBoardState {
             // Reject moves that leave the mover's own king in check (fixes M4)
             if (isInCheck(after, moverIsWhite)) return null
             return MoveResult(from, to, uci, movedPiece)
-        }
-
-        return null
-    }
-
-    /**
-     * Attempts to decompose `before -> after` into two consecutive moves:
-     * first by `firstMoverIsWhite`, then by `!firstMoverIsWhite`.
-     * Handles fast bot responses (including capture+recapture on the same square) within one poll interval.
-     */
-    fun detectTwoMoves(
-        before: Map<String, Char>,
-        after: Map<String, Char>,
-        firstMoverIsWhite: Boolean
-    ): Pair<MoveResult, MoveResult>? {
-        val changedSquares = mutableListOf<String>()
-        for (file in 'a'..'h') {
-            for (rank in '1'..'8') {
-                val sq = "$file$rank"
-                if (before[sq] != after[sq]) {
-                    changedSquares.add(sq)
-                }
-            }
-        }
-        if (changedSquares.size !in 2..8) return null
-
-        val candidateFroms = changedSquares.filter { sq ->
-            val p = before[sq]
-            p != null && p.isUpperCase() == firstMoverIsWhite
-        }
-
-        // Candidate destination squares include changed squares plus castling targets
-        val candidateTos = changedSquares.toMutableSet()
-        if (firstMoverIsWhite && before["e1"] == 'K') {
-            candidateTos.add("g1")
-            candidateTos.add("c1")
-        } else if (!firstMoverIsWhite && before["e8"] == 'k') {
-            candidateTos.add("g8")
-            candidateTos.add("c8")
-        }
-
-        for (from in candidateFroms) {
-            val piece = before[from] ?: continue
-            for (to in candidateTos) {
-                if (from == to) continue
-
-                val candidates = generateCandidateMoves(before, from, to, piece, firstMoverIsWhite)
-                for (firstMove in candidates) {
-                    val mid = applyMove(before, firstMove)
-                    val secondMove = detectMove(mid, after, !firstMoverIsWhite)
-                    if (secondMove != null) {
-                        return Pair(firstMove, secondMove)
-                    }
-                }
-            }
         }
 
         return null

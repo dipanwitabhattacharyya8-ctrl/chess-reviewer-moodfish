@@ -39,6 +39,9 @@ public class WindowManager {
         windows.put(v, (LayoutParams) p); layoutUpdates++; requestLayoutPass();
     }
     public void removeView(View v) { windows.remove(v); }
-    public WindowMetrics getCurrentWindowMetrics() { return new WindowMetrics(new android.graphics.Rect(0, 0, w, h)); }
+    /** The app's part of the screen, smaller than it in split screen; null for all of it. */
+    public android.graphics.Rect current;
+    public WindowMetrics getCurrentWindowMetrics() { return current != null ? new WindowMetrics(current) : getMaximumWindowMetrics(); }
+    public WindowMetrics getMaximumWindowMetrics() { return new WindowMetrics(new android.graphics.Rect(0, 0, w, h)); }
     public Display getDefaultDisplay() { return new Display(); }
 }

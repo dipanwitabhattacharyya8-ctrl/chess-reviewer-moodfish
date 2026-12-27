@@ -338,7 +338,8 @@ class OverlayService : Service() {
     private fun getScreenMetrics(): Triple<Int, Int, Int> {
         val dpi = resources.displayMetrics.densityDpi
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val bounds = windowManager.currentWindowMetrics.bounds
+            // The capture is of the whole screen, also while this app has only a part of it (split screen).
+            val bounds = windowManager.maximumWindowMetrics.bounds
             Triple(bounds.width(), bounds.height(), dpi)
         } else {
             val dm = DisplayMetrics()
@@ -960,7 +961,7 @@ class OverlayService : Service() {
         val toBounds = tracker.getSquareBounds(review.toSquare)
         arrowDrawnForBoard = tracker.currentBoardBounds()
         fitArrowWindowToBoard(tracker)
-        highlightView?.showHighlight(fromBounds, toBounds, resigned = review.resigned)
+        highlightView?.showHighlight(fromBounds, toBounds, resigned = review.resigned, promotion = review.moveUci.getOrNull(4))
 
         val msg = if (review.resigned) {
             "Moodfish resigns"

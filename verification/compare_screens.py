@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""C10: compares two screenshots of the same position and arrow, one with battery_c10 off and one with it on.
+"""C10: compares two screenshots of the same position and arrow, one with battery_off there (C10 off) and one without.
 
   python3 verification/compare_screens.py off.png on.png --board 0,1173,1440,2613
 
