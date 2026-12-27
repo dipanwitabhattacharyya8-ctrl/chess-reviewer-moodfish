@@ -1,0 +1,117 @@
+diff --git a/android/engine/python/moodfish_engine.py b/android/engine/python/moodfish_engine.py
+index 0bf7e3f..eb967d9 100644
+--- a/android/engine/python/moodfish_engine.py
++++ b/android/engine/python/moodfish_engine.py
+@@ -158,7 +158,7 @@ PONDER_SIDECAR, PONDER_WEIGHTS = "libmaia_ponder.so", "libmaia3_23m_ponder.so"
+ # Allie (AH): on when ALLIE_SIDECAR is in this folder and the folder MOODFISH_ALLIE_DIR names holds its three weight
+ # files. Host tests may name another program with MOODFISH_ALLIE_PROGRAM. MOODFISH_ALLIE_THREADS: its threads.
+ ALLIE_SIDECAR = "liballie_sidecar.so"
+-ALLIE_THREADS, ALLIE_THREADS_WIDE = 4, 6   # 6 where at least 8 cores are fast: OnePlus 13, 128 positions, 391 ms against 559
++ALLIE_THREADS, ALLIE_THREADS_MOST = 4, 6   # if the phone says nothing about its cores; at most (OnePlus 13, 128 positions: 6 take 391 ms, 4 559)
+ ALLIE_MARGIN_S = 0.02    # under a deadline, Allie's own time ends this long before the go's hard deadline
+ CLOCK_RESERVE_MS = 2000  # how much of its own player's clock the app holds back (ClockReader.computeReportedClockMs)
+ BRAINS = ("Allie", "Classic")   # Brain option (offered only when Allie is there)
+@@ -392,7 +392,7 @@ def build_config(preset: str, threads: int, hash_mb: int, d: str | None = None)
+     a["enabled"] = found is not None
+     if found:
+         a["program"], a["model"] = found
+-        a["threads"] = allie_threads(os.environ.get("MOODFISH_ALLIE_THREADS", ""), fast_cores())
++        a["threads"] = allie_threads(os.environ.get("MOODFISH_ALLIE_THREADS", ""), core_strengths())
+         a["lose_on_time"] = False   # the app has its own low-clock guard
+     cfg["session"]["state_file"] = ""
+     cfg["output"]["log_file"] = ""
+@@ -402,24 +402,36 @@ def build_config(preset: str, threads: int, hash_mb: int, d: str | None = None)
+     return cfg
+ 
+ 
+-def fast_cores(folder: str = "/sys/devices/system/cpu") -> int:
+-    """Cores whose top clock is at least 0.6 of the fastest one's, as Allie's program counts them; 0 if the phone doesn't say."""
+-    tops = []
+-    for name in os.listdir(folder) if os.path.isdir(folder) else ():
+-        if name.startswith("cpu") and name[3:].isdigit():
+-            try:
+-                with open(f"{folder}/{name}/cpufreq/cpuinfo_max_freq", encoding="ascii") as f:
+-                    tops.append(int(f.read()))
+-            except (OSError, ValueError):
+-                pass
+-    return sum(10 * t >= 6 * max(tops) for t in tops)
++def core_strengths(folder: str = "/sys/devices/system/cpu") -> list[float]:
++    """Each core's strength against the strongest one's, strongest first; empty if the phone doesn't say. It is the kernel's
++    own figure (cpu_capacity), else the top clock: a small core's clock is often close to a big one's while it does a third
++    of the work (moto g54: 2.0 and 2.2 GHz, 299 and 1024)."""
++    def known(what: str) -> list[int]:
++        values = []
++        for name in os.listdir(folder) if os.path.isdir(folder) else ():
++            if name.startswith("cpu") and name[3:].isdigit():
++                try:
++                    with open(f"{folder}/{name}/{what}", encoding="ascii") as f:
++                        values.append(int(f.read()))
++                except (OSError, ValueError):
++                    pass
++        return values
++
++    clocks, work = known("cpufreq/cpuinfo_max_freq"), known("cpu_capacity")
++    # a kernel that knows no better calls every core 1024
++    values = work if len(work) >= len(clocks) and (len(set(work)) > 1 or not clocks) else clocks
++    top = max(values, default=0)
++    return sorted((v / top for v in values), reverse=True) if top > 0 else []
+ 
+ 
+-def allie_threads(wanted: str, fast: int) -> int:
+-    """MOODFISH_ALLIE_THREADS if it is a number, else by the phone's fast cores."""
++def allie_threads(wanted: str, strengths: list[float]) -> int:
++    """MOODFISH_ALLIE_THREADS if it is a number, else what this phone's cores do best. Every thread gets the same share of
++    a position and the slowest one is waited for, so n threads do n times the work of the n-th strongest core."""
+     if wanted.isdigit() and int(wanted) > 0:
+         return int(wanted)
+-    return ALLIE_THREADS_WIDE if fast >= 8 else ALLIE_THREADS
++    if not strengths:
++        return ALLIE_THREADS
++    return max(range(1, min(ALLIE_THREADS_MOST, len(strengths)) + 1), key=lambda n: n * strengths[n - 1])
+ 
+ 
+ def engine_mode_config(cfg: dict, threads: int, keep_human: bool = False) -> dict:
+diff --git a/tests/test_phone_allie.py b/tests/test_phone_allie.py
+index bc0f59b..5e217bf 100644
+--- a/tests/test_phone_allie.py
++++ b/tests/test_phone_allie.py
+@@ -440,22 +440,33 @@ def test_the_level_named_by_each_option(phone):
+         assert is_allie(r) and r["elo"] == told, option
+ 
+ 
+-def test_threads_by_the_phone_s_fast_cores(tmp_path):
++def test_threads_by_the_phone_s_cores(tmp_path):
+     sys.path.insert(0, str(REPO / "android" / "engine" / "python"))
+     try:
+         import moodfish_engine as layer
+     finally:
+         sys.path.pop(0)
+-    phones = {"elite": [3532800] * 6 + [4320000] * 2, "mixed": [2265600] * 4 + [3148800] * 3 + [3302400], "slow_half": [1800000] * 4 + [3200000] * 4}
+-    for (name, tops), (fast, threads) in zip(phones.items(), ((8, 6), (8, 6), (4, 4))):
++    elite, moto = [3532800] * 6 + [4320000] * 2, [2000000] * 6 + [2200000] * 2
++    phones = {  # name: (top clocks, the kernel's strengths, threads)
++        "oneplus_13": (elite, [792] * 6 + [1024] * 2, 6), "clocks_only": (elite, [], 6),
++        "xiaomi_17": ([3628800] * 6 + [4608000] * 2, [762] * 6 + [1024] * 2, 6),
++        "moto_g54": (moto, [299] * 6 + [1024] * 2, 2),            # measured: 2 threads 1.44 s, 4 2.72 s, 6 2.22 s, 8 1.80 s
++        "one_top_three_big": ([2000000] * 4 + [2600000] * 3 + [2800000], [325] * 4 + [870] * 3 + [1024], 4),
++        "one_top_four_big": ([2000000] * 3 + [2800000] * 4 + [3200000], [330] * 3 + [810] * 4 + [1024], 5),
++        "all_small": ([1800000] * 8, [1024] * 8, 6), "all_said_equal": ([1800000] * 4 + [3200000] * 4, [1024] * 8, 4),
++        "slow_half": ([1800000] * 4 + [3200000] * 4, [], 4), "two_cores": ([1500000] * 2, [], 2)}
++    for name, (tops, work, threads) in phones.items():
+         for i, top in enumerate(tops):
+             d = tmp_path / name / f"cpu{i}" / "cpufreq"
+             d.mkdir(parents=True)
+             (d / "cpuinfo_max_freq").write_text(f"{top}\n")
++            if work:
++                (d.parent / "cpu_capacity").write_text(f"{work[i]}\n")
+         (tmp_path / name / "cpufreq").mkdir()
+-        assert layer.fast_cores(str(tmp_path / name)) == fast and layer.allie_threads("", fast) == threads
+-    assert layer.fast_cores(str(tmp_path / "nowhere")) == 0 and layer.allie_threads("", 0) == 4
+-    assert layer.allie_threads("2", 8) == 2 and layer.allie_threads("0", 8) == 6 and layer.allie_threads("x", 4) == 4
++        cores = layer.core_strengths(str(tmp_path / name))
++        assert cores[0] == 1 and len(cores) == len(tops) and layer.allie_threads("", cores) == threads, name
++    assert layer.core_strengths(str(tmp_path / "nowhere")) == [] and layer.allie_threads("", []) == 4
++    assert layer.allie_threads("2", [1.0] * 8) == 2 and layer.allie_threads("0", [1.0] * 8) == 6 and layer.allie_threads("x", [1.0] * 4) == 4
+ 
+ 
+ @need_allie
