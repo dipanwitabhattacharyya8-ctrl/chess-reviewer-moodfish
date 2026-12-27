@@ -77,6 +77,18 @@ class ChessEngine(
         const val NO_CLOCK_MOVETIME_MS = 3000L
         const val MIN_MOVETIME_MS = 2600L // Never send less than 2600 ms
         const val MIN_STUCK_TIMEOUT_MS = 30_000L // Wait at least 30 s (helper restart can take up to 19 s)
+        /** An engine that was told to stop answers at once; after this long it hangs. */
+        const val STOPPED_TIMEOUT_MS = 5_000L
+
+        /**
+         * How long a search may take before the engine counts as hung. It has to leave a part of the clock for the engine
+         * that takes over: a third of the clock plus 30 s, and under a minute half of it (but 6 s for a restarted helper).
+         */
+        fun moveTimeoutMs(clockMs: Long): Long {
+            val before = maxOf(MIN_STUCK_TIMEOUT_MS, clockMs + 10_000L)
+            return minOf(before, if (clockMs < 60_000L) maxOf(6_000L, clockMs / 2) else clockMs / 3 + 30_000L)
+        }
+
         const val BOARD_DELAY_MS = 2300 // Median SHOW_MOVE->MOVE_USER from owner's real Xiaomi games (n=119, raw 2305 ms, rounded to 50 ms)
     }
 
@@ -96,6 +108,8 @@ class ChessEngine(
     private var isGoInFlight = false
     @Volatile
     private var stopSentForCurrentGo = false
+    @Volatile
+    private var stopSentAtMs = 0L
     @Volatile
     private var pendingReadyDrain = false
     @Volatile
@@ -138,6 +152,7 @@ class ChessEngine(
         val w = writer ?: return
         synchronized(writeLock) {
             if (!isGoInFlight || stopSentForCurrentGo) return
+            stopSentAtMs = System.currentTimeMillis()
             stopSentForCurrentGo = true
             try {
                 UciLogger.log(">>> stop (board changed mid-search)")
@@ -537,7 +552,7 @@ class ChessEngine(
      * the interrupted `bestmove` (which the caller discards via generation check) before the next
      * `searchMove()` acquires `ioMutex`.
      *
-     * Timeout rule: `max(30 s, myRemainingClock + 10 s)`.
+     * Timeout rule: [moveTimeoutMs]; 5 s once a `stop` was sent.
      * Never sends `go movetime` below `2600 ms` (sends `3000 ms` without clock).
      */
     suspend fun searchMove(
@@ -639,7 +654,7 @@ class ChessEngine(
                 if (shouldAbort() || isShuttingDown) return@withLock null
 
                 val attemptTimeout = if (activeClockArgs != null) {
-                    maxOf(MIN_STUCK_TIMEOUT_MS, activeClockArgs.myActualClockMs + 10_000L)
+                    moveTimeoutMs(activeClockArgs.myActualClockMs)
                 } else {
                     effectiveTimeout
                 }
@@ -671,8 +686,18 @@ class ChessEngine(
                     val deferred = engineScope.async {
                         readBestMoveBlocking(r)
                     }
-                    val result = withTimeoutOrNull(attemptTimeout) {
-                        deferred.await()
+                    val sentAtMs = System.currentTimeMillis()
+                    var result: EngineResult? = null
+                    while (true) {
+                        val now = System.currentTimeMillis()
+                        val until = if (stopSentForCurrentGo) minOf(sentAtMs + attemptTimeout, stopSentAtMs + STOPPED_TIMEOUT_MS) else sentAtMs + attemptTimeout
+                        if (now >= until) break
+                        // In short steps, because a stop can come at any time and shortens the wait.
+                        withTimeoutOrNull(minOf(250L, until - now)) { deferred.join() }
+                        if (deferred.isCompleted) {
+                            result = deferred.await()
+                            break
+                        }
                     }
                     val wasStopped = synchronized(writeLock) {
                         val s = stopSentForCurrentGo
@@ -687,7 +712,7 @@ class ChessEngine(
                             setState(EngineState.NOT_RUNNING)
                             return@withLock null
                         }
-                        UciLogger.log("TIMEOUT/EOF after ${attemptTimeout}ms (attempt=$attempt, clock=${activeClockArgs != null}); restarting Moodfish")
+                        UciLogger.log("TIMEOUT/EOF after ${System.currentTimeMillis() - sentAtMs}ms of ${attemptTimeout}ms (attempt=$attempt, clock=${activeClockArgs != null}); restarting Moodfish")
                         noteEngineTrouble()
                         deferred.cancel()
                         updateTrouble("move")

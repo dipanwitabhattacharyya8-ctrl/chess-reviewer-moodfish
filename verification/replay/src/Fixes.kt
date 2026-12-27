@@ -710,6 +710,11 @@ object Fixes {
             val state = v.get(v.get(v.tracker, "engine")!!, "currentState")
             if (shownMove() == null) "60 s after the next turn began there is still no arrow (engine state $state, my clock ${left(true) / 1000} s; log since: ${log().drop(markLog).filter { !it.startsWith("CLOCK_OCR") && !it.startsWith("<<< info") && !it.startsWith("FRAME_STATS") }.take(6)})" else null
         }),
+        s("S7", "engine-hangs", blink = true, noBase = "repaired for 2.0.0, new code only", engine = { seed, quick -> HangingEngine(seed, quick, 4) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); play("b8c6"); shownAt = Sim.now; val n = log().size
+            var t = 0L; while (t < 620_000 && log().drop(n).none { it.startsWith("TIMEOUT/EOF") }) { pass(1000); t += 1000 }
+            markLog = (t / 1000).toInt()
+        }, check = { if (markLog > 235) "a hung engine was noticed after $markLog s, clock then: ${left(true) / 1000} s; last: ${log().takeLast(2)}" else null }),
         // Without a clock, he takes and is taken back; and a piece held still over the wrong square (LAST-APP.md, R1 and R2).
         s("S12a", "still-page-capture-and-recapture", clock = null, noBase = "repaired on 28 December 2026, new code only", script = {
             pass(1000); line("e2e4", "d7d5"); waitMove(); pass(400); play("e4d5"); pass(2000); play("d8d5"); pass(9000)
@@ -806,11 +811,6 @@ object Fixes {
             if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
             boardGone = true; pass(35000); boardGone = false; popup = null; markLog = log().size; pass(3000); waitMove(5000)
         }, check = { log().drop(markLog).firstOrNull { it.startsWith("SHOW_MOVE ") }?.let { "an arrow in a finished game: $it" } }),
-        s("S7", "engine-hangs", blink = true, noBase = "x", engine = { seed, quick -> HangingEngine(seed, quick, 4) }, script = {
-            pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); play("b8c6"); shownAt = Sim.now; val n = log().size
-            var t = 0L; while (t < 620_000 && log().drop(n).none { it.startsWith("TIMEOUT/EOF") }) { pass(1000); t += 1000 }
-            markLog = (t / 1000).toInt()
-        }, check = { "a hung engine was noticed after $markLog s, clock then: ${left(true) / 1000} s; last: ${log().takeLast(2)}" }),
         s("S8", "engine-gives-no-move", blink = true, noBase = "x", engine = { seed, quick -> DyingEngine(seed, quick, 4) }, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); play("b8c6"); pass(30_000)
         }, check = { if (shownMove() == null) "no arrow 30 s after the engine died twice; status '${v.get(v.tracker, "lastGameStatus")}'; log ${log().filter { !it.startsWith("CLOCK_OCR") && !it.startsWith("<<<") && !it.startsWith(">>>") }.takeLast(7)}" else null }),
