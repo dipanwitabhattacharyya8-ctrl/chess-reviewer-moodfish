@@ -428,6 +428,11 @@ object Fixes {
             restartAfter("e2e4", "e7e5", "g1f3", "b8c6"); known = trackerMoves()
             userWhite = false; newGame(); boardGone = false; pass(1500); play("e2e4"); pass(1000); waitMove(); pass(400)
         }, check = { filesWithGames().let { if (it.isNotEmpty()) "these files hold a game: $it" else if (known.isNotEmpty()) "the app still has $known" else newGameFound() } }),
+        // R6: here only the app's own engine is there, and it dies at every try of this turn. A tap on the red bubble asks again.
+        s("S8", "engine-gives-no-move", blink = true, noBase = "2.0.0, new code only", engine = { seed, quick -> DyingEngine(seed, quick, 4, times = 2) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); play("b8c6"); pass(10_000); mark = if (shownMove() == null) 0 else 1
+            v.service.javaClass.getDeclaredMethod("onBubbleClicked").apply { isAccessible = true }.invoke(v.service); Sim.drain(); pass(8000)
+        }, check = { if (mark != 0) "the engine was meant to fail here" else if (shownMove() == null) "no arrow 8 s after the tap; status '${v.get(v.tracker, "lastGameStatus")}'; ${engineLog()}" else null }),
         // Engine files (LAST-APP.md, section 4): the engine before takes over in the same turn, then the app's own.
         s("H1", "engine-dies-twice", blink = true, noBase = "2.0.0, new code only", prepare = { FakeEngine.install(it, Installed("bbbbbbb", DyingEngine(7, true, 4)), Installed("aaaaaaa", ThinkingEngine(7, true))) }, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); play("b8c6"); pass(8000); mark = if (shownMove() == null) 1 else 0
@@ -861,9 +866,6 @@ object Fixes {
             if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
             boardGone = true; pass(35000); boardGone = false; popup = null; markLog = log().size; pass(3000); waitMove(5000)
         }, check = { log().drop(markLog).firstOrNull { it.startsWith("SHOW_MOVE ") }?.let { "an arrow in a finished game: $it" } }),
-        s("S8", "engine-gives-no-move", blink = true, noBase = "x", engine = { seed, quick -> DyingEngine(seed, quick, 4) }, script = {
-            pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); play("b8c6"); pass(30_000)
-        }, check = { if (shownMove() == null) "no arrow 30 s after the engine died twice; status '${v.get(v.tracker, "lastGameStatus")}'; log ${log().filter { !it.startsWith("CLOCK_OCR") && !it.startsWith("<<<") && !it.startsWith(">>>") }.takeLast(7)}" else null }),
         s("S11", "promotion-and-reply-after-restart", blink = true, noBase = "x", script = {
             pass(1000); line("a2a4", "b7b5", "a4b5", "a7a6", "b5a6", "c8b7", "a6b7", "h7h6"); waitMove(); pass(400)
             restartOverlay(); pass(3000); waitMove(); pass(400)

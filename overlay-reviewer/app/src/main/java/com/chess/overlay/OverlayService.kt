@@ -692,6 +692,11 @@ class OverlayService : Service() {
             }
         }
 
+        if (status?.engineState == EngineState.NOT_RUNNING && currentReview == null) {
+            askAgain()
+            return
+        }
+
         val hlView = highlightView ?: return
         if (hlView.isShowing) {
             hlView.dismiss()
@@ -725,6 +730,13 @@ class OverlayService : Service() {
             boardTracker?.onAssistanceResumed()
             Toast.makeText(this, "Moodfish Overlay active", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    /** R6: a tap on the red bubble, or on the app's card, after every engine failed. */
+    fun askAgain() {
+        // The message also changes the screen, so a new picture comes even if the page stands still.
+        Toast.makeText(this, "Asking Moodfish again…", Toast.LENGTH_SHORT).show()
+        boardTracker?.askAgain()
     }
 
     fun retryNeedsNewGame() {

@@ -383,6 +383,17 @@ class ScreenBoardTracker(
         resumeEvalRequested = true
     }
 
+    /** R6: no engine gave a move. Starts one again, and asks for the move of this turn on the next matching picture. */
+    fun askAgain() {
+        UciLogger.log("USER_ASKS_AGAIN")
+        trackerScope.launch {
+            if (!engine.startEngine(activeConfig)) return@launch
+            lastGameStatus = "Asking again…"
+            resumeEvalRequested = true
+            emitStatus()
+        }
+    }
+
     /** Call only from processBoard() with a frame that matches the tracked position. */
     private fun evaluateIfResumed(snapshot: BoardSnapshot, frame: ScreenFrame, bubbleRect: Rect?) {
         if (!resumeEvalRequested) return
