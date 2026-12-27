@@ -931,7 +931,7 @@ class OverlayService : Service() {
         val toBounds = tracker.getSquareBounds(review.toSquare)
         arrowDrawnForBoard = tracker.currentBoardBounds()
         fitArrowWindowToBoard(tracker)
-        highlightView?.showHighlight(fromBounds, toBounds, resigned = review.resigned)
+        highlightView?.showHighlight(fromBounds, toBounds, resigned = review.resigned, promotion = review.moveUci.getOrNull(4))
 
         val msg = if (review.resigned) {
             "Moodfish resigns"

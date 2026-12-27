@@ -69,6 +69,18 @@ class BoardHighlightView(context: Context) : View(context) {
         color = 0x88000000.toInt()
     }
 
+    private val labelBackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xFF202020.toInt()
+    }
+    private val labelTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        isFakeBoldText = true
+        color = 0xFFFFFFFF.toInt()
+    }
+    /** S6: "R", "B" or "N" when the move promotes to less than a queen, else null. */
+    private var promotionLabel: String? = null
+
     private val fromRectF = RectF()
     private val toRectF = RectF()
     private val arrowPath = Path()
@@ -167,11 +179,13 @@ class BoardHighlightView(context: Context) : View(context) {
     fun showHighlight(
         fromBounds: Rect,
         toBounds: Rect,
-        resigned: Boolean = false
+        resigned: Boolean = false,
+        promotion: Char? = null
     ) {
         dismissAnimator?.cancel()
         dismissAnimator = null
         alphaRatio = 1f
+        promotionLabel = promotion?.lowercaseChar()?.takeIf { it in "rbn" }?.uppercase()
 
         val baseRgb = if (resigned) 0xEF5350 else 0x00E676
         strokePaint.color = (0xFF shl 24) or baseRgb
@@ -306,6 +320,18 @@ class BoardHighlightView(context: Context) : View(context) {
         if (!arrowPath.isEmpty) {
             canvas.drawPath(arrowPath, arrowFillPaint)
             canvas.drawPath(arrowPath, arrowBorderPaint)
+        }
+
+        // At the far edge of the square, between the points the board reader samples (patch from 0.20, corners at 0.08).
+        val label = promotionLabel
+        if (label != null && !toRectF.isEmpty) {
+            val s = toRectF.width()
+            val cy = toRectF.top + s * 0.1f
+            labelBackPaint.alpha = (0xFF * alphaRatio).toInt()
+            labelTextPaint.alpha = (0xFF * alphaRatio).toInt()
+            labelTextPaint.textSize = s * 0.16f
+            canvas.drawCircle(toRectF.centerX(), cy, s * 0.095f, labelBackPaint)
+            canvas.drawText(label, toRectF.centerX(), cy - (labelTextPaint.ascent() + labelTextPaint.descent()) / 2f, labelTextPaint)
         }
     }
 }
