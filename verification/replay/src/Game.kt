@@ -249,9 +249,10 @@ class Game(val spec: Spec, val classes: File, private val dir: File, private val
     private fun randomGame() {
         pass(1200)
         while (moves.size < spec.plies) {
-            val legal = pos.legalMoves()
-            if (legal.isEmpty()) break
+            if (pos.legalMoves().isEmpty()) break
             if (rnd.nextDouble() < spec.trouble) trouble()
+            val legal = pos.legalMoves() // after the trouble: a takeback changes whose turn it is
+            if (legal.isEmpty()) break
             if (pos.white == userWhite) {
                 if (rnd.nextInt(5) != 0) pass(600) // else act on what is still on screen, like a hasty player
                 val shown = waitMove(9000)

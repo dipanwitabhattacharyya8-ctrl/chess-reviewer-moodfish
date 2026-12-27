@@ -180,7 +180,7 @@ object Fixes {
         else -> arrowOffSquare()
     }
 
-    fun all(): List<Spec> = listOf(
+    fun all(): List<Spec> = if (System.getenv("SUSPECTS") != null) suspects() else listOf(
         // F1: the page scrolls one square while the arrow shows.
         s("F1", "page-scrolls", script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(300)
@@ -625,5 +625,89 @@ object Fixes {
                 val left = listOf("maia_gpu_ctx.onnx", "maia3-23m-noeinsum.graph").filter { File(v.filesDir, it).exists() }
                 if (left.isNotEmpty()) "still in the app's files: $left" else null
             })
+    )
+
+    /**
+     * Test games for the last version (LAST-APP.md, step 2): each check says what goes wrong, null when all is well. Run with
+     * SUSPECTS=1. On 28 December 2026 all fail but S6, S12b and S12c. A game moves into the list above when its repair is in.
+     * S4 and S11 stay as they are by decision.
+     */
+    fun suspects(): List<Spec> = listOf(
+        s("S1a", "black-first-move-already-there", white = false, blink = true, noBase = "x", script = {
+            setPosition(listOf("e2e4")); running = true; pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("S1b", "rematch-as-black-first-move-at-once", white = false, blink = true, noBase = "x", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); running = false; popup = Triple("White won by resignation", "top", 1); pass(6000)
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
+            newGame(); play("d2d4"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("S1c", "rematch-as-black-first-move-after-300ms", white = false, blink = true, noBase = "x", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); running = false; popup = Triple("White won by resignation", "top", 1); pass(6000)
+            newGame(); pass(200); play("d2d4"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("S1d", "overlay-started-after-both-first-moves", blink = true, noBase = "x", script = {
+            setPosition(listOf("e2e4", "e7e5")); running = true; pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("S2", "resigned-but-played-on-and-won", blink = true, noBase = "x", engine = { seed, quick -> ResigningEngine(seed, quick, 4) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)
+            if (!log().any { it.startsWith("RESIGN_SHOWN ") }) error("Moodfish did not resign")
+            play("f1c4"); pass(900); play("f8c5"); pass(800); waitMove(); pass(400); play("d2d3"); pass(900); play("d7d6"); pass(900); waitMove()
+            running = false; popup = Triple("White won by resignation", "top", 1); pass(8000)
+        }, check = { "Game Log: " + v.gameLog() }),
+        s("S3a", "next-game-white-clock-already-runs", blink = true, noBase = "x", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(20000)
+            boardGone = true; pass(1500); newGame(); running = true; pass(2500); boardGone = false; pass(4000); waitMove(6000); pass(300)
+            play("d2d4"); pass(900); play("d7d5"); pass(5000); waitMove(6000); pass(300)
+        }, check = { (if (log().any { it.startsWith("STARTPOS_IGNORED_CLOCKS") }) "start position ignored " + log().count { it.startsWith("STARTPOS_IGNORED_CLOCKS") } + " times; " else "") + newGameFound() }),
+        s("S3b", "next-game-as-black-white-clock-already-runs", white = false, blink = true, noBase = "x", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); pass(20000)
+            boardGone = true; pass(1500); newGame(); running = true; pass(2500); boardGone = false; pass(6000)
+            play("d2d4"); pass(5000); waitMove(6000); pass(300)
+        }, check = { (if (log().any { it.startsWith("STARTPOS_IGNORED_CLOCKS") }) "start position ignored " + log().count { it.startsWith("STARTPOS_IGNORED_CLOCKS") } + " times; " else "") + newGameFound() }),
+        s("S4", "first-move-taken-back", white = false, blink = true, noBase = "x", script = {
+            pass(1000); play("e2e4"); pass(1500); waitMove(); pass(3000); setPosition(emptyList()); pass(3500); play("d2d4"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("S5", "takeback-gives-time-back", blink = true, noBase = "x", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(8000)
+            val mine = left(true) + 8000 // the page gives back what the taken-back move cost
+            play("f1c4"); pass(1500)
+            setPosition(moves.dropLast(1)); myMs = mine; pass(4500); waitMove(); pass(500)
+            play("d2d3"); pass(900); play("d7d6"); pass(900); waitMove(); pass(400); play("c2c3"); pass(900); play("a7a6"); pass(900); waitMove(); pass(400)
+        }, check = { falseIncrement() }),
+        s("S5b", "one-misread-clock-teaches-an-increment", blink = true, noBase = "x", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(3000); play("f1c4"); pass(1200)
+            val m = myMs; myMs = m - 40_000; play("f8c5"); pass(700); myMs = m; waitMove(); pass(2500)
+            play("d2d3"); pass(900); play("d7d6"); pass(900); waitMove(); pass(400); play("c2c3"); pass(900); play("a7a6"); pass(900); waitMove(); pass(400)
+        }, check = { falseIncrement() }),
+        s("S6", "finished-game-after-35s-away", blink = true, noBase = "x", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); running = false; popup = Triple("White won by resignation", "top", 1); pass(6000)
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
+            boardGone = true; pass(35000); boardGone = false; popup = null; markLog = log().size; pass(3000); waitMove(5000)
+        }, check = { log().drop(markLog).firstOrNull { it.startsWith("SHOW_MOVE ") }?.let { "an arrow in a finished game: $it" } }),
+        s("S7", "engine-hangs", blink = true, noBase = "x", engine = { seed, quick -> HangingEngine(seed, quick, 4) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); play("b8c6"); shownAt = Sim.now; val n = log().size
+            var t = 0L; while (t < 620_000 && log().drop(n).none { it.startsWith("TIMEOUT/EOF") }) { pass(1000); t += 1000 }
+            markLog = (t / 1000).toInt()
+        }, check = { "a hung engine was noticed after $markLog s, clock then: ${left(true) / 1000} s; last: ${log().takeLast(2)}" }),
+        s("S8", "engine-gives-no-move", blink = true, noBase = "x", engine = { seed, quick -> DyingEngine(seed, quick, 4) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); play("b8c6"); pass(30_000)
+        }, check = { if (shownMove() == null) "no arrow 30 s after the engine died twice; status '${v.get(v.tracker, "lastGameStatus")}'; log ${log().filter { !it.startsWith("CLOCK_OCR") && !it.startsWith("<<<") && !it.startsWith(">>>") }.takeLast(7)}" else null }),
+        s("S12a", "still-page-capture-and-recapture", clock = null, noBase = "x", script = {
+            pass(1000); line("e2e4", "d7d5"); waitMove(); pass(400); play("e4d5"); pass(2000); play("d8d5"); pass(9000)
+        }, check = { newGameFound() }),
+        s("S12b", "still-page-own-move-only", clock = null, noBase = "x", script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(9000)
+        }, check = { if (trackerMoves() != moves) "his move isn't noticed after 9 s: app has ${trackerMoves()}, page has $moves" else null }),
+        s("S12c", "same-capture-with-a-clock", noBase = "x", script = {
+            pass(1000); line("e2e4", "d7d5"); waitMove(); pass(400); play("e4d5"); pass(2000); play("d8d5"); pass(9000)
+        }, check = { newGameFound() }),
+        s("S12d", "still-page-capture-and-recapture-battery-switches", clock = null, noBase = "x", flags = listOf("battery_c1", "battery_c9", "battery_c10", "battery_c2c3"), script = {
+            pass(1000); line("e2e4", "d7d5"); waitMove(); pass(400); play("e4d5"); pass(2000); play("d8d5"); pass(9000)
+        }, check = { newGameFound() }),
+        s("S11", "promotion-and-reply-after-restart", blink = true, noBase = "x", script = {
+            pass(1000); line("a2a4", "b7b5", "a4b5", "a7a6", "b5a6", "c8b7", "a6b7", "h7h6"); waitMove(); pass(400)
+            restartOverlay(); pass(3000); waitMove(); pass(400)
+            play("b7a8q"); play("h6h5"); pass(6000); waitMove(6000)
+        }, check = { newGameFound() })
     )
 }

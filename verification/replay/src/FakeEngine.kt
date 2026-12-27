@@ -38,6 +38,27 @@ class ResigningEngine(seed: Long, quick: Boolean, private val plies: Int) : Engi
     }
 }
 
+/** Never answers a position with [plies] moves. */
+class HangingEngine(seed: Long, quick: Boolean, private val plies: Int) : EngineScript {
+    private val inner = ThinkingEngine(seed, quick)
+    override fun onGo(position: String, go: String): List<Pair<Long, String>> {
+        val n = position.substringAfter("moves ", "").split(" ").count { it.isNotEmpty() }
+        val out = inner.onGo(position, go)
+        return if (n == plies) listOf(1_000_000_000L to out.last().second) else out
+    }
+}
+
+/** Dies on every position with [plies] moves. */
+class DyingEngine(seed: Long, quick: Boolean, private val plies: Int) : EngineScript {
+    private val inner = ThinkingEngine(seed, quick)
+    override fun onGo(position: String, go: String): List<Pair<Long, String>> {
+        val n = position.substringAfter("moves ", "").split(" ").count { it.isNotEmpty() }
+        if (n == plies) Sim.at(Sim.now + 500, Runnable { SimProcessBuilder.last?.destroy() })
+        val out = inner.onGo(position, go)
+        return if (n == plies) listOf(1_000_000_000L to out.last().second) else out
+    }
+}
+
 class FakeEngine : Process() {
     companion object {
         lateinit var script: EngineScript
