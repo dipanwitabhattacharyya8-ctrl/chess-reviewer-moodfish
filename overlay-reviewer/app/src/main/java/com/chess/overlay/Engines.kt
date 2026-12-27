@@ -71,7 +71,8 @@ object Engines {
             EngineTrial().run(
                 launch(app, entry), entry.commit,
                 options = { offered -> options(app, entry, config, offered) },
-                needsBrain = { offered -> AppContract.sendsBrainValue(entry.spec, values(app, config, entry), offered) }
+                // An engine from before APP.json never says whether the brain plays.
+                needsBrain = { offered -> entry.spec.speaksApp && AppContract.sendsBrainValue(entry.spec, values(app, config, entry), offered) }
             )
         })
     }
