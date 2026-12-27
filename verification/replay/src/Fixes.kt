@@ -727,6 +727,18 @@ object Fixes {
                 else if (now != "MOVE_READY" || trackerMoves() != moves) "after the tap: bubble $now, arrow ${shownMove()}, app has ${trackerMoves()}"
                 else null
             }),
+        // T3's S4: a new game of the same colour after one in which nobody moved. Only the clocks tell.
+        s("T3S4", "another-time-control-before-any-move", blink = true, noBase = LAST, script = {
+            pass(1000); waitMove(); pass(2000); markNow()
+            boardGone = true; pass(1500); myMs = 300_000; oppMs = 300_000; boardGone = false; pass(3000); waitMove(); pass(500)
+        }, check = {
+            val go = FakeEngine.trace.lastOrNull { it.contains(" go ") }?.substringAfter(" go ")
+            if (newGames() != mark + 1) "no new game: the engine was last asked $go" else if (go?.startsWith("wtime 298000 btime 300000") != true) "asked with the old clocks: $go" else if (shownMove() == null) "no arrow" else null
+        }),
+        s("T3S4b", "same-game-after-a-look-away-before-any-move", blink = true, noBase = LAST, script = {
+            pass(1000); waitMove(); pass(2000); markNow()
+            running = true; boardGone = true; pass(9000); boardGone = false; pass(3000)
+        }, check = { if (newGames() != mark) "a new game was started from the same one" else if (shownMove() == null) "no arrow" else null }),
         // F33: the owner starts the next game right after the result was first read, or leaves the page and starts it later.
         s("F33", "quick-rematch", blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code", script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); running = false; popup = Triple("White won by resignation", "top", 1)

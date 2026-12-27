@@ -166,6 +166,8 @@ class ScreenBoardTracker(
     private var lastClockWasEstimate = false
     /** F28: how many plies were played at that reading. */
     private var lastClockPlies = 0
+    /** T3's S4: the board was out of sight or changed before any move was made, so this may be another game. */
+    private var emptyGameInterrupted = false
     /** R8: both clocks as last seen while the board showed the game, also on the opponent's turn. */
     @Volatile
     private var seenClocks: Pair<Long, Long>? = null
@@ -1207,6 +1209,7 @@ class ScreenBoardTracker(
                 }
             } else {
                 startposWaitsSecondLook = false
+                if (startOverWithOtherClocks(frame, detected, bubbleRect)) return
                 evaluateIfResumed(prev!!, frame, bubbleRect)
             }
             return
@@ -1530,6 +1533,8 @@ class ScreenBoardTracker(
             }
         }
 
+        if (moveList.isEmpty()) emptyGameInterrupted = true
+
         // 6. Unrecognized transition or reset: tolerate brief popups/animations/drags before wiping game
         unrecognizedTransitionCount++
         if (unrecognizedTransitionCount < MAX_UNRECOGNIZED_SCANS) {
@@ -1601,6 +1606,35 @@ class ScreenBoardTracker(
         sessionNewGameCount++
         UciLogger.log("NEW_GAME count=$sessionNewGameCount calibrated userIsWhite=$userIsWhite config=${activeConfig.displayLabel()} mode=${activeConfig.mode}")
         return newGameJob
+    }
+
+    /**
+     * T3's S4: a game with no move yet looks like the next one of the same colour. Its clocks tell them apart: full again at
+     * another starting time, or full again after they had run.
+     */
+    private suspend fun startOverWithOtherClocks(frame: ScreenFrame, detected: DetectedBoard, bubbleRect: Rect?): Boolean {
+        if (!emptyGameInterrupted) return false
+        emptyGameInterrupted = false
+        val init = clockInitialMs ?: return false
+        if (moveList.isNotEmpty() || gameOver) return false
+        val clk = clockReader.readStrips(clockReader.captureStrips(frame, boardBounds, bubbleRect))
+        if (!clk.bothFound || kotlin.math.abs(clk.myClockMs!! - clk.oppClockMs!!) > 1_000L || !isStandardStartingClockMs(clk.myClockMs)) return false
+        val otherTime = kotlin.math.abs(clk.myClockMs - init) >= 5_000L
+        val hadRun = listOfNotNull(seenClocks?.first ?: myLastClockMs, seenClocks?.second ?: oppLastClockMs).any { it < init - 3_000L }
+        if (!otherTime && !hadRun) return false
+
+        UciLogger.log("NEW_GAME_OTHER_START my=${clk.myClockMs} opp=${clk.oppClockMs} init=$init")
+        evaluationGeneration.incrementAndGet()
+        engine.requestStop()
+        val job = beginGame(detected, userIsWhite)
+        lastGameStatus = if (userIsWhite) "New game (White) - thinking..." else "New game (Black) - waiting"
+        OverlayService.instance?.clearReview()
+        emitStatus()
+        if (userIsWhite) {
+            val strips = clockReader.captureStrips(frame, boardBounds, bubbleRect)
+            evaluateCurrentTurnAsync(currentSnapshot!!, moveList.toList(), activeConfig, strips, waitForNewGameJob = job)
+        }
+        return true
     }
 
     /** A new game found [plies] after its start: the moves so far and the positions they lead to. */
@@ -1821,6 +1855,7 @@ class ScreenBoardTracker(
 
     private fun onNoBoardDetected() {
         if (boardUnseenSinceMs == 0L) boardUnseenSinceMs = System.currentTimeMillis()
+        emptyGameInterrupted = moveList.isEmpty()
         pendingBoardSignature = null
         midGameStartposFirstSeenMs = 0L
         midGameStartposLogged = false
