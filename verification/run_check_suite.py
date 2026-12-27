@@ -200,21 +200,21 @@ class Device:
         # OverlayService is android:exported="false", so stop it via MainActivity's real button
         # (which exercises OverlayService.onDestroy() -> stopEngineAsync() on the main thread).
         self.bring_main_to_front()
-        btn = self.find_button_center("Stop Overlay Service")
+        btn = self.find_button_center("Stop overlay")
         if btn is None:
-            raise RuntimeError("Stop Overlay Service button not found in MainActivity")
+            raise RuntimeError("Stop overlay button not found in MainActivity")
         self.events.debug(False)  # can't be reached once the overlay has stopped
         t0 = time.monotonic()
         self.tap(btn[0], btn[1], 0.4)
-        # Verify button flips back to Start Overlay Service quickly (proves main thread didn't hang)
+        # Verify button flips back to Start overlay quickly (proves main thread didn't hang)
         xml = self.dump_xml()
         dt = time.monotonic() - t0
-        if 'text="Start Overlay Service"' not in xml:
+        if 'text="Start overlay"' not in xml:
             time.sleep(0.4)
             xml2 = self.dump_xml()
             dt = time.monotonic() - t0
-            if 'text="Start Overlay Service"' not in xml2:
-                raise RuntimeError("Stop Overlay Service did not return to Start state")
+            if 'text="Start overlay"' not in xml2:
+                raise RuntimeError("Stop overlay did not return to Start state")
         return dt
 
     def wait_for_log(self, substr: str, since_len: int, timeout: float) -> Tuple[bool, str]:
@@ -272,9 +272,9 @@ class Device:
             lvl = self.find_button_center(level_label)
             if lvl:
                 self.tap(lvl[0], lvl[1], 0.35)
-        btn = self.find_button_center("Start Overlay Service")
+        btn = self.find_button_center("Start overlay")
         if btn is None:
-            raise RuntimeError("Start Overlay Service button not found")
+            raise RuntimeError("Start overlay button not found")
         self.tap(btn[0], btn[1], 0.9)
         xml = self.dump_xml()
         m = re.search(r'text="(?:Cast|Share screen|Start now)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)

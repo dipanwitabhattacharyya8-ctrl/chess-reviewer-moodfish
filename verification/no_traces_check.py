@@ -132,7 +132,7 @@ def main() -> int:
         c.say(not private_in(dump), f"debug off again: the moves are gone from the events {private_in(dump) or ''}")
     finally:
         dev.bring_main_to_front()
-        stop = dev.find_button_center("Stop Overlay Service")
+        stop = dev.find_button_center("Stop overlay")
         if stop:
             dev.tap(stop[0], stop[1], 2.0)
         subprocess.run(dev.base + ["reverse", "--remove", f"tcp:{PORT}"], timeout=20, capture_output=True)
