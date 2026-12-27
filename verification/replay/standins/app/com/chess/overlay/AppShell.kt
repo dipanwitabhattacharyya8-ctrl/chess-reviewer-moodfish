@@ -13,3 +13,13 @@ class OverlayTileService {
         fun requestRefresh(context: Context) {}
     }
 }
+
+/** Android's record of how the app ended, which the stand-in phone doesn't keep. */
+object AppExits {
+    fun step(context: Context, step: String) {}
+    fun sinceLastLook(context: Context): List<String> = emptyList()
+    fun watchCrashes(save: (String) -> Unit) {}
+    fun where(e: Throwable): String = e.toString()
+    fun mainThreadStuck(): String? = null
+    fun memory() = org.json.JSONObject()
+}

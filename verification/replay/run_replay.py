@@ -19,7 +19,7 @@ REPO = HERE.parent.parent
 APP = REPO / "overlay-reviewer/app/src"
 PKG = "main/java/com/chess/overlay"
 BASE_COMMIT = "722d203"  # 1.3.0
-SKIP = {"MainActivity.kt", "NoticesActivity.kt", "OverlayTileService.kt"}  # screens; standins/app has empty ones
+SKIP = {"MainActivity.kt", "NoticesActivity.kt", "OverlayTileService.kt", "AppExits.kt"}  # screens, and Android's word on how the app ended; standins/app has empty ones
 
 
 def gradle_lib():

@@ -15,10 +15,9 @@ import kotlin.math.roundToLong
 data class ClockReading(
     val myClockMs: Long?,
     val oppClockMs: Long?,
+    /** The clocks as they were written ("9:58"). Any other text near them is thrown away as it is read. */
     val myRawText: String,
     val oppRawText: String,
-    val topStripRaw: String,
-    val bottomStripRaw: String,
     /** Where the two clocks stood on the screen, and when that screen was captured (used by [ResultScanGate]). */
     val topClockBox: Rect? = null,
     val botClockBox: Rect? = null,
@@ -79,26 +78,25 @@ class ClockReader {
      */
     fun captureStrips(frame: ScreenFrame, boardBounds: Rect, bubbleRect: Rect?): ClockStrips = cutStrips(frame, boardBounds, bubbleRect)
 
-    private class StripRead(val ms: Long?, val matched: String, val all: String, val box: Rect? = null) {
+    private class StripRead(val ms: Long?, val matched: String, val box: Rect? = null) {
         operator fun component1() = ms
         operator fun component2() = matched
-        operator fun component3() = all
-        operator fun component4() = box
+        operator fun component3() = box
     }
 
     suspend fun readStrips(strips: ClockStrips): ClockReading {
-        val (oppMs, oppMatched, topAll, topBox) = try {
+        val (oppMs, oppMatched, topBox) = try {
             if (strips.topStrip != null) {
                 ocrStrip(strips.topStrip, strips.topBubbleLocal, preferBottom = true)
-            } else StripRead(null, "", "")
+            } else StripRead(null, "")
         } finally {
             strips.topStrip?.recycle()
         }
 
-        val (myMs, myMatched, botAll, botBox) = try {
+        val (myMs, myMatched, botBox) = try {
             if (strips.botStrip != null) {
                 ocrStrip(strips.botStrip, strips.botBubbleLocal, preferBottom = false)
-            } else StripRead(null, "", "")
+            } else StripRead(null, "")
         } finally {
             strips.botStrip?.recycle()
         }
@@ -108,15 +106,13 @@ class ClockReader {
             oppClockMs = oppMs,
             myRawText = myMatched,
             oppRawText = oppMatched,
-            topStripRaw = topAll,
-            bottomStripRaw = botAll,
             topClockBox = topBox?.let { Rect(it.left, it.top + strips.topRange.first, it.right, it.bottom + strips.topRange.first) },
             botClockBox = botBox?.let { Rect(it.left, it.top + strips.botRange.first, it.right, it.bottom + strips.botRange.first) },
             capturedAtMs = strips.capturedAtMs
         )
         UciLogger.log(
-            "CLOCK_OCR top=[$topAll] -> opp=${oppMs}ms('$oppMatched') | " +
-                "bot=[$botAll] -> my=${myMs}ms('$myMatched') | " +
+            "CLOCK_OCR opp=${oppMs}ms('$oppMatched') | " +
+                "my=${myMs}ms('$myMatched') | " +
                 "strips=top(${strips.topRange.first}..${strips.topRange.last}) bot(${strips.botRange.first}..${strips.botRange.last})"
         )
         return reading
@@ -141,7 +137,6 @@ class ClockReader {
             .addOnSuccessListener { result ->
                 if (!cont.isActive) return@addOnSuccessListener
                 if (ReplayRecorder.active) ReplayRecorder.onOcr(recordCrc, strip.width, strip.height, result)
-                val rawAll = result.text.replace('\n', ' ').trim()
                 data class Candidate(val ms: Long, val text: String, val centerY: Int, val hasTenths: Boolean, val box: Rect?)
                 val cands = mutableListOf<Candidate>()
 
@@ -199,12 +194,12 @@ class ClockReader {
                 } else {
                     cands.minByOrNull { it.centerY }
                 }
-                cont.resume(StripRead(best?.ms, best?.text ?: "", rawAll, best?.box))
+                cont.resume(StripRead(best?.ms, best?.text ?: "", best?.box))
             }
             .addOnFailureListener { e ->
                 if (!cont.isActive) return@addOnFailureListener
-                UciLogger.log("CLOCK_OCR_ERROR ${e.message}")
-                cont.resume(StripRead(null, "", "ERR:${e.message}"))
+                UciLogger.log("CLOCK_OCR_ERROR ${e.javaClass.simpleName}")
+                cont.resume(StripRead(null, ""))
             }
     }
 

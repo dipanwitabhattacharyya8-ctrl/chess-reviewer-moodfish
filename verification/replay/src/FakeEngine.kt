@@ -42,6 +42,8 @@ class FakeEngine : Process() {
     companion object {
         lateinit var script: EngineScript
         val trace = mutableListOf<String>()
+        /** Set by a test for an engine that knows moods. */
+        var moreOptions = ""
         const val OPTIONS = "id name Moodfish\noption name UCI_LimitStrength type check default true\n" +
             "option name UCI_Elo type spin default 1500 min 400 max 3000\noption name Mode type combo default Calm var Calm var Persistent\n" +
             "option name Board Delay type spin default 0 min 0 max 5000\nuciok\n"
@@ -94,7 +96,7 @@ class FakeEngine : Process() {
     private fun command(c: String) {
         trace.add("${Sim.now} $c")
         when {
-            c == "uci" -> say(OPTIONS)
+            c == "uci" -> say(moreOptions + OPTIONS)
             c == "isready" -> say("readyok\n")
             c.startsWith("position ") -> position = c
             c.startsWith("go ") -> {

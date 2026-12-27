@@ -27,7 +27,7 @@ class ResultScanGateTest {
     }
 
     private fun clocks(my: Long?, opp: Long?, at: Long = now) = ClockReading(
-        my, opp, "", "", "", "",
+        my, opp, "", "",
         topClockBox = Rect(320, 170, 390, 190), botClockBox = Rect(320, 610, 390, 630), capturedAtMs = at
     )
 

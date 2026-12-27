@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Verify indication arrows, OverlayArrowMask (S1), legal-move dot filter, Black orientation, and stash recovery."""
+import argparse
 import re
 import subprocess
 import sys
 import time
 from pathlib import Path
 
+from app_events import AppEvents, old_files_left
+
 ADB = "/home/amitava/projects/moodfish-v3/.build-tools/android-sdk/platform-tools/adb"
-SERIAL = "31434eac"
+SERIAL = ""  # --serial; no default, or a run could land on the owner's own phone
 PKG = "com.chess.overlay"
 BASE = "http://127.0.0.1:8765/clock_test.html"
 TOP = 973
@@ -17,6 +20,13 @@ OUT = Path("/home/amitava/projects/moodfish-v3/verification")
 
 def sh(*args):
     return subprocess.run([ADB, "-s", SERIAL, "shell"] + list(args), text=True, errors="replace", capture_output=True)
+
+
+def command(line, timeout=30.0):
+    return subprocess.run([ADB, "-s", SERIAL, "shell", line], text=True, errors="replace", capture_output=True, timeout=timeout).stdout
+
+
+EVENTS = AppEvents(command)
 
 
 def tap(x, y, wait=0.25):
@@ -45,7 +55,7 @@ def open_url(url, wait=2.2):
 
 
 def read_log():
-    return sh("run-as", PKG, "cat", "files/moodfish_uci.log").stdout
+    return EVENTS.read()
 
 
 def shot(name):
@@ -93,7 +103,6 @@ def wait_log(sub, since, timeout=18.0):
 def main():
     ok_all = True
     sh("am", "force-stop", PKG)
-    sh("run-as", PKG, "rm", "-f", "files/moodfish_uci.log", "files/active_game.json")
     open_url(f"{BASE}?tc=5+5&ts={int(time.time())}_w", 3.0)
 
     sh("am", "start", "-n", f"{PKG}/.MainActivity")
@@ -109,6 +118,7 @@ def main():
         m = re.search(r'text="(?:Cast|Share screen|Start now)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
         assert m, "Share screen button not found"
         tap((int(m.group(1)) + int(m.group(3))) // 2, (int(m.group(2)) + int(m.group(4))) // 2, 0.4)
+    EVENTS.debug(True)
     sh("am", "start", "-n", "org.mozilla.firefox/.App")
     time.sleep(0.8)
 
@@ -179,11 +189,17 @@ def main():
     print(f"[5] Stash recovery after 3.5s mid-game popup: stashed={ok_st} resumed={ok_rs} no_ucinewgame={no_ucn}")
     ok_all &= ok_st and ok_rs and no_ucn
 
+    # 6. No game is stored: none of the old files is in the app's folder
+    left = old_files_left(command)
+    print(f"[6] No moves or games in the app's files: ok={not left} left={left}")
+    ok_all &= not left
+
     # Clean stop overlay via button
     sh("am", "start", "-n", f"{PKG}/.MainActivity")
     time.sleep(0.7)
     sb = find_btn("Stop Overlay Service")
     if sb:
+        EVENTS.debug(False)
         tap(sb[0], sb[1], 0.8)
 
     print(f"OVERALL: {'PASS' if ok_all else 'FAIL'}")
@@ -191,4 +207,15 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--serial", required=True)
+    ap.add_argument("--top", type=float, default=TOP, help="y of the board's upper edge (OnePlus 13: 1173)")
+    ap.add_argument("--sq", type=float, default=SQ, help="width of a square (OnePlus 13: 180)")
+    ap.add_argument("--out", type=Path, default=OUT, help="folder for the pictures")
+    args = ap.parse_args()
+    SERIAL, TOP, SQ, OUT = args.serial, args.top, args.sq, args.out
+    try:
+        code = main()
+    finally:
+        EVENTS.debug_off_at_the_end()
+    sys.exit(code)

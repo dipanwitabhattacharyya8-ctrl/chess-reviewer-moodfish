@@ -15,7 +15,7 @@ import java.io.File
 data class BatterySwitches(
     /** C1: read the whole screen for a game result only when something new is on it, not every 3 s. */
     val resultTextOnlyWhenNew: Boolean = false,
-    /** C9: write the engine's thinking lines to the log file in batches, and leave them out of logcat. */
+    /** C9 batched the writes to the log file. There is no log file any more, so it changes nothing; the switch file may stay. */
     val bufferedLog: Boolean = false,
     /** C10: the arrow's window covers the board, not the whole screen. */
     val boardSizedArrowWindow: Boolean = false,

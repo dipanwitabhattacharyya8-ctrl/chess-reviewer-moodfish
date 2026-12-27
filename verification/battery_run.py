@@ -10,7 +10,9 @@ on battery, so connect adb over Wi-Fi. Every run plays the same 40 half-moves by
   app_cpu_s   CPU seconds of the app itself. The engine runs in its own processes and is not in it. The steadiest number.
   mA          average battery current, from the phone's charge counter, read at the moment it changes.
   screen_reads, screen_skipped, clock_reads, clock_skipped   C1's own count.
-  log_writes  how often the app had to open its log: every line without C9, every line that isn't engine thinking with it.
+
+There is no log file any more, so C9 (which batched its writes) has nothing left to save and log_writes is gone; the run checks that no such
+file appears.
 
 A run is thrown out, and the script stops, if a move was missed, a result was logged, or the switch was not as asked.
 """
@@ -21,6 +23,7 @@ import statistics
 import sys
 import time
 
+from app_events import old_files_left
 from run_check_suite import BASE_URL, PKG, Device, find_adb
 
 FILES = {"c1": ["battery_c1"], "c9": ["battery_c9"], "c10": ["battery_c10"], "c2c3": ["battery_c2c3"]}
@@ -75,8 +78,6 @@ def summary(log, files):
         return None, "the switch was not as asked"
     stats = [l for l in lines if l.startswith("RESULT_SCAN_STATS")]
     out = {k: int(v) for k, v in re.findall(r"(\w+)=(\d+)", stats[-1])} if stats else {}
-    chatter = sum(l.startswith(("<<< info ", "<<< option ", "<<< id ")) for l in lines)
-    out["log_writes"] = len(lines) - (chatter if "battery_c9" in files else 0)
     out["go_lines"] = sum(l.startswith(">>> go") for l in lines)
     return out, ""
 
@@ -90,15 +91,20 @@ def one_run(dev, files, step, page):
     t0, c0 = charge_at_change(dev)
     cpu0 = app_cpu_s(dev)
     due = time.monotonic()
-    for m in GAME:
+    for i, m in enumerate(GAME):
         dev.play(m, 0)
+        if i % 4 == 3:
+            dev.read_log()  # the app keeps its newest 2,000 events only; read as often with the switch on as off
         due += step
         time.sleep(max(0.0, due - time.monotonic()))
     cpu1 = app_cpu_s(dev)
     t1, c1 = charge_at_change(dev)
     time.sleep(61)  # the app writes C1's count once a minute
     log = dev.read_log()
+    left = old_files_left(dev.command)
     dev.stop_overlay()
+    if left:
+        return None, f"moves or games in the app's files: {left}"
     out, why = summary(log, files)
     if out is None:
         return None, why
@@ -129,11 +135,12 @@ def main():
             runs.append({"run": i + 1, "switch": a.switch if which == "B" else "off", **r})
             print(json.dumps(runs[-1]), flush=True)
     finally:
+        dev.events.debug_off_at_the_end()
         set_switches(dev, [])
         if a.out and runs:
             with open(a.out, "w") as f:
                 json.dump(runs, f, indent=1)
-    for k in ("app_cpu_s", "mA", "log_writes"):
+    for k in ("app_cpu_s", "mA"):
         off = [r[k] for r in runs if r["switch"] == "off"]
         on = [r[k] for r in runs if r["switch"] != "off"]
         if off and on:

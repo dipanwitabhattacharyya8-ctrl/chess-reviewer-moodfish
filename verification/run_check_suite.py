@@ -7,6 +7,7 @@ verification/clock_test.html served locally on 127.0.0.1:8765 (adb reverse).
 Safety rules:
 - Uses only local clock_test.html (never live sites, never signs in).
 - Never runs `logcat -c`; reads logs with `-d -T "<timestamp>"`.
+- Reads the app's events over adb (app_events.py) with its debug mode on, and turns that off again; writes no move to a file.
 - Runs bundled engine binaries only via `run-as com.chess.overlay`.
 - Every timed test aborts if Moodfish makes 0 moves / hangs past 180 seconds.
 - Do not modify assertions silently to make a failing test pass.
@@ -25,6 +26,8 @@ import time
 import zipfile
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
+
+from app_events import AppEvents, old_files_left, without_moves
 
 STARTPOS_WHITE_MOVES = frozenset({
     "a2a3", "a2a4", "b2b3", "b2b4", "c2c3", "c2c4", "d2d3", "d2d4",
@@ -73,6 +76,10 @@ class Device:
         self.screen_h = 3168
         self.board_top = 1173
         self.sq = 180.0
+        self.events = AppEvents(self.command)
+
+    def command(self, command: str, timeout: float = 30.0) -> str:
+        return self.sh(command, timeout=timeout).stdout
 
     def sh(self, *args: str, check: bool = False, timeout: float = 30.0) -> subprocess.CompletedProcess:
         return subprocess.run(
@@ -105,10 +112,10 @@ class Device:
         time.sleep(wait)
 
     def read_log(self) -> str:
-        return self.sh("run-as", PKG, "cat", "files/moodfish_uci.log").stdout
+        return self.events.read()
 
     def clear_log(self) -> None:
-        self.sh("run-as", PKG, "rm", "-f", "files/moodfish_uci.log", "files/active_game.json")
+        self.events.forget()
 
     def now_logcat_ts(self) -> str:
         return self.sh("date", "+'%m-%d %H:%M:%S.000'").stdout.strip()
@@ -196,6 +203,7 @@ class Device:
         btn = self.find_button_center("Stop Overlay Service")
         if btn is None:
             raise RuntimeError("Stop Overlay Service button not found in MainActivity")
+        self.events.debug(False)  # can't be reached once the overlay has stopped
         t0 = time.monotonic()
         self.tap(btn[0], btn[1], 0.4)
         # Verify button flips back to Start Overlay Service quickly (proves main thread didn't hang)
@@ -273,6 +281,7 @@ class Device:
         if not m:
             raise RuntimeError("Cast / Share screen button not found")
         self.tap((int(m.group(1)) + int(m.group(3))) // 2, (int(m.group(2)) + int(m.group(4))) // 2, 0.4)
+        self.events.debug(True)  # before the engine is up, so no move is missed
         if reopen_firefox:
             self.sh("am", "start", "-n", "org.mozilla.firefox/.App")
             time.sleep(0.8)
@@ -907,7 +916,7 @@ def test_app_flow(dev: Device) -> List[Dict]:
     ok_cr, chunk_cr = dev.wait_for_log("NEW_GAME_CLOCK_RESET", l_cr, 15.0)
     reset_tag = "NEW_GAME_CLOCK_RESET" in chunk_cr
     if not (ok_cr and reset_tag):
-        (ROOT / "verification/a4b_fail.log").write_text(dev.read_log(), encoding="utf-8", errors="replace")
+        (ROOT / "verification/a4b_fail.log").write_text(without_moves(dev.read_log()), encoding="utf-8", errors="replace")
     results.append({
         "name": "A4b_clock_reset_triggers_new_game",
         "passed": ok_cr and reset_tag,
@@ -1235,6 +1244,10 @@ def test_app_flow(dev: Device) -> List[Dict]:
         ],
     })
 
+    # --- No game is stored: after all these games none of the old files is in the app's folder ---
+    left = old_files_left(dev.command)
+    results.append({"name": "NOFILES_no_moves_or_games_stored", "passed": not left, "details": [f"files_left={left}"]})
+
     dev.stop_overlay()
     dev.wait_zero_engine_procs(6.0)
 
@@ -1253,6 +1266,7 @@ def main() -> int:
 
     all_results: List[Dict] = []
     err: Optional[str] = None
+    dev: Optional[Device] = None
     try:
         all_results.append(test_static_contracts())
         all_results.append(test_repo_no_binaries())
@@ -1271,6 +1285,11 @@ def main() -> int:
     except Exception as exc:
         err = f"{type(exc).__name__}: {exc}"
     finally:
+        if dev:
+            try:
+                dev.events.debug_off_at_the_end()
+            except Exception as exc:
+                err = err or f"the debug mode may still be on: {type(exc).__name__}: {exc}"
         passed_all = (err is None) and bool(all_results) and all(r["passed"] for r in all_results)
         payload = {
             "serial": args.serial if not args.skip_device else None,
@@ -1279,7 +1298,7 @@ def main() -> int:
             "passed_all": passed_all,
             "results": all_results,
         }
-        Path(args.out).write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        Path(args.out).write_text(json.dumps(without_moves(payload), indent=2), encoding="utf-8")
 
         print("\n=== CHECK SUITE SUMMARY ===", flush=True)
         for r in all_results:

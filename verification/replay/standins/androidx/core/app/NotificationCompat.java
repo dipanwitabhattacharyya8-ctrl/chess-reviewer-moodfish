@@ -8,6 +8,7 @@ public class NotificationCompat {
         public Builder setContentText(CharSequence s) { return this; }
         public Builder setSmallIcon(int i) { return this; }
         public Builder setPriority(int p) { return this; }
+        public Builder addAction(int icon, CharSequence title, android.app.PendingIntent i) { return this; }
         public android.app.Notification build() { return new android.app.Notification(); }
     }
 }

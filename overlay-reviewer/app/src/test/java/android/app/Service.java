@@ -9,4 +9,5 @@ public abstract class Service extends android.content.Context {
     public final void startForeground(int id, Notification n) {}
     public final void startForeground(int id, Notification n, int t) {}
     public final void stopSelf() {}
+    protected void dump(java.io.FileDescriptor fd, java.io.PrintWriter w, String[] args) {}
 }

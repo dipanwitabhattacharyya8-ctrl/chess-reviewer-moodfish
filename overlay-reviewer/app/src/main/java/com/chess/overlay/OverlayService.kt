@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -28,6 +29,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
+import org.json.JSONObject
+import java.io.FileDescriptor
+import java.io.PrintWriter
 
 enum class StatusTone {
     INFO,
@@ -51,6 +55,7 @@ class OverlayService : Service() {
     companion object {
         const val EXTRA_RESULT_CODE = "media_projection_result_code"
         const val EXTRA_DATA = "media_projection_data"
+        const val ACTION_THAT_WAS_WRONG = "com.chess.overlay.THAT_WAS_WRONG"
 
         @Volatile
         var instance: OverlayService? = null
@@ -98,8 +103,15 @@ class OverlayService : Service() {
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
         startForegroundServiceNotification()
+        forgetEverything()
         BatterySwitches.load(this)
         OldAiFiles.remove(this)
+        OldGameFiles.remove(this)
+        AppExits.watchCrashes { saveFault(it, now = true) }
+        val ends = AppExits.sinceLastLook(this)
+        ends.forEach { Events.add(it) }
+        ends.lastOrNull()?.let { saveFault(it) }
+        AppExits.step(this, "overlay started")
 
         if (!Settings.canDrawOverlays(this)) {
             Log.e(tag, "SYSTEM_ALERT_WINDOW permission not granted; stopping OverlayService")
@@ -117,7 +129,66 @@ class OverlayService : Service() {
         OverlayTileService.requestRefresh(this)
     }
 
+    /** The moves, results, games and events of the last time, all of them in memory. The debug mode stays on. */
+    private fun forgetEverything() {
+        GameLog.clear()
+        Events.clear()
+    }
+
+    /** files/fault-N.jsonl: the state and the events now. Off the caller's thread, unless the app is about to go down. */
+    fun saveFault(reason: String, now: Boolean = false) {
+        val events = Events.since()
+        val write = {
+            val state = try { boardTracker?.state() } catch (_: Throwable) { null } ?: JSONObject()
+            val file = FaultFiles.save(filesDir, reason, state, events)
+            if (file != null) Log.w(tag, "Fault saved: ${file.name}")
+        }
+        if (now) write() else Thread(write, "FaultFile").start()
+    }
+
+    /**
+     * `adb shell dumpsys activity service com.chess.overlay/.OverlayService [what]`
+     *   (nothing)     the present state and the events
+     *   json          the state as one JSON line
+     *   since N       the events after number N, one a line: number, tab, time, space, text (with the moves in debug mode)
+     *   debug on|off  the debug mode: moves stay in the events, in memory only
+     */
+    override fun dump(fd: FileDescriptor?, out: PrintWriter, args: Array<out String>?) {
+        val a = args.orEmpty()
+        when (a.getOrNull(0)) {
+            "debug" -> {
+                Events.debug = a.getOrNull(1) == "on"
+                out.println("debug ${if (Events.debug) "on" else "off"}")
+            }
+            "since" -> for (e in Events.since(a.getOrNull(1)?.toLongOrNull() ?: 0L)) out.println("${e.seq}\t${Events.time(e.atMs)} ${e.raw ?: e.text}")
+            "json" -> out.println(boardTracker?.state() ?: JSONObject())
+            else -> {
+                val state = boardTracker?.state()
+                if (state == null) out.println("The overlay has no screen to look at yet.")
+                else for (key in state.keys()) out.println("$key: " + when (val v = state.get(key)) {
+                    is JSONObject -> v.keys().asSequence().joinToString(", ") { "$it=${v.get(it)}" }
+                    else -> v
+                })
+                out.println("debug: ${if (Events.debug) "on" else "off"}")
+                out.println("fault files: ${FaultFiles.list(filesDir).joinToString(" ") { it.name }.ifEmpty { "none" }}")
+                val events = Events.since()
+                out.println("events: ${events.size}")
+                for (e in events) out.println("${Events.time(e.atMs)} ${e.raw ?: e.text}" + (e.durationMs?.let { " ($it ms)" } ?: ""))
+            }
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_THAT_WAS_WRONG) {
+            if (boardTracker == null) {
+                stopSelf()
+            } else {
+                Events.add("USER_SAID_WRONG")
+                saveFault("USER_SAID_WRONG")
+                Toast.makeText(this, "Noted. The PC can look at it now.", Toast.LENGTH_SHORT).show()
+            }
+            return START_NOT_STICKY
+        }
         if (intent != null && boardTracker == null) {
             val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
             val data: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -190,11 +261,16 @@ class OverlayService : Service() {
             }
         )
         boardTracker = tracker
+        tracker.onFault = { saveFault(it) }
         tracker.start()
     }
 
     fun onPendingConfigChanged() {
         boardTracker?.onPendingConfigChanged()
+    }
+
+    fun onMoodsSwitched() {
+        boardTracker?.onMoodsSwitched()
     }
 
     fun notifyGameLogChanged() {
@@ -233,6 +309,10 @@ class OverlayService : Service() {
             .setContentText("Moodfish's move will appear automatically when ready")
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            .addAction(0, "That was wrong", PendingIntent.getService(
+                this, 1, Intent(this, OverlayService::class.java).setAction(ACTION_THAT_WAS_WRONG),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            ))
             .build()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -847,10 +927,13 @@ class OverlayService : Service() {
         super.onDestroy()
         boardTracker?.stop()
         boardTracker = null
-        UciLogger.flush()
+        currentReview = null
+        lastStatus = null
+        forgetEverything()
         if (instance == this) {
             instance = null
             onServiceStateChanged?.invoke(false)
+            onGameLogChanged?.invoke()
             OverlayTileService.requestRefresh(this)
         }
         mainHandler.removeCallbacksAndMessages(null)

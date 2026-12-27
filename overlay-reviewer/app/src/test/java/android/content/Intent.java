@@ -6,6 +6,9 @@ public class Intent {
     public Intent() {}
     public Intent(Context c, Class<?> k) {}
     public Intent addFlags(int f) { return this; }
+    private String action;
+    public Intent setAction(String a) { action = a; return this; }
+    public String getAction() { return action; }
     public Intent putExtra(String k, int v) { x.put(k, v); return this; }
     public Intent putExtra(String k, boolean v) { x.put(k, v); return this; }
     public Intent putExtra(String k, Object v) { x.put(k, v); return this; }

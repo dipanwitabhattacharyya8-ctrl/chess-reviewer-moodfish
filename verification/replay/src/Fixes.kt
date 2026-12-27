@@ -10,9 +10,9 @@ import kotlinx.coroutines.launch
 object Fixes {
     private fun s(fix: String, name: String, clock: Long? = 600_000, white: Boolean = true, blink: Boolean = false, noBase: String? = null,
                   aiChip: Boolean = false, prepare: ((File) -> Unit)? = null, assets: ((File) -> File)? = null,
-                  engine: ((Long, Boolean) -> EngineScript)? = null, flags: List<String> = emptyList(), script: Game.() -> Unit, check: Game.() -> String?) =
+                  engine: ((Long, Boolean) -> EngineScript)? = null, flags: List<String> = emptyList(), prefs: Map<String, Any> = emptyMap(), script: Game.() -> Unit, check: Game.() -> String?) =
         Spec("fix-$fix-$name", 700 + (fix + name).hashCode() % 90L, clockMs = clock, userWhite = white, script = { this.blink = blink; script() },
-            fix = fix, check = check, noBase = noBase, aiChip = aiChip, prepare = prepare, assets = assets, engine = engine, flags = flags)
+            fix = fix, check = check, noBase = noBase, aiChip = aiChip, prepare = prepare, assets = assets, engine = engine, flags = flags, prefs = prefs)
 
     /** Plays [ms] in turn, waiting for Moodfish's arrow before each of the user's moves. */
     private fun Game.line(vararg ms: String) {
@@ -110,6 +110,15 @@ object Fixes {
 
     private val GRAPH = ByteArray(200_000) { (it * 31 + it / 977).toByte() }
 
+    /** What the engine was told about moods, and the commands around it. */
+    private fun moodsTold(): List<String> = FakeEngine.trace.map { it.substringAfter(' ') }.filter { it.startsWith("setoption name Mood ") }
+
+    /** The app's files that hold a game, a move, a clock or a result. */
+    private fun Game.filesWithGames(): List<String> = v.filesDir.walk().filter { it.isFile && !it.path.contains("/lib/") }.filter { f ->
+        f.name in listOf("active_game.json", "game_log.json", "moodfish_uci.log") || Regex("""\b[a-h][1-8][a-h][1-8][qrbn]?\b|Moodfish won|Opponent won""").containsMatchIn(f.readText())
+    }.map { it.name }.toList()
+
+    private var known = listOf<String>()
     private var mark = 0
     private var launched: FakeEngine? = null
     private var benchResults = listOf<Boolean>()
@@ -182,12 +191,12 @@ object Fixes {
             // Something blinks while the user moves, so that move is seen; then the screen goes still.
             blink = true; pass(1000); line("e2e4"); pass(1500); blink = false; pass(600); play("e7e5"); pass(1500)
         }, check = { if (trackerMoves().size < 2) "the opponent's move e7e5 was not seen 1.5 s after it was played (moves: ${trackerMoves()})" else null }),
-        // F2 (a): the overlay was restarted mid-game, so the board was never calibrated; then a start position flashes.
-        s("F2", "after-restart", blink = true, script = {
+        // Since the moods version a stopped overlay forgets everything (this was F2 "after-restart", which wanted the game back).
+        s("MEM", "restart-forgets-the-game", blink = true, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)
-            restartOverlay(); pass(3000); markNow()
-            glimpseStart(); line("d2d3", "d7d6"); waitMove()
-        }, check = { keptGame(mark) }),
+            restartOverlay(); pass(3000); known = trackerMoves()
+            newGame(); pass(3000); line("d2d4", "d7d5"); waitMove()
+        }, check = { if (known.isNotEmpty()) "after the restart the app still has $known" else if (v.gameLog().isNotEmpty()) "it still lists ${v.gameLog()}" else newGameFound() }),
         // F2 (b): the user plays Black and the page draws the start position from White's side for a moment.
         s("F2", "flipped", white = false, blink = true, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); waitMove(); pass(400); markNow()
@@ -412,11 +421,35 @@ object Fixes {
             pass(1000); waitMove(); pass(1200); play("e2e4"); pass(900); play("e7e5"); pass(500)
             userWhite = false; newGame(); running = true; pass(6000); play("e2e4"); pass(1000); waitMove(); pass(400)
         }, check = { newGameFound() }),
-        // F24: a glimpse of the start position right after a restart, before the saved game was seen again, on a page without clocks.
-        s("F24", "glimpse-before-saved-game", clock = null, blink = true, script = {
-            restartAfter("e2e4", "e7e5", "g1f3", "b8c6")
-            val k = moves; setPosition(emptyList()); boardGone = false; pass(700); setPosition(k); pass(2500); waitMove()
-        }, check = { newGameFound() }),
+        // Since the moods version (this was F24 "glimpse-before-saved-game", which wanted the saved game back): no file has the game.
+        s("MEM", "no-game-in-any-file", clock = null, blink = true, script = {
+            restartAfter("e2e4", "e7e5", "g1f3", "b8c6"); known = trackerMoves()
+            userWhite = false; newGame(); boardGone = false; pass(1500); play("e2e4"); pass(1000); waitMove(); pass(400)
+        }, check = { filesWithGames().let { if (it.isNotEmpty()) "these files hold a game: $it" else if (known.isNotEmpty()) "the app still has $known" else newGameFound() } }),
+        // Moods: told before each game, again after an engine restart, and the engine's death leaves a fault file without moves.
+        s("MOOD", "told-each-game-and-after-a-restart", blink = true, noBase = "1.3.0 has no moods", prefs = mapOf("moodfish_moods" to true), prepare = { FakeEngine.moreOptions = "option name Mood type string default <empty>\n" }, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); markNow()
+            SimProcessBuilder.last.destroyForcibly(); pass(500); line("g1f3", "b8c6"); waitMove(); pass(400)
+            Thread.sleep(300) // the fault file is written on a real thread
+        }, check = {
+            FakeEngine.moreOptions = ""
+            val told = moodsTold()
+            val starts = FakeEngine.trace.map { it.substringAfter(' ') }
+            val faults = v.filesDir.listFiles()!!.filter { it.name.startsWith("fault-") }
+            when {
+                starts.count { it == "uci" } != 2 -> "the engine was not restarted once"
+                starts.drop(starts.lastIndexOf("uci")).let { s -> s.indexOfFirst { it.startsWith("setoption name Mood ") }.let { m -> m < 0 || m > s.indexOfFirst { it.startsWith("go ") } } } -> "the restarted engine was not told the mood before it had to move"
+                told.last() != told[told.size - 2] -> "the restart changed the mood: $told"
+                !told.all { Regex("""setoption name Mood value -?\d+ (9\d|100)""").matches(it) } -> "odd: $told"
+                faults.none { it.readText().contains("ENGINE_ENDED what=died") } -> "no fault file says the engine died: ${faults.map { it.readText().lines().first() }}"
+                filesWithGames().isNotEmpty() -> "these files hold a move: ${filesWithGames()}"
+                trackerMoves() != moves -> "the engine restart lost the game"
+                else -> null
+            }
+        }),
+        s("MOOD", "off-says-nothing", blink = true, noBase = "1.3.0 has no moods", prepare = { FakeEngine.moreOptions = "option name Mood type string default <empty>\n" }, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400)
+        }, check = { FakeEngine.moreOptions = ""; if (moodsTold().isNotEmpty()) "with Moods off the engine was told ${moodsTold()}" else null }),
         // F25: looking back at an earlier move must not teach an increment.
         s("F25", "look-back-on-my-turn", blink = true, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(6000); play("f1c4"); pass(800); play("f8c5"); pass(600); waitMove(); pass(1500)

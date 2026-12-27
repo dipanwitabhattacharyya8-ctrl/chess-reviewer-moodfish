@@ -182,8 +182,6 @@ class BoardHighlightView(context: Context) : View(context) {
         val vx = loc[0]
         val vy = loc[1]
 
-        Log.i("BoardHighlightView", "showArrow: viewLoc=($vx, $vy), from=$fromBounds, to=$toBounds, resigned=$resigned")
-
         fromRectF.set(
             (fromBounds.left - vx).toFloat(),
             (fromBounds.top - vy).toFloat(),

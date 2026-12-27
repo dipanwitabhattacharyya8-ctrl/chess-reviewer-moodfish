@@ -24,7 +24,17 @@ class Variant(val name: String, classes: File, val filesDir: File, w: Int, h: In
     /** Every line the app logged, with the virtual time it was logged at (the log file has real time). */
     val timedLog = mutableListOf<Pair<Long, String>>()
 
+    /** This version writes no log and no games to files (UciLogger has a tap to read along). */
+    private val memoryOnly: Boolean
+
     init {
+        val tap = try { loader.loadClass("com.chess.overlay.UciLogger").getField("tap") } catch (_: NoSuchFieldException) { null }
+        memoryOnly = tap != null
+        tap?.set(null, java.util.function.Consumer<String> { m -> synchronized(timedLog) { timedLog.add(Sim.now to m) } })
+        if (memoryOnly && "replay_record" in flags) { // the recorder also wants the debug mode
+            val c = loader.loadClass("com.chess.overlay.Events")
+            c.getMethod("setDebug", Boolean::class.java).invoke(c.getField("INSTANCE").get(null), true)
+        }
         val phone = Context.Phone()
         phone.filesDir = filesDir.apply { mkdirs() }
         // The launcher only has to exist; SimProcessBuilder answers in its place.
@@ -35,6 +45,7 @@ class Variant(val name: String, classes: File, val filesDir: File, w: Int, h: In
         phone.services["window"] = windows
         phone.services["media_projection"] = android.media.projection.MediaProjectionManager()
         phone.prefs["moodfish_ai_chip"] = aiChip
+        phone.prefs["moodfish_moods"] = false // compared with versions that have no moods; a game that wants them says so
         phone.prefs.putAll(prefs)
         Context.phone = phone
         for (f in flags) File(filesDir, f).writeText("")
@@ -42,7 +53,8 @@ class Variant(val name: String, classes: File, val filesDir: File, w: Int, h: In
         android.os.Looper.queue = Sim.mainQueue
         android.util.Log.sink = java.util.function.BiConsumer { t, m ->
             if (t == "ScreenBoardTracker" && m.startsWith("Error")) Sim.failures.add(RuntimeException(m))
-            if (t == "MoodfishEngine") synchronized(timedLog) { timedLog.add(Sim.now to m) }
+            // Versions up to 1.6 log to Android's log and a file. Since then the lines stay in memory: see the tap below.
+            if (t == "MoodfishEngine" && !memoryOnly) synchronized(timedLog) { timedLog.add(Sim.now to m) }
         }
         android.graphics.Bitmap.bytesMoved = 0
         FakeEngine.trace.clear()
@@ -113,11 +125,18 @@ class Variant(val name: String, classes: File, val filesDir: File, w: Int, h: In
     }
 
     fun uciLog(): List<String> {
+        if (memoryOnly) return synchronized(timedLog) { timedLog.map { it.second } }
         val f = File(filesDir, "moodfish_uci.log")
         return if (f.exists()) f.readLines().map { it.drop(24) } else emptyList()
     }
 
     fun gameLog(): String {
+        if (memoryOnly) {
+            val c = loader.loadClass("com.chess.overlay.GameLog")
+            return (c.getMethod("all").invoke(c.getField("INSTANCE").get(null)) as List<*>).joinToString(" | ") { e ->
+                "${get(e!!, "result")}/${get(e, "endedBy")}/${get(e, "levelLabel")}/${get(e, "mode")}"
+            }
+        }
         val f = File(filesDir, "game_log.json")
         if (!f.exists()) return ""
         val a = org.json.JSONArray(f.readText())

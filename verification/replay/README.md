@@ -9,6 +9,11 @@ clock, so two runs take the same path unless the code differs. After every 200 m
 clock values, increment, status, arrow and message; at the end every command sent to the engine, every picture sent to be
 read as text (by checksum; with C10 the arrow may round one shade differently), the log and the Game Log.
 
+Since the moods version the app writes no log file: the check takes the log lines from memory, through `UciLogger.tap`.
+Against 1.3.0 the `ENGINE_UPDATE` / `NEW_BRAIN` start lines and the raw OCR text are left out. Two fix tests changed with
+the wanted behaviour: F2 `after-restart` and F24 `glimpse-before-saved-game` are now MEM `restart-forgets-the-game` and
+MEM `no-game-in-any-file`.
+
 ## On a computer, no phone
 
 ```sh
@@ -27,11 +32,14 @@ misreads, real timing, or what the phone's graphics chip draws. Recordings from 
 
 ## With a recording from a phone
 
-Debug builds have a recorder. It is off unless the file `files/replay_record` exists when the overlay starts.
+Debug builds have a recorder. It is off unless, when the overlay starts, the file `files/replay_record` exists and the debug
+mode is on. The debug mode can only be switched while the overlay runs, and lasts as long as the app's process.
 
 ```sh
 adb shell run-as com.chess.overlay touch files/replay_record      # or: echo 3000 > files/replay_record  (size limit in MB)
-# start the overlay, play a bot or local game, stop the overlay
+# start the overlay, switch the debug mode on, stop the overlay:
+adb shell dumpsys activity service com.chess.overlay/.OverlayService debug on
+# start the overlay again, play a bot or local game, stop the overlay
 adb shell run-as com.chess.overlay ls files/replay
 adb exec-out run-as com.chess.overlay tar -C files/replay -cf - 20261224-101500 | tar -xf - -C recordings/
 adb shell run-as com.chess.overlay rm files/replay_record

@@ -22,6 +22,8 @@ from pathlib import Path
 
 import chess
 
+from app_events import without_moves
+
 PKG = "com.chess.overlay"
 PROCS = ("libstockfish.so", "liballie_sidecar", "libmaia_sidecar", "libmaia_ponder", "libsf19_")
 
@@ -102,7 +104,7 @@ def game(e: Engine, clock: tuple[int, int], plies: int, every=None) -> dict:
         if chess.Move.from_uci(move) not in b.legal_moves: bad.append((b.fen(), move)); break
         left[b.ply() % 2] = max(1500., left[b.ply() % 2] - base * 1000 / 45 + inc * 1000); b.push_uci(move)
         if every: every(took)
-    return dict(plies=b.ply(), new_brain=new, illegal=bad, ms_med=round(1000 * st.median(took)), ms_p95=round(1000 * sorted(took)[int(.95 * (len(took) - 1))]), ms_max=round(1000 * max(took)), searched=sum(searched), moves=" ".join(m.uci() for m in b.move_stack))
+    return dict(plies=b.ply(), new_brain=new, illegal=bad, ms_med=round(1000 * st.median(took)), ms_p95=round(1000 * sorted(took)[int(.95 * (len(took) - 1))]), ms_max=round(1000 * max(took)), searched=sum(searched))
 
 
 def main() -> int:
@@ -136,7 +138,7 @@ def main() -> int:
     names = list(phone.procs().values()); check("classic", not mine and count("liballie_sidecar") == 0 and count("libmaia") >= 1, processes=len(names)); e.quit(); time.sleep(1.5); left = phone.procs(); check("nothing_left", not left, left=list(left.values()))
     e = Engine(phone, weights=False); lines, s = e.begin("UCI_LimitStrength value true", "UCI_Elo value 1500"); names = list(phone.procs().values()); move, took, mine, _ = e.go(line[:2], "go movetime 3000")
     check("without_weights", not any(x.startswith("option name Brain ") for x in lines) and not mine and count("libmaia") >= 1 and count("liballie") == 0, seconds=round(s, 2), processes=len(names)); e.quit(); time.sleep(1.5); left = phone.procs(); check("nothing_left_again", not left, left=list(left.values()))
-    ok = all(checks.values()); a.out.parent.mkdir(parents=True, exist_ok=True); a.out.write_text(json.dumps(dict(serial=a.serial, passed_all=ok, at=time.strftime("%Y-%m-%dT%H:%M:%S%z"), threads=a.threads, checks=res), indent=1)); print("ALL PASS" if ok else f"FAILED: {[n for n, v in checks.items() if not v]}", a.out); return 0 if ok else 1
+    ok = all(checks.values()); a.out.parent.mkdir(parents=True, exist_ok=True); a.out.write_text(json.dumps(dict(serial=a.serial, passed_all=ok, at=time.strftime("%Y-%m-%dT%H:%M:%S%z"), threads=a.threads, checks=without_moves(res)), indent=1)); print("ALL PASS" if ok else f"FAILED: {[n for n, v in checks.items() if not v]}", a.out); return 0 if ok else 1
 
 
 if __name__ == "__main__": raise SystemExit(main())

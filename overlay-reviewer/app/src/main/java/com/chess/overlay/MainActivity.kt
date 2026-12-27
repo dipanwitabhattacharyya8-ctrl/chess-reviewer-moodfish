@@ -64,6 +64,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        OldGameFiles.remove(this)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -224,7 +225,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnClearLog.setOnClickListener {
-            PreferencesManager.clearGameLog(this)
+            GameLog.clear()
             renderGameLog()
         }
 
@@ -285,6 +286,14 @@ class MainActivity : AppCompatActivity() {
             ).show()
         }
 
+        binding.switchMoods.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressUiCallbacks) return@setOnCheckedChangeListener
+            PreferencesManager.setMoodsOn(this, isChecked)
+            OverlayService.instance?.onMoodsSwitched()
+            renderMood(OverlayService.instance?.getCurrentStatus())
+            Toast.makeText(this, if (isChecked) "Moods ON (applies next game)" else "Moods OFF (applies next game)", Toast.LENGTH_SHORT).show()
+        }
+
         binding.switchAiChip.setOnCheckedChangeListener { _, isChecked ->
             if (suppressUiCallbacks) return@setOnCheckedChangeListener
             PreferencesManager.setAiChipEnabled(this, isChecked)
@@ -293,6 +302,15 @@ class MainActivity : AppCompatActivity() {
                 if (isChecked) "AI chip ON (applies next overlay start)" else "AI chip OFF (CPU, applies next overlay start)",
                 Toast.LENGTH_SHORT
             ).show()
+        }
+    }
+
+    private fun renderMood(status: TrackerStatus?) {
+        binding.tvMood.text = when {
+            !PreferencesManager.areMoodsOn(this) -> "Mood: off. Every game is played at the level you set."
+            status == null -> "Mood: drawn when the overlay starts."
+            status.mood == null -> "Mood: from the next game."
+            else -> "Mood: ${status.mood}"
         }
     }
 
@@ -324,6 +342,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 binding.rbModeCalm.isChecked = true
             }
+            binding.switchMoods.isChecked = PreferencesManager.areMoodsOn(this)
             binding.switchAiChip.isChecked = PreferencesManager.isAiChipEnabled(this)
             val installed = NewBrain.isInstalled(this)
             val on = NewBrain.isOn(this)
@@ -369,6 +388,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderStatus(status: TrackerStatus?) {
         val pendingCfg = PreferencesManager.getPendingConfig(this)
+        renderMood(status)
         if (status == null) {
             binding.tvEngineStatus.text = "Moodfish: not running"
             binding.tvGameStatus.text = "Start the overlay to launch Moodfish (single process tree)."
@@ -461,9 +481,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderGameLog() {
-        val entries = PreferencesManager.getGameLog(this)
+        val entries = GameLog.all()
         if (entries.isEmpty()) {
-            binding.tvGameLog.text = "No games logged yet."
+            binding.tvGameLog.text = "No games since the overlay started. Stopping it forgets them."
             return
         }
         val sb = StringBuilder()

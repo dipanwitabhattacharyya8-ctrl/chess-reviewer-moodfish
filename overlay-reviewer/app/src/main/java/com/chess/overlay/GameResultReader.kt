@@ -12,8 +12,7 @@ data class DetectedGameResult(
     val aborted: Boolean = false,
     val endedBy: String,     // "resignation", "time out", "checkmate", "stalemate", "agreement", ...
     val displayLabel: String,
-    val matchedText: String,
-    val rawText: String
+    val matchedText: String  // the words of the result, nothing around them
 )
 
 class GameResultReader(
@@ -31,7 +30,8 @@ class GameResultReader(
         recycleAfter: Boolean = true
     ): DetectedGameResult? = try {
         lastReadFailed = false
-        val lines = suspendCancellableCoroutine<List<String>> { cont ->
+        // The text of the page (names, chat) never leaves the listener below: only the result it holds does.
+        val (found, bareScore) = suspendCancellableCoroutine<Pair<DetectedGameResult?, String?>> { cont ->
             val input = InputImage.fromBitmap(bitmapCopy, 0)
             val recordCrc = if (ReplayRecorder.active) ReplayRecorder.bitmapCrc(bitmapCopy) else 0L
             recognizer.process(input)
@@ -49,18 +49,18 @@ class GameResultReader(
                             if (txt.isNotEmpty()) kept.add(txt)
                         }
                     }
-                    cont.resume(kept)
+                    val read = if (kept.isEmpty()) null else parseResultLines(kept, userIsWhite)
+                    cont.resume(read to if (read == null) bareScoreIgnored(kept) else null)
                 }
                 .addOnFailureListener { e ->
                     if (!cont.isActive) return@addOnFailureListener
                     lastReadFailed = true
-                    UciLogger.log("RESULT_OCR_ERROR ${e.message}")
-                    cont.resume(emptyList())
+                    UciLogger.log("RESULT_OCR_ERROR ${e.javaClass.simpleName}")
+                    cont.resume(null to null)
                 }
         }
-        if (lines.isEmpty()) null else parseResultLines(lines, userIsWhite).also { found ->
-            if (found == null) bareScoreIgnored(lines)?.let { UciLogger.log("RESULT_BARE_SCORE_IGNORED score='$it'") }
-        }
+        bareScore?.let { UciLogger.log("RESULT_BARE_SCORE_IGNORED score='$it'") }
+        found
     } finally {
         if (recycleAfter) bitmapCopy.recycle()
     }
@@ -112,8 +112,7 @@ class GameResultReader(
                     aborted = true,
                     endedBy = "aborted",
                     displayLabel = "Game aborted",
-                    matchedText = abortedRegex.find(norm)?.value ?: "aborted",
-                    rawText = joined.take(240)
+                    matchedText = abortedRegex.find(norm)?.value ?: "aborted"
                 )
             }
 
@@ -122,12 +121,12 @@ class GameResultReader(
 
             fun buildWin(who: String, match: String): DetectedGameResult {
                 val lbl = if (reason.isNotEmpty()) "$who: $reason" else who
-                return DetectedGameResult(who, false, reason.ifEmpty { "result" }, lbl, match, joined.take(240))
+                return DetectedGameResult(who, false, reason.ifEmpty { "result" }, lbl, match)
             }
 
             fun buildDraw(match: String): DetectedGameResult {
                 val lbl = if (reason.isNotEmpty()) "Draw: $reason" else "Draw"
-                return DetectedGameResult("Draw", false, reason.ifEmpty { "draw" }, lbl, match, joined.take(240))
+                return DetectedGameResult("Draw", false, reason.ifEmpty { "draw" }, lbl, match)
             }
 
             youWonRegex.find(norm)?.let { return buildWin("Moodfish won", it.value) }
@@ -155,8 +154,7 @@ class GameResultReader(
                     aborted = false,
                     endedBy = "abandonment",
                     displayLabel = "Game abandoned",
-                    matchedText = "game abandoned",
-                    rawText = joined.take(240)
+                    matchedText = "game abandoned"
                 )
             }
 

@@ -288,6 +288,26 @@
                     android:textSize="11sp" />
 
                 <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/switchMoods"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:minHeight="48dp"
+                    android:checked="true"
+                    android:text="Moods"
+                    android:textColor="@color/setting_text"
+                    android:textSize="13sp"
+                    app:thumbTint="@color/switch_thumb"
+                    app:trackTint="@color/switch_track" />
+
+                <TextView
+                    android:id="@+id/tvMood"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp" />
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
                     android:id="@+id/switchAiChip"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -470,7 +490,7 @@
                     android:layout_marginTop="6dp"
                     android:fontFamily="monospace"
                     android:lineSpacingExtra="3dp"
-                    android:text="No games logged yet."
+                    android:text="No games since the overlay started. Stopping it forgets them."
                     android:textColor="@color/text_primary"
                     android:textSize="11sp" />
 

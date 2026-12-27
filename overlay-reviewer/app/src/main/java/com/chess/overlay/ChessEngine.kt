@@ -2,7 +2,6 @@ package com.chess.overlay
 
 import android.content.Context
 import android.os.Process as AndroidProcess
-import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +39,37 @@ class ChessEngine(
     private val context: Context,
     private val onStateChanged: ((EngineState) -> Unit)? = null
 ) {
+    /** Told in one line each time the engine died or hung. */
+    @Volatile
+    var onTrouble: ((String) -> Unit)? = null
+
+    /** The mood of the game (see [Moods.Now.uci]); null with the moods off. Goes to the engine with the other options. */
+    @Volatile
+    var mood: String? = null
+    // What this engine process has been told; null when it was never told a mood.
+    @Volatile
+    private var moodSent: String? = null
+
+    /** What the engine is doing, and since when: named when it dies or hangs. */
+    @Volatile
+    var step = "not started"
+        private set
+    @Volatile
+    private var stepSinceMs = 0L
+
+    private fun at(step: String) {
+        this.step = step
+        stepSinceMs = System.currentTimeMillis()
+        AppExits.step(context, "engine: $step")
+    }
+
+    private fun sinceStep(): Long = (System.currentTimeMillis() - stepSinceMs).coerceAtLeast(0L)
+
+    /** Whether the engine that runs knows moods; null before it has said so. An engine from before 27 December 2026 doesn't. */
+    val knowsMoods: Boolean?
+        get() = if (advertisedOptions.isEmpty()) null else canonicalOptionName("Mood") != null
+
+
     companion object {
         const val UCI_TIMEOUT_MS = 60_000L
         const val INITIAL_READY_TIMEOUT_MS = 120_000L // First readyok waits for Maia-3 to load (up to 2 min)
@@ -50,7 +80,6 @@ class ChessEngine(
         const val BOARD_DELAY_MS = 2300 // Median SHOW_MOVE->MOVE_USER from owner's real Xiaomi games (n=119, raw 2305 ms, rounded to 50 ms)
     }
 
-    private val tag = "MoodfishEngine"
     private val ioMutex = Mutex()
     private val writeLock = Any()
     private val engineScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -91,10 +120,6 @@ class ChessEngine(
     @Volatile
     var currentState: EngineState = EngineState.NOT_RUNNING
         private set
-
-    init {
-        UciLogger.init(context)
-    }
 
     private fun setState(state: EngineState) {
         if (currentState != state) {
@@ -139,6 +164,7 @@ class ChessEngine(
                 setState(EngineState.READY)
                 return true
             }
+            noteEngineTrouble()
             updateTrouble("config")
         }
 
@@ -151,6 +177,7 @@ class ChessEngine(
             val executable = getExecutableFile()
             if (!executable.exists()) {
                 UciLogger.log("ERROR Moodfish launcher missing at ${executable.absolutePath}")
+                noteEngineTrouble()
                 setState(EngineState.NOT_RUNNING)
                 return false
             }
@@ -209,6 +236,8 @@ class ChessEngine(
             }
             pb.redirectErrorStream(true)
             if (abortStartIfShuttingDown("before_launch")) return false
+            at("start: launching")
+            val startedAtMs = System.currentTimeMillis()
             val proc = pb.start()
             process = proc
             // stopEngineAsync() sets isShuttingDown BEFORE it looks at `process`, so checking again after publishing
@@ -221,6 +250,7 @@ class ChessEngine(
             reader = inReader
 
             val uciOpts = mutableSetOf<String>()
+            at("start: uci")
             writeLineLocked(outWriter, "uci")
             val uciOk = readUntilTokenLocked(inReader, UCI_TIMEOUT_MS, "uciok") { trimmed ->
                 if (trimmed.startsWith("option name ")) {
@@ -244,6 +274,7 @@ class ChessEngine(
             applyConfigOptionsLocked(outWriter, config)
 
             // First readyok waits for Maia-3 sidecar to load (allow up to 2 minutes)
+            at("start: loading")
             writeLineLocked(outWriter, "isready")
             val readyOk = readUntilTokenLocked(inReader, INITIAL_READY_TIMEOUT_MS, "readyok")
 
@@ -251,6 +282,8 @@ class ChessEngine(
                 if (abortStartIfShuttingDown("after_ready")) return false
                 isEngineReady = true
                 lastAppliedConfig = config
+                Events.add("ENGINE_STARTED knows_moods=$knowsMoods", System.currentTimeMillis() - startedAtMs)
+                at("waiting")
                 if (tasksetMask != null) {
                     logProcessAffinities(extractPid(proc))
                 }
@@ -262,14 +295,35 @@ class ChessEngine(
                 return startFailedLocked(config)
             }
         } catch (e: Exception) {
-            Log.e(tag, "Failed to start Moodfish", e)
             UciLogger.log("ERROR start failed: ${e.message}")
             return startFailedLocked(config, cancelled = e is CancellationException)
         }
     }
 
+    /**
+     * The engine didn't answer: says whether it died (exit code; 128 and more is a signal, 137 = killed) or hangs, and at
+     * which step. Call it before the process tree is taken down.
+     */
+    private fun noteEngineTrouble() {
+        if (isShuttingDown) return
+        val p = process
+        val end = when {
+            p == null -> "what=never_started"
+            // The pipe can close a moment before the process is gone.
+            try { p.waitFor(200, TimeUnit.MILLISECONDS) } catch (_: Exception) { false } -> {
+                val code = try { p.exitValue() } catch (_: Exception) { -1 }
+                "what=died exit_code=$code" + if (code > 128) " signal=${code - 128}" else ""
+            }
+            else -> "what=hung"
+        }
+        val line = "ENGINE_ENDED $end step=[$step] update=$updateInUse"
+        Events.add(line, sinceStep())
+        onTrouble?.invoke(line)
+    }
+
     /** A failed start. With a newer engine zip, the app's own engine is started instead, once. */
     private suspend fun startFailedLocked(config: EngineConfig, cancelled: Boolean = false): Boolean {
+        if (!cancelled) noteEngineTrouble()
         destroyProcessTreeLocked()
         if (updateInUse && !cancelled && !isShuttingDown) {
             updateTrouble("start")
@@ -348,6 +402,7 @@ class ChessEngine(
      * - Brain: Allie (the new human brain) or Classic; offered only where the new brain is installed
      * - Mode: Calm (default) or Persistent; no effect with Brain Allie
      * - Board Delay: real hand + detection time (ms), subtracted from wait only
+     * - Mood: this game's Elo against the level and share of the thinking time, from [Moods]; not with full power
      * - NEVER touch Skill Level
      */
     private fun applyConfigOptionsLocked(out: OutputStreamWriter, config: EngineConfig) {
@@ -366,6 +421,12 @@ class ChessEngine(
         brainOpt?.let { writeLineLocked(out, "setoption name $it value ${if (newBrainOn) "Allie" else "Classic"}") }
         modeOpt?.let { writeLineLocked(out, "setoption name $it value ${config.mode.uciValue}") }
         boardDelayOpt?.let { writeLineLocked(out, "setoption name $it value ${BOARD_DELAY_MS.coerceIn(0, 5000)}") }
+        // Nothing is said about moods to an engine that was never told one: with Moods off it gets the same commands as before.
+        val moodNow = if (config.fullPower) null else mood
+        if (moodNow != moodSent) {
+            canonicalOptionName("Mood")?.let { writeLineLocked(out, "setoption name $it value ${moodNow ?: "<empty>"}") }
+            moodSent = moodNow
+        }
         lastAppliedConfig = config
     }
 
@@ -417,12 +478,16 @@ class ChessEngine(
         }
     }
 
+    private fun isApplied(config: EngineConfig): Boolean =
+        lastAppliedConfig == config && moodSent == (if (config.fullPower) null else mood)
+
     private suspend fun applyConfigLocked(config: EngineConfig, timeoutMs: Long): Boolean {
-        if (lastAppliedConfig == config) return true
+        if (isApplied(config)) return true
         val w = writer ?: return false
         val r = reader ?: return false
+        at("settings")
         applyConfigOptionsLocked(w, config)
-        return drainReadyOkLocked(w, r, timeoutMs)
+        return drainReadyOkLocked(w, r, timeoutMs).also { if (it) at("waiting") }
     }
 
     suspend fun newGame(config: EngineConfig): Boolean = withContext(Dispatchers.IO) {
@@ -435,23 +500,30 @@ class ChessEngine(
             try {
                 val w = writer ?: return@withLock false
                 val r = reader ?: return@withLock false
+                at("new game")
                 applyConfigOptionsLocked(w, config)
                 writeLineLocked(w, "ucinewgame")
                 val ok = drainReadyOkLocked(w, r, READY_TIMEOUT_MS)
                 if (!ok) {
                     if (isShuttingDown) return@withLock false
                     UciLogger.log("WARN newGame timed out/EOF; restarting")
+                    noteEngineTrouble()
                     updateTrouble("newgame")
                     setState(EngineState.RESTARTING)
                     destroyProcessTreeLocked()
                     return@withLock startEngineLocked(config)
                 }
+                Events.add("NEW_GAME_READY", sinceStep())
+                at("waiting")
                 setState(EngineState.READY)
                 true
             } catch (e: Exception) {
                 if (isShuttingDown) return@withLock false
                 UciLogger.log("WARN newGame error: ${e.message}; restarting")
-                if (e !is CancellationException) updateTrouble("newgame")
+                if (e !is CancellationException) {
+                    noteEngineTrouble()
+                    updateTrouble("newgame")
+                }
                 setState(EngineState.RESTARTING)
                 destroyProcessTreeLocked()
                 startEngineLocked(config)
@@ -500,15 +572,19 @@ class ChessEngine(
                 }
 
                 if (!isEngineReady || process?.isAlive != true) {
-                    if (process != null) updateTrouble("dead")
+                    if (process != null) {
+                        noteEngineTrouble()
+                        updateTrouble("dead")
+                    }
                     setState(EngineState.RESTARTING)
                     if (!startEngineLocked(config)) {
                         setState(EngineState.NOT_RUNNING)
                         return@withLock null
                     }
-                } else if (lastAppliedConfig != config) {
+                } else if (!isApplied(config)) {
                     val ok = applyConfigLocked(config, READY_TIMEOUT_MS)
                     if (!ok) {
+                        noteEngineTrouble()
                         updateTrouble("config")
                         setState(EngineState.RESTARTING)
                         destroyProcessTreeLocked()
@@ -544,6 +620,7 @@ class ChessEngine(
                     } else {
                         READY_TIMEOUT_MS
                     }
+                    at("getting ready for a move")
                     val drainedPre = drainReadyOkLocked(w, r, preDrainTimeout)
                     if (!drainedPre) {
                         if (isShuttingDown) {
@@ -551,6 +628,7 @@ class ChessEngine(
                             return@withLock null
                         }
                         UciLogger.log("WARN pre-go readyok drain failed/timed out after ${preDrainTimeout}ms; restarting")
+                        noteEngineTrouble()
                         updateTrouble("ready")
                         setState(EngineState.RESTARTING)
                         destroyProcessTreeLocked()
@@ -567,6 +645,7 @@ class ChessEngine(
                 }
 
                 setState(EngineState.THINKING)
+                at("thinking, ply ${movesUci.size}")
                 var goSent = false
                 val res = try {
                     synchronized(writeLock) {
@@ -609,6 +688,7 @@ class ChessEngine(
                             return@withLock null
                         }
                         UciLogger.log("TIMEOUT/EOF after ${attemptTimeout}ms (attempt=$attempt, clock=${activeClockArgs != null}); restarting Moodfish")
+                        noteEngineTrouble()
                         deferred.cancel()
                         updateTrouble("move")
                         setState(EngineState.RESTARTING)
@@ -616,9 +696,12 @@ class ChessEngine(
                         null
                     } else if (wasStopped || shouldAbort() || activeClockArgs == null) {
                         // Drain isready -> readyok immediately after stop/abort or non-clock search (CHECK.md A7).
+                        Events.add("ENGINE_ANSWERED stopped=$wasStopped", sinceStep())
+                        at("after a move")
                         val drained = drainReadyOkLocked(w, r, READY_TIMEOUT_MS)
                         if (!drained) {
                             UciLogger.log("WARN post-bestmove readyok drain failed/timed out; restarting")
+                            noteEngineTrouble()
                             updateTrouble("ready")
                             destroyProcessTreeLocked()
                             if (shouldAbort()) {
@@ -627,9 +710,12 @@ class ChessEngine(
                             }
                             result
                         } else {
+                            at("waiting")
                             result
                         }
                     } else {
+                        Events.add("ENGINE_ANSWERED", sinceStep())
+                        at("waiting")
                         // Normal clock-game bestmove: defer isready -> readyok until right before the next position/go
                         // so Moodfish v3.5 can prepare quietly on the opponent's turn instead of being cancelled immediately.
                         pendingReadyDrain = true
@@ -645,7 +731,10 @@ class ChessEngine(
                         return@withLock null
                     }
                     UciLogger.log("ERROR search attempt=$attempt failed: ${e.message}")
-                    if (e !is CancellationException) updateTrouble("search")
+                    if (e !is CancellationException) {
+                        noteEngineTrouble()
+                        updateTrouble("search")
+                    }
                     setState(EngineState.RESTARTING)
                     destroyProcessTreeLocked()
                     null
@@ -696,6 +785,8 @@ class ChessEngine(
             val trimmed = line.trim()
             if (trimmed.isEmpty()) continue
             UciLogger.log("<<< $trimmed")
+            // A helper of the engine (Allie, Stockfish) failed and the engine plays on without it: worth a fault file too.
+            if (trimmed.startsWith("info string Allie: ") && trimmed.endsWith("(today's engine plays instead)")) onTrouble?.invoke("ENGINE_HELPER_FAILED what=allie step=[$step]")
 
             if (trimmed == "info string resign" || trimmed.startsWith("info string resign ")) {
                 resigned = true
@@ -769,6 +860,8 @@ class ChessEngine(
      */
     fun stopEngineAsync() {
         isShuttingDown = true
+        at("stopped")
+        AppExits.step(context, "stopped")
         Thread({
             destroyProcessTreeLocked()
             setState(EngineState.NOT_RUNNING)
@@ -804,6 +897,7 @@ class ChessEngine(
             pendingReadyDrain = false
             lastAppliedConfig = null
             advertisedOptions = emptySet()
+            moodSent = null
 
             proc = process
             out = writer
@@ -872,6 +966,24 @@ class ChessEngine(
         aiChipOwner?.let { MaiaQnnServer.stopIfOwner(it) }
         aiChipOwner = null
     }
+
+    /** The engine's processes for the state shown over adb: (name, pid, memory in MB), the engine first. */
+    fun processes(): List<Triple<String, Int, Long>> {
+        val root = extractPid(process) ?: return emptyList()
+        return (listOf(root) + collectDescendantPids(root)).map { pid ->
+            val name = try { File("/proc/$pid/cmdline").readText().substringBefore('\u0000').substringAfterLast('/') } catch (_: Exception) { "?" }
+            val rss = try {
+                File("/proc/$pid/status").readLines().firstOrNull { it.startsWith("VmRSS:") }?.filter { it.isDigit() }?.toLongOrNull() ?: 0L
+            } catch (_: Exception) { 0L }
+            Triple(name, pid, rss / 1024)
+        }
+    }
+
+    fun isAlive(): Boolean = process?.isAlive == true
+
+    fun stepSeconds(): Long = sinceStep() / 1000
+
+    fun playsWithUpdate(): Boolean = updateInUse
 
     private fun extractPid(proc: Process?): Int? {
         if (proc == null) return null

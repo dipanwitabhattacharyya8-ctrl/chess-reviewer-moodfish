@@ -15,7 +15,6 @@ object OldAiFiles {
             val f = File(context.filesDir, name)
             if (!f.exists()) continue
             val bytes = f.length()
-            UciLogger.init(context)
             UciLogger.log(if (f.delete()) "OLD_AI_FILE_REMOVED $name bytes=$bytes" else "OLD_AI_FILE_NOT_REMOVED $name bytes=$bytes")
         }
     }

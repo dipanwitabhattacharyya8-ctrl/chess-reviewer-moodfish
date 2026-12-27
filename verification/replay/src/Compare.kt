@@ -66,6 +66,19 @@ object Compare {
     /** Lines a switch is allowed to change: how often text is read, not what comes out of it. */
     private val READ_LINES = listOf("CLOCK_OCR ", "RESULT_SCAN_STATS ", "BATTERY_SWITCHES ", "REPLAY_RECORD_", "RESULT_BARE_SCORE_IGNORED ")
 
+    /** Said at every start since 1.6 (which engine and which brain play); 1.3.0 has neither. */
+    private val START_LINES = listOf("ENGINE_UPDATE on=", "NEW_BRAIN on=")
+
+    /** The text around a clock or a result is thrown away since the moods version, so it can't be compared: only what was read from it. */
+    private fun readable(l: String): String = when {
+        l.startsWith("CLOCK_OCR ") -> l.replace(Regex("""top=\[.*?] -> (?=opp=)"""), "").replace(Regex("""bot=\[.*?] -> (?=my=)"""), "")
+        l.startsWith("RESULT_OCR_READ ") -> l.substringBefore(" raw='")
+        else -> l
+    }
+
+    private fun lines(l: List<String>) = l.filter { m -> START_LINES.none { m.startsWith(it) } }.map { readable(it) }
+    private fun timed(l: List<Pair<Long, String>>) = l.filter { m -> START_LINES.none { m.second.startsWith(it) } }.map { it.first to readable(it.second) }
+
     private fun stateTime(line: String?): Long? = line?.let { Regex(" t=(\\d+) ").find(it)?.groupValues?.get(1)?.toLong() }
     private fun engineTime(line: String?): Long? = line?.substringBefore(' ')?.toLongOrNull()
     private fun keep(strictLog: Boolean): (String) -> Boolean = if (strictLog) { _ -> true } else { l -> READ_LINES.none { l.startsWith(it) } }
@@ -84,10 +97,10 @@ object Compare {
         if (a.games != b.games) out.add(Diff("game results differ\n    old: ${a.games}\n    new: ${b.games}", b.endTime))
         val keep = keep(strictLog)
         // The log file has real times, so it is compared as text and timed by the virtual-time copy of the same lines.
-        val ta = a.timed.filter { keep(it.second) }
-        val tb = b.timed.filter { keep(it.second) }
+        val ta = timed(a.timed).filter { keep(it.second) }
+        val tb = timed(b.timed).filter { keep(it.second) }
         val logAt = firstDiff(ta.map { it.second }, tb.map { it.second }).let { i -> listOfNotNull(ta.getOrNull(i)?.first, tb.getOrNull(i)?.first).minOrNull() }
-        lines(if (strictLog) "log" else "log (without text-read lines)", a.uci.filter(keep), b.uci.filter(keep)) { logAt }
+        lines(if (strictLog) "log" else "log (without text-read lines)", lines(a.uci).filter(keep), lines(b.uci).filter(keep)) { logAt }
         // C1 reads fewer pictures, never other ones; everything else must read exactly the same ones. With C10 the arrow is
         // drawn in a smaller window, so its soft edges may round one shade differently.
         val equal: (Picture, Picture) -> Boolean = if (arrowMayRound) { x, y -> x.same(y) || x.nearly(y) } else { x, y -> x.same(y) }
@@ -116,8 +129,8 @@ object Compare {
     fun explainedBy(a: Result, b: Result, diffs: List<Diff>, strictLog: Boolean): Pair<String, String>? {
         if (diffs.isEmpty()) return null
         val keep = keep(strictLog)
-        val ta = a.timed.filter { keep(it.second) }
-        val tb = b.timed.filter { keep(it.second) }
+        val ta = timed(a.timed).filter { keep(it.second) }
+        val tb = timed(b.timed).filter { keep(it.second) }
         val i = firstDiff(ta.map { it.second }, tb.map { it.second })
         val line = tb.getOrNull(i) ?: return null
         val fix = Markers.fixOf(line.second) ?: return null

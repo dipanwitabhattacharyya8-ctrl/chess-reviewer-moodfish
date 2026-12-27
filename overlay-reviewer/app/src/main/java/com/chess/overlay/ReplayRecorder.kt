@@ -25,9 +25,10 @@ import java.util.zip.Deflater
 /**
  * Debug-only recorder for the replay check (SILICON-MAP.md M6).
  *
- * Off unless the build is debuggable AND `files/replay_record` exists when the overlay starts. When off, every hook
+ * Off unless the build is debuggable AND the debug mode is on (see [Events.debug]) AND `files/replay_record` exists when the
+ * overlay starts: it is the only thing in the app that writes the screen and the moves to files. When off, every hook
  * is one read of [active]. When on, it writes `files/replay/<time>/`:
- *  - `session.json`: screen size, level, saved game at start, switches
+ *  - `session.json`: screen size, level, switches
  *  - `frames.bin`:   every processed frame, lossless, as the rows that differ from the frame before
  *  - `events.jsonl`: per tick the inputs (bubble, arrow, pill) and the outputs (board, signature), every ML Kit read
  *                    keyed by the CRC of its input picture, and every UCI log line (positions, go lines, results)
@@ -60,9 +61,8 @@ object ReplayRecorder {
 
     fun isRequested(context: Context): Boolean =
         (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
-            File(context.filesDir, FLAG_FILE).exists()
+            File(context.filesDir, FLAG_FILE).exists() && Events.debug
 
-    /** Call before the saved game is loaded, so the replay starts from the same state. */
     fun startIfRequested(context: Context, width: Int, heightPx: Int, dpi: Int, config: EngineConfig) {
         if (!isRequested(context)) return
         synchronized(lock) {
@@ -71,7 +71,6 @@ object ReplayRecorder {
                 maxBytes = (File(context.filesDir, FLAG_FILE).readText().trim().toLongOrNull() ?: DEFAULT_MAX_MB) * 1024L * 1024L
                 val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
                 val dir = File(File(context.filesDir, "replay"), stamp).apply { mkdirs() }
-                val saved = File(context.filesDir, "active_game.json")
                 val session = JSONObject().apply {
                     put("format", 1)
                     put("startMs", System.currentTimeMillis())
@@ -81,7 +80,6 @@ object ReplayRecorder {
                     put("elo", config.elo)
                     put("fullPower", config.fullPower)
                     put("mode", config.mode.uciValue)
-                    if (saved.exists()) put("savedGame", saved.readText())
                 }
                 File(dir, "session.json").writeText(session.toString())
                 rowBytes = width * 4

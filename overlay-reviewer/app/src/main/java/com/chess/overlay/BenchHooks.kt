@@ -18,7 +18,6 @@ object BenchHooks {
         val wantBenchGpu = intent?.getBooleanExtra("bench_gpu_server", false) == true
         val wantBenchPonder = intent?.getBooleanExtra("bench_ponder_server", false) == true
         if (!wantBenchGpu && !wantBenchPonder) return false
-        UciLogger.init(context)
         if (!File(context.filesDir, SWITCH_FILE).exists()) {
             UciLogger.log("BENCH_HOOK_REFUSED gpu=$wantBenchGpu ponder=$wantBenchPonder (no files/$SWITCH_FILE)")
             return false

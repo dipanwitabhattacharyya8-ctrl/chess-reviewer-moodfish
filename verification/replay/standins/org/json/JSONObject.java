@@ -12,6 +12,8 @@ public class JSONObject {
     public JSONObject put(String k, boolean o) { m.put(k, o); return this; }
     public JSONObject put(String k, double o) { m.put(k, o); return this; }
     public boolean has(String k) { return m.containsKey(k); }
+    public Object get(String k) { return m.get(k); }
+    public java.util.Iterator<String> keys() { return m.keySet().iterator(); }
     public Object opt(String k) { return m.get(k); }
     public int getInt(String k) { return ((Number) m.get(k)).intValue(); }
     public long getLong(String k) { return ((Number) m.get(k)).longValue(); }
