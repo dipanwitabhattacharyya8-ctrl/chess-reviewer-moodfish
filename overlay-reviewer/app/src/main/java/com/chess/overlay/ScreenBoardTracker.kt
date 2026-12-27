@@ -59,6 +59,7 @@ class ScreenBoardTracker(
         private const val LOOKBACK_CONFIRM_MS = 3_000L
         private const val STARTPOS_CLOCKS_HOLD_MS = 3_000L
         private const val RESULT_CONFIRM_MS = 1_000L
+        private const val OWN_TURN_STILL_MS = 1_500L
         private const val STILL_AFTER_MS = 1_200L // a running clock changes the picture more often than this
         private const val BOARD_NOT_FOUND_SCANS = 10
         private const val FRAME_STATS_INTERVAL_MS = 60_000L
@@ -847,7 +848,7 @@ class ScreenBoardTracker(
             // leave its own, older picture here, and that one would be looked at in place of the screen.
             lastPicture = when {
                 bitmap != null -> bitmap
-                resultScanInFlight || stillScreenWait() != null || pictureWaitsForScan || (pendingResult != null && pictureShowsGame) -> keepPicture(image, direct!!)
+                resultScanInFlight || pendingBoardSignature != null || stillScreenWait() != null || pictureWaitsForScan || (pendingResult != null && pictureShowsGame) -> keepPicture(image, direct!!)
                 else -> null
             }
         } finally {
@@ -1420,6 +1421,23 @@ class ScreenBoardTracker(
             }
         }
 
+        // A piece held still over one square and dropped on another counts as his move too early. When the picture fits a
+        // different move of his from the position before (or that and the reply), that one takes its place.
+        if (lookBackTail.isEmpty() && moveList.isNotEmpty() && history.size == moveList.size + 1 && prev.sideToMoveIsWhite != userIsWhite) {
+            val before = history[history.size - 2]
+            val other = vision.inferNextBoardForSingleMove(before.board, detected, userIsWhite, moverIsWhite = userIsWhite, enPassantTarget = before.enPassantTarget)
+                ?.let { ChessBoardState.detectMove(before.board, it, moverIsWhite = userIsWhite) }
+            if (other != null || vision.inferNextBoardForTwoMoves(before.board, detected, userIsWhite, before.sideToMoveIsWhite) != null) {
+                UciLogger.log("MOVE_CORRECTED ${moveList.last()} was only held there (plies=${moveList.size - 1})")
+                history.removeLast()
+                moveList.removeAt(moveList.lastIndex)
+                currentSnapshot = before
+                unrecognizedTransitionCount = 0
+                pendingBoardSignature = sig // two looks already agree on this board
+                return processBoard(frame, detected, bubbleRect, arrowMask)
+            }
+        }
+
         // 6. Unrecognized transition or reset: tolerate brief popups/animations/drags before wiping game
         unrecognizedTransitionCount++
         if (unrecognizedTransitionCount < MAX_UNRECOGNIZED_SCANS) {
@@ -1627,13 +1645,15 @@ class ScreenBoardTracker(
 
     /**
      * F6: what waits on the next picture, if anything does. Android sends a picture only when the screen changes, so on a
-     * still screen the second matching look never came. Not for the user's own move: a piece held still mid-drag over a
-     * square could then count as played.
+     * still screen the second matching look never came. On the user's own turn only once the picture has stood still for
+     * [OWN_TURN_STILL_MS]: without a clock, his move and a recapture would otherwise never be seen. A piece held still over a
+     * square may count as played then, as with a running clock; MOVE_CORRECTED puts that right when it lands elsewhere.
      */
     private fun stillScreenWait(): String? {
         val snap = currentSnapshot
         return when {
             pendingBoardSignature != null && (snap == null || snap.sideToMoveIsWhite != userIsWhite) -> "first_match"
+            pendingBoardSignature != null && System.currentTimeMillis() - lastPictureAtMs >= OWN_TURN_STILL_MS -> "first_match_own_turn"
             startposWaitsSecondLook -> "startpos"
             midGameStartposFirstSeenMs != 0L -> "startpos_hold"
             startposClocksSince != 0L -> "startpos_clocks"

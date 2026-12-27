@@ -709,7 +709,36 @@ object Fixes {
         }, check = {
             val state = v.get(v.get(v.tracker, "engine")!!, "currentState")
             if (shownMove() == null) "60 s after the next turn began there is still no arrow (engine state $state, my clock ${left(true) / 1000} s; log since: ${log().drop(markLog).filter { !it.startsWith("CLOCK_OCR") && !it.startsWith("<<< info") && !it.startsWith("FRAME_STATS") }.take(6)})" else null
-        })
+        }),
+        // Without a clock, he takes and is taken back; and a piece held still over the wrong square (LAST-APP.md, R1 and R2).
+        s("S12a", "still-page-capture-and-recapture", clock = null, noBase = "repaired on 28 December 2026, new code only", script = {
+            pass(1000); line("e2e4", "d7d5"); waitMove(); pass(400); play("e4d5"); pass(2000); play("d8d5"); pass(9000)
+        }, check = { newGameFound() }),
+        s("S12b", "still-page-own-move-only", clock = null, noBase = "repaired on 28 December 2026, new code only", script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(9000)
+        }, check = { if (trackerMoves() != moves) "his move isn't noticed after 9 s: app has ${trackerMoves()}, page has $moves" else null }),
+        s("S12c", "same-capture-with-a-clock", noBase = "repaired on 28 December 2026, new code only", script = {
+            pass(1000); line("e2e4", "d7d5"); waitMove(); pass(400); play("e4d5"); pass(2000); play("d8d5"); pass(9000)
+        }, check = { newGameFound() }),
+        s("S12d", "still-page-capture-and-recapture-battery-switches", clock = null, noBase = "repaired on 28 December 2026, new code only", flags = listOf("battery_c1", "battery_c9", "battery_c10", "battery_c2c3"), script = {
+            pass(1000); line("e2e4", "d7d5"); waitMove(); pass(400); play("e4d5"); pass(2000); play("d8d5"); pass(9000)
+        }, check = { newGameFound() }),
+        // A piece held still over one square, then dropped on another one.
+        s("S13a", "held-over-another-square-clock", noBase = "repaired on 28 December 2026, new code only", script = {
+            pass(1000); waitMove(); pass(300); drag = "e2e4"; pass(3000); drag = null; play("e2e3"); pass(1500); play("e7e5"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("S13b", "held-over-another-square-still-page", clock = null, noBase = "repaired on 28 December 2026, new code only", script = {
+            pass(1000); waitMove(); pass(300); drag = "e2e4"; pass(3000); drag = null; play("e2e3"); pass(1500); play("e7e5"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("S13c", "held-and-put-back-still-page", clock = null, noBase = "repaired on 28 December 2026, new code only", script = {
+            pass(1000); waitMove(); pass(300); drag = "e2e4"; pass(3000); drag = null; pass(1500); play("d2d4"); pass(1500); play("e7e5"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("S13d", "held-over-another-square-running-clock", noBase = "repaired on 28 December 2026, new code only", script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(300); drag = "g1f3"; pass(3000); drag = null; play("g1h3"); pass(1500); play("d7d5"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("S13e", "held-and-put-back-running-clock", noBase = "repaired on 28 December 2026, new code only", script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(300); drag = "g1f3"; pass(3000); drag = null; pass(1500); play("b1c3"); pass(1500); play("d7d5"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() })
     )
 
     /** The page's status bar shows the minute; let it change now rather than inside the part that must stay still. */
@@ -722,7 +751,7 @@ object Fixes {
 
     /**
      * Test games for the last version (LAST-APP.md, step 2): each check says what goes wrong, null when all is well. Run with
-     * SUSPECTS=1. On 28 December 2026 all fail but S6, S12b and S12c. A game moves into the list above when its repair is in.
+     * SUSPECTS=1. On 28 December 2026 all fail but S6. A game moves into the list above when its repair is in.
      * S4 and S11 stay as they are by decision.
      */
     fun suspects(): List<Spec> = listOf(
@@ -785,18 +814,6 @@ object Fixes {
         s("S8", "engine-gives-no-move", blink = true, noBase = "x", engine = { seed, quick -> DyingEngine(seed, quick, 4) }, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); play("b8c6"); pass(30_000)
         }, check = { if (shownMove() == null) "no arrow 30 s after the engine died twice; status '${v.get(v.tracker, "lastGameStatus")}'; log ${log().filter { !it.startsWith("CLOCK_OCR") && !it.startsWith("<<<") && !it.startsWith(">>>") }.takeLast(7)}" else null }),
-        s("S12a", "still-page-capture-and-recapture", clock = null, noBase = "x", script = {
-            pass(1000); line("e2e4", "d7d5"); waitMove(); pass(400); play("e4d5"); pass(2000); play("d8d5"); pass(9000)
-        }, check = { newGameFound() }),
-        s("S12b", "still-page-own-move-only", clock = null, noBase = "x", script = {
-            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(9000)
-        }, check = { if (trackerMoves() != moves) "his move isn't noticed after 9 s: app has ${trackerMoves()}, page has $moves" else null }),
-        s("S12c", "same-capture-with-a-clock", noBase = "x", script = {
-            pass(1000); line("e2e4", "d7d5"); waitMove(); pass(400); play("e4d5"); pass(2000); play("d8d5"); pass(9000)
-        }, check = { newGameFound() }),
-        s("S12d", "still-page-capture-and-recapture-battery-switches", clock = null, noBase = "x", flags = listOf("battery_c1", "battery_c9", "battery_c10", "battery_c2c3"), script = {
-            pass(1000); line("e2e4", "d7d5"); waitMove(); pass(400); play("e4d5"); pass(2000); play("d8d5"); pass(9000)
-        }, check = { newGameFound() }),
         s("S11", "promotion-and-reply-after-restart", blink = true, noBase = "x", script = {
             pass(1000); line("a2a4", "b7b5", "a4b5", "a7a6", "b5a6", "c8b7", "a6b7", "h7h6"); waitMove(); pass(400)
             restartOverlay(); pass(3000); waitMove(); pass(400)
