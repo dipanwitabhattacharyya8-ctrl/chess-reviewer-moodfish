@@ -1411,19 +1411,19 @@ class ScreenBoardTracker(
         if (undoIdx != -1) {
             unrecognizedTransitionCount = 0
             val popped = history.size - 1 - undoIdx
+            // G7: the history holds only the newest positions of a very long game, so count from the end of the moves.
+            val remaining = moveList.size - popped
             // F4: keep what was taken off, in case this is only a look back at an earlier move.
-            if (history.size == moveList.size + 1) {
-                lookBackTail.addAll(0, (undoIdx until moveList.size).map { i -> moveList[i] to history[i + 1] })
-                UciLogger.log("LOOKBACK_KEPT plies=$undoIdx kept=${lookBackTail.size}")
-            }
-            UciLogger.log("UNDO detected: popping $popped ply (remaining=$undoIdx)")
+            lookBackTail.addAll(0, (1..popped).map { i -> moveList[remaining + i - 1] to history[undoIdx + i] })
+            UciLogger.log("LOOKBACK_KEPT plies=$remaining kept=${lookBackTail.size}")
+            UciLogger.log("UNDO detected: popping $popped ply (remaining=$remaining)")
             clockGapTainted = true
             evaluationGeneration.incrementAndGet()
             engine.requestStop()
             while (history.size - 1 > undoIdx) {
                 history.removeLast()
             }
-            while (moveList.size > undoIdx) {
+            while (moveList.size > remaining) {
                 moveList.removeAt(moveList.lastIndex)
             }
             val restored = history.last()
@@ -1509,7 +1509,7 @@ class ScreenBoardTracker(
 
         // A piece held still over one square and dropped on another counts as his move too early. When the picture fits a
         // different move of his from the position before (or that and the reply), that one takes its place.
-        if (lookBackTail.isEmpty() && moveList.isNotEmpty() && history.size == moveList.size + 1 && prev.sideToMoveIsWhite != userIsWhite) {
+        if (lookBackTail.isEmpty() && moveList.isNotEmpty() && history.size >= 2 && prev.sideToMoveIsWhite != userIsWhite) {
             val before = history[history.size - 2]
             val other = vision.inferNextBoardForSingleMove(before.board, detected, userIsWhite, moverIsWhite = userIsWhite, enPassantTarget = before.enPassantTarget)
                 ?.let { ChessBoardState.detectMove(before.board, it, moverIsWhite = userIsWhite) }
