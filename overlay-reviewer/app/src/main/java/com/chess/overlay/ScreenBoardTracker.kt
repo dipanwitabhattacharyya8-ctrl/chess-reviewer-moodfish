@@ -383,7 +383,16 @@ class ScreenBoardTracker(
             else -> {}
         }
         resumeEvalRequested = false
-        if (!overlay.isAssistanceActive || overlay.currentReview != null || gameOver || gameResigned || needsNewGame) return
+        if (!overlay.isAssistanceActive || gameOver || needsNewGame) return
+        overlay.currentReview?.let { ready ->
+            // R10: the move was ready before the pause. Show it again if it is still this position's.
+            if (ready.boardSnapshot == snapshot.board && ready.userIsWhite == userIsWhite) {
+                UciLogger.log("RESUME_SHOW plies=${moveList.size}")
+                overlay.reshowCurrentReviewIfValid()
+            }
+            return
+        }
+        if (gameResigned) return
         if (snapshot.sideToMoveIsWhite != userIsWhite) return
         UciLogger.log("RESUME_EVAL plies=${moveList.size}")
         val strips = clockReader.captureStrips(frame, boardBounds, bubbleRect)
