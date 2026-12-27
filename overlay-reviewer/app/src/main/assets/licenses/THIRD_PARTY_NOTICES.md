@@ -40,3 +40,8 @@ This package bundles or runs alongside the third-party software, models, and dat
 
 ## 7. Moodfish engine code & native sidecar (`libstockfish.so`, `moodfish/` and `moodfish_engine.py` in `libmfpy_engine.so`, `libmaia_sidecar.so` C++ wrapper)
 - Source code is included in the accompanying `source/` archive (provided for distribution alongside this build; not published publicly).
+
+## 8. Allie, the new brain (`liballie_sidecar.so`)
+- **Licence:** MIT License (`Allie-MIT.txt`), for allie (commit `1cd7f7e`) with Moodfish's changes for this phone's processor.
+- **Built with:** the Rust crates `shakmaty` 0.27 (GNU General Public License v3.0 or later, `Stockfish-GPL-3.0.txt`), `serde`, `serde_json` and `libc` (MIT or Apache-2.0).
+- **Weights:** not part of the app; they arrive as a brain file or from the PC.

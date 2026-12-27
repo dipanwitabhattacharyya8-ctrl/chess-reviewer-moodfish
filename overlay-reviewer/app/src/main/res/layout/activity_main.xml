@@ -15,212 +15,125 @@
         android:padding="20dp">
 
         <TextView
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Moodfish Overlay"
+            android:text="Moodfish"
             android:textColor="@color/text_primary"
             android:textSize="26sp"
             android:textStyle="bold" />
 
         <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="Offline Moodfish Hint overlay (whole-game mode, no internet)"
-            android:textColor="@color/text_secondary"
-            android:textSize="13sp" />
+            style="@style/Moodfish.Note"
+            android:text="Shows Moodfish's move on your board. Works without internet." />
 
-        <!-- Plain-word problem banner (hidden when no problem) -->
+        <!-- The most pressing problem; hidden when there is none -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cardProblem"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
+            style="@style/Moodfish.Card"
+            android:clickable="true"
+            android:focusable="true"
             android:visibility="gone"
-            app:cardBackgroundColor="#2B1C1C"
-            app:cardCornerRadius="14dp"
-            app:cardElevation="0dp"
-            app:strokeColor="#EF5350"
-            app:strokeWidth="1.5dp">
+            app:cardBackgroundColor="@color/warn_background"
+            app:strokeColor="@color/warn_stroke"
+            app:strokeWidth="2dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:padding="14dp">
+                android:minHeight="48dp"
+                android:orientation="vertical">
 
                 <TextView
                     android:id="@+id/tvProblemText"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:textColor="@color/text_primary"
-                    android:textSize="13sp"
+                    style="@style/Moodfish.Text"
+                    android:layout_marginTop="0dp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/tvProblemAction"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
-                    android:text="Tap to fix"
-                    android:textColor="#FFAB91"
-                    android:textSize="12sp"
+                    style="@style/Moodfish.Text"
+                    android:textColor="@color/warn_text"
                     android:textStyle="bold" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Engine Status Card -->
-        <com.google.android.material.card.MaterialCardView
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnToggleOverlay"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            app:cardBackgroundColor="@color/surface"
-            app:cardCornerRadius="14dp"
-            app:cardElevation="0dp"
-            app:strokeColor="#2E3440"
-            app:strokeWidth="1dp">
+            android:minHeight="64dp"
+            android:text="Start overlay"
+            android:textAllCaps="false"
+            android:textColor="@color/on_accent"
+            android:textSize="18sp"
+            app:backgroundTint="@color/accent"
+            app:cornerRadius="14dp" />
+
+        <TextView
+            android:id="@+id/tvEngineStatus"
+            style="@style/Moodfish.Text"
+            android:gravity="center_horizontal" />
+
+        <TextView
+            android:id="@+id/tvGameStatus"
+            style="@style/Moodfish.Note"
+            android:gravity="center_horizontal" />
+
+        <!-- Today -->
+        <com.google.android.material.card.MaterialCardView style="@style/Moodfish.Card">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="16dp">
-
+                android:orientation="vertical">
                 <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Moodfish Status"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
+                    style="@style/Moodfish.Heading"
+                    android:text="Today" />
                 <TextView
-                    android:id="@+id/tvEngineStatus"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="Moodfish: not running"
-                    android:textColor="@color/text_primary"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
-
+                    style="@style/Moodfish.Text"
+                    android:id="@+id/tvMood" />
                 <TextView
-                    android:id="@+id/tvGameStatus"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="Start the overlay to launch Moodfish."
-                    android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/tvLevelStatus"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="Next game: Level 1 (400), Calm"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
-
-                <TextView
-                    android:id="@+id/tvClockStatus"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="Clock: —"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
-
+                    style="@style/Moodfish.Note"
+                    android:id="@+id/tvGameLog" />
+                <com.google.android.material.button.MaterialButton
+                    style="@style/Moodfish.Button"
+                    android:id="@+id/btnClearLog"
+                    android:text="Forget these games" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Level, Full power, Custom Slider, Mode Card -->
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            app:cardBackgroundColor="@color/surface"
-            app:cardCornerRadius="14dp"
-            app:cardElevation="0dp"
-            app:strokeColor="#2E3440"
-            app:strokeWidth="1dp">
+        <!-- Strength -->
+        <com.google.android.material.card.MaterialCardView style="@style/Moodfish.Card">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="16dp">
-
+                android:orientation="vertical">
                 <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Strength Level &amp; Mode"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
+                    style="@style/Moodfish.Heading"
+                    android:text="Strength" />
                 <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:text="Changes apply from the next game. Never touches Skill Level."
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11sp" />
-
+                    style="@style/Moodfish.Note"
+                    android:text="Changes to the strength and to how it plays count from the next game." />
                 <GridLayout
                     android:id="@+id/gridLevels"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:alignmentMode="alignMargins"
+                    android:layout_marginTop="8dp"
                     android:columnCount="3"
                     android:useDefaultMargins="false" />
-
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnFullPower"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="Full power (UCI_LimitStrength false)"
-                    android:textAllCaps="false"
-                    android:textColor="@color/text_primary"
-                    android:textSize="13sp"
-                    app:backgroundTint="#263238"
-                    app:cornerRadius="10dp"
-                    app:strokeColor="#455A64"
-                    app:strokeWidth="1dp" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/tvCustomElo"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Custom Elo: 400"
-                        android:textColor="@color/text_primary"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="400–3000 (step 50)"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="11sp" />
-                </LinearLayout>
-
+                    style="@style/Moodfish.Button"
+                    android:id="@+id/btnFullPower" />
+                <TextView
+                    style="@style/Moodfish.Text"
+                    android:id="@+id/tvCustomElo" />
                 <com.google.android.material.slider.Slider
                     android:id="@+id/sliderCustomElo"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:contentDescription="Custom Elo"
                     android:stepSize="50"
                     android:value="400"
                     android:valueFrom="400"
@@ -228,334 +141,153 @@
                     app:thumbColor="@color/accent"
                     app:tickVisible="false"
                     app:trackColorActive="@color/accent"
-                    app:trackColorInactive="#455A64" />
+                    app:trackColorInactive="@color/outline" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
 
+        <!-- How it plays: the engine's own settings are added here -->
+        <com.google.android.material.card.MaterialCardView style="@style/Moodfish.Card"
+            android:id="@+id/cardHowItPlays">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
                 <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:text="Mode"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <RadioGroup
-                    android:id="@+id/rgMode"
+                    style="@style/Moodfish.Heading"
+                    android:text="How it plays" />
+                <LinearLayout
+                    android:id="@+id/layoutSettings"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:orientation="horizontal">
-
-                    <com.google.android.material.radiobutton.MaterialRadioButton
-                        android:id="@+id/rbModeCalm"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Calm (default)"
-                        android:textColor="@color/setting_text"
-                        android:textSize="13sp"
-                        app:buttonTint="@color/setting_button" />
-
-                    <com.google.android.material.radiobutton.MaterialRadioButton
-                        android:id="@+id/rbModePersistent"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Persistent"
-                        android:textColor="@color/setting_text"
-                        android:textSize="13sp"
-                        app:buttonTint="@color/setting_button" />
-                </RadioGroup>
-
-                <com.google.android.material.switchmaterial.SwitchMaterial
-                    android:id="@+id/switchNewBrain"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:minHeight="48dp"
-                    android:checked="true"
-                    android:text="New human brain (Allie 2.2)"
-                    android:textColor="@color/setting_text"
-                    android:textSize="13sp"
-                    app:thumbTint="@color/switch_thumb"
-                    app:trackTint="@color/switch_track" />
-
-                <TextView
-                    android:id="@+id/tvNewBrain"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11sp" />
-
-                <com.google.android.material.switchmaterial.SwitchMaterial
-                    android:id="@+id/switchMoods"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:minHeight="48dp"
-                    android:checked="true"
-                    android:text="Moods"
-                    android:textColor="@color/setting_text"
-                    android:textSize="13sp"
-                    app:thumbTint="@color/switch_thumb"
-                    app:trackTint="@color/switch_track" />
-
-                <TextView
-                    android:id="@+id/tvMood"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11sp" />
+                    android:orientation="vertical" />
 
                 <com.google.android.material.switchmaterial.SwitchMaterial
                     android:id="@+id/switchAiChip"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
+                    android:layout_marginTop="12dp"
                     android:minHeight="48dp"
-                    android:checked="true"
-                    android:text="AI chip (Hexagon NPU for Maia-3 79M)"
+                    android:text="Use the AI chip"
                     android:textColor="@color/setting_text"
-                    android:textSize="13sp"
+                    android:textSize="14sp"
                     app:thumbTint="@color/switch_thumb"
                     app:trackTint="@color/switch_track" />
-
                 <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="ON by default: Hexagon NPU FP16 (~11.7 ms OnePlus 13, ~12.5 ms Xiaomi 17; 498/500 tie-rule pass, max_diff=0.0082). Off = 79M CPU fallback."
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11sp" />
-
-                <TextView
-                    android:id="@+id/tvEngine"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11sp" />
-
+                    style="@style/Moodfish.Note"
+                    android:id="@+id/tvAiChip"
+                    android:text="For the old brain. Off: it uses the processor instead." />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Permissions & Memory Card -->
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            app:cardBackgroundColor="@color/surface"
-            app:cardCornerRadius="14dp"
-            app:cardElevation="0dp"
-            app:strokeColor="#2E3440"
-            app:strokeWidth="1dp">
+        <!-- Engine -->
+        <com.google.android.material.card.MaterialCardView style="@style/Moodfish.Card">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="16dp">
-
+                android:orientation="vertical">
                 <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Permissions &amp; Memory"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/tvOverlayStatus"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Display over other apps: Not Granted"
-                        android:textColor="@color/text_primary"
-                        android:textSize="13sp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnGrantOverlay"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Grant"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/tvBatteryStatus"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Battery optimisation: Not exempt"
-                        android:textColor="@color/text_primary"
-                        android:textSize="13sp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnBatteryExempt"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Exempt"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp" />
-                </LinearLayout>
-
+                    style="@style/Moodfish.Heading"
+                    android:text="Engine" />
                 <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="Single Moodfish process tree (~440–485 MB RAM). First readyok waits up to 2 min for Maia-3 to load. No internet permission is included."
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11sp" />
-
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- Start / Stop Button -->
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnToggleOverlay"
-            android:layout_width="match_parent"
-            android:layout_height="56dp"
-            android:layout_marginTop="20dp"
-            android:text="Start Overlay Service"
-            android:textAllCaps="false"
-            android:textColor="@android:color/white"
-            android:textSize="16sp"
-            app:backgroundTint="@color/accent"
-            app:cornerRadius="14dp" />
-
-        <!-- Game Log Card -->
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            app:cardBackgroundColor="@color/surface"
-            app:cardCornerRadius="14dp"
-            app:cardElevation="0dp"
-            app:strokeColor="#2E3440"
-            app:strokeWidth="1dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Game Log"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnClearLog"
-                        android:layout_width="wrap_content"
-                        android:layout_height="36dp"
-                        android:insetTop="0dp"
-                        android:insetBottom="0dp"
-                        android:text="Clear"
-                        android:textAllCaps="false"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="11sp"
-                        app:backgroundTint="#263238"
-                        app:cornerRadius="8dp" />
-                </LinearLayout>
-
+                    style="@style/Moodfish.Text"
+                    android:id="@+id/tvEngine" />
                 <TextView
-                    android:id="@+id/tvGameLog"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:fontFamily="monospace"
-                    android:lineSpacingExtra="3dp"
-                    android:text="No games since the overlay started. Stopping it forgets them."
-                    android:textColor="@color/text_primary"
-                    android:textSize="11sp" />
-
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- Licences Card (visible directly on settings screen per spec) -->
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            app:cardBackgroundColor="@color/surface"
-            app:cardCornerRadius="14dp"
-            app:cardElevation="0dp"
-            app:strokeColor="#2E3440"
-            app:strokeWidth="1dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Licences"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:lineSpacingExtra="2dp"
-                    android:text="• Stockfish 19: GPL-3.0\n• Maia-3 79M: AGPL-3.0\n• ONNX Runtime: MIT\n• CPython 3.13: PSF License"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12sp" />
-
+                    style="@style/Moodfish.Note"
+                    android:id="@+id/tvNewBrain" />
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnNotices"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="View Full Notices"
-                    android:textAllCaps="false"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12sp"
-                    app:backgroundTint="#263238"
-                    app:cornerRadius="10dp"
-                    app:strokeColor="@color/accent"
-                    app:strokeWidth="1dp" />
-
+                    style="@style/Moodfish.Button"
+                    android:id="@+id/btnUpdateEngine"
+                    android:text="Update engine" />
+                <TextView
+                    style="@style/Moodfish.Note"
+                    android:id="@+id/tvUpdateHint"
+                    android:text="Get the file from Claude, then choose it here." />
+                <com.google.android.material.button.MaterialButton
+                    style="@style/Moodfish.Button"
+                    android:id="@+id/btnGoBack"
+                    android:visibility="gone" />
+                <TextView
+                    style="@style/Moodfish.Note"
+                    android:id="@+id/tvStopFirst"
+                    android:text="Stop the overlay first to update or to go back."
+                    android:visibility="gone" />
+                <TextView
+                    style="@style/Moodfish.Note"
+                    android:id="@+id/tvLastUpdate"
+                    android:visibility="gone" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:lineSpacingExtra="3dp"
-            android:text="How it works:\n1. Pick Level 1–11, Custom Elo, or Full power, and Calm or Persistent mode.\n2. Grant Overlay permission and exempt from battery optimisation.\n3. Tap Start Overlay Service and allow Screen Capture.\n4. Start a new game from move 1 in an offline chess app. Moodfish's move appears automatically on your turn. Personal offline/authorized testing only."
-            android:textColor="@color/text_secondary"
-            android:textSize="12sp" />
+        <!-- Permissions -->
+        <com.google.android.material.card.MaterialCardView style="@style/Moodfish.Card">
 
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+                <TextView
+                    style="@style/Moodfish.Heading"
+                    android:text="Permissions" />
+                <TextView
+                    style="@style/Moodfish.Text"
+                    android:id="@+id/tvOverlayStatus" />
+                <com.google.android.material.button.MaterialButton
+                    style="@style/Moodfish.Button"
+                    android:id="@+id/btnGrantOverlay"
+                    android:text="Allow display over other apps" />
+                <TextView
+                    style="@style/Moodfish.Text"
+                    android:id="@+id/tvNotificationStatus" />
+                <com.google.android.material.button.MaterialButton
+                    style="@style/Moodfish.Button"
+                    android:id="@+id/btnNotifications"
+                    android:text="Allow notifications" />
+                <TextView
+                    style="@style/Moodfish.Text"
+                    android:id="@+id/tvBatteryStatus" />
+                <com.google.android.material.button.MaterialButton
+                    style="@style/Moodfish.Button"
+                    android:id="@+id/btnBatteryExempt"
+                    android:text="Let Moodfish keep running" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Help -->
+        <com.google.android.material.card.MaterialCardView style="@style/Moodfish.Card">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+                <TextView
+                    style="@style/Moodfish.Heading"
+                    android:text="Help" />
+                <TextView
+                    style="@style/Moodfish.Text"
+                    android:text="1. Choose a level.\n2. Allow Moodfish to display over other apps.\n3. Tap Start overlay and allow the screen to be read.\n4. Start a new game from the first move, in a local game or against a bot. Moodfish\'s move appears on your turn.\n\nTap the round button to hide or show the arrow. Hold it to pause.\nYou can also start and stop with the Moodfish tile in the quick settings.\nUse it only with people who know that Moodfish is playing." />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Licences -->
+        <com.google.android.material.card.MaterialCardView style="@style/Moodfish.Card">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+                <TextView
+                    style="@style/Moodfish.Heading"
+                    android:text="Licences" />
+                <TextView
+                    style="@style/Moodfish.Text"
+                    android:text="• Stockfish 19: GPL-3.0\n• Allie (new brain): MIT\n• Maia-3 79M (old brain): AGPL-3.0\n• ONNX Runtime: MIT\n• CPython 3.13: PSF License" />
+                <com.google.android.material.button.MaterialButton
+                    style="@style/Moodfish.Button"
+                    android:id="@+id/btnNotices"
+                    android:text="View full notices" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
     </LinearLayout>
 </ScrollView>
