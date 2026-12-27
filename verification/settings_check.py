@@ -46,9 +46,17 @@ class Phone:
         return out
 
     def picture(self) -> np.ndarray:
-        b = self.raw("screencap"); w, h = np.frombuffer(b[:8], "<u4"); return np.frombuffer(b[-int(w) * int(h) * 4:], np.uint8).reshape(int(h), int(w), 4)[..., :3].astype(int)
+        """The screen in sRGB, the colours res/color is written in. Phones with a wide-colour screen (Xiaomi 17) hand the picture over in Display P3: the header says so (2)."""
+        b = self.raw("screencap"); w, h, _, space = np.frombuffer(b[:16], "<u4"); img = np.frombuffer(b[-int(w) * int(h) * 4:], np.uint8).reshape(int(h), int(w), 4)[..., :3]
+        return srgb(img) if space == 2 and len(b) == 16 + int(w) * int(h) * 4 else img.astype(int)
 
     def prefs(self) -> list[str]: return sorted(self.sh("run-as", PKG, "cat", "shared_prefs/chess_overlay_prefs.xml").splitlines())
+
+
+def srgb(p3: np.ndarray) -> np.ndarray:
+    """Display P3 to sRGB, 8 bits each."""
+    x = np.arange(256) / 255; light = np.where(x <= .04045, x / 12.92, ((x + .055) / 1.055) ** 2.4)[p3]
+    y = np.clip(light @ np.array([[1.22494, -.22494, 0.], [-.04206, 1.04206, 0.], [-.01964, -.07864, 1.09828]]).T, 0, 1); return np.rint(255 * np.where(y <= .0031308, 12.92 * y, 1.055 * y ** (1 / 2.4) - .055)).astype(int)
 
 
 def painted(img: np.ndarray, box: list[int], colour: tuple, right_side: bool = False) -> int:

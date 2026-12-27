@@ -1,0 +1,74 @@
+{
+ "serial": "31434eac",
+ "games": [
+  {
+   "name": "3p0_1500",
+   "elo": 1500,
+   "time_control": "3+0",
+   "user_is_white": true,
+   "plies": 65,
+   "moves": "e2e4 d7d5 e4d5 e7e5 b1c3 f8d6 g1f3 g8e7 d2d3 e8g8 c1e3 c7c6 g2g3 h7h6 d5c6 d6b4 f1g2 b8c6 e1g1 c8e6 c3e4 a8c8 c2c3 f7f5 e4c5 f5f4 c5e6 d8d5 e6f8 e5e4 e3f4 b4c5 f3h4 c8d8 g2e4 g7g5 e4d5 g8h8 f8e6 d8f8 e6d8 c5b6 f4e3 b6e3 f2e3 e7d5 d1h5 h8h7 f1f8 c6d8 h5f7 d8f7 f8f7 h7g8 a1f1 d5e3 f1f3 e3d1 h4g6 h6h5 g6e7 g8h8 f3f6 a7a5 f6h6",
+   "result": "1-0",
+   "ended": "CHECKMATE",
+   "moodfish_time_s": 21.3,
+   "opp_time_s": 16.0,
+   "wall_s": 84.8,
+   "lost_on_time": false,
+   "missed_moves": 0,
+   "restart_retry_count": 0,
+   "allie_info_warnings": [],
+   "new_brain_lines": [
+    "2026-12-27 18:06:33.290 NEW_BRAIN on=true installed=true"
+   ],
+   "battery_c_before": 32.5,
+   "battery_c_after": 32.5,
+   "battery_c_max": 32.5,
+   "mid_meminfo": {
+    "app_total_pss_kb": 176842,
+    "engine_pss_kb": {
+     "libstockfish.so:3105": 76300,
+     "libsf19_:3151": 160664,
+     "libsf19_:3183": 145200,
+     "liballie_sidecar:3265": 405965
+    },
+    "engine_sum_pss_kb": 788129
+   },
+   "ok": true
+  },
+  {
+   "name": "10p0_2000",
+   "elo": 2000,
+   "time_control": "10+0",
+   "user_is_white": true,
+   "plies": 49,
+   "moves": "e2e4 c7c5 g1f3 b8c6 f1b5 d7d6 b5c6 b7c6 d2d4 c5d4 f3d4 c6c5 d4f3 g7g6 b1c3 a8b8 e1g1 g8f6 c1g5 f8g7 f1e1 e8g8 h2h3 c8e6 a2a3 f6d7 a1b1 g7c3 b2c3 b8b1 d1b1 d8e8 g5h6 e8c8 h6f8 c8d8 f8h6 d7e5 f3e5 f7f6 e5c6 d8e8 b1b7 e6h3 g2h3 e8c6 b7c6 a7a6 c6e8",
+   "result": "1-0",
+   "ended": "CHECKMATE",
+   "moodfish_time_s": 49.0,
+   "opp_time_s": 12.0,
+   "wall_s": 98.4,
+   "lost_on_time": false,
+   "missed_moves": 0,
+   "restart_retry_count": 0,
+   "allie_info_warnings": [],
+   "new_brain_lines": [
+    "2026-12-27 18:08:15.139 NEW_BRAIN on=true installed=true"
+   ],
+   "battery_c_before": 32.5,
+   "battery_c_after": 33.1,
+   "battery_c_max": 33.1,
+   "mid_meminfo": {
+    "app_total_pss_kb": 220949,
+    "engine_pss_kb": {
+     "libstockfish.so:8008": 75643,
+     "libsf19_:8016": 160679,
+     "libsf19_:8026": 145194,
+     "liballie_sidecar:8104": 781974
+    },
+    "engine_sum_pss_kb": 1163490
+   },
+   "ok": true
+  }
+ ],
+ "all_ok": true
+}

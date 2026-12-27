@@ -1,0 +1,184 @@
+{
+ "serial": "31434eac",
+ "passed_all": true,
+ "at": "2026-12-27T17:39:23+0530",
+ "threads": null,
+ "checks": {
+  "closed_at_the_start": {
+   "ok": true,
+   "found": []
+  },
+  "starts": {
+   "ok": true,
+   "seconds": 3.88,
+   "processes": 4,
+   "names": [
+    "libstockfish.so",
+    "libsf19_dotprod.so",
+    "libsf19_dotprod.so",
+    "allie --threads 6"
+   ]
+  },
+  "game_800": {
+   "ok": true,
+   "clock": [
+    300,
+    0
+   ],
+   "plies": 56,
+   "new_brain": 56,
+   "illegal": [],
+   "ms_med": 183,
+   "ms_p95": 533,
+   "ms_max": 1129,
+   "searched": 2304,
+   "moves": "e2e4 e7e5 f2f4 d7d5 e4d5 e5f4 d1e2 f8e7 c2c4 g8h6 d2d3 c8g4 e2e4 b8a6 f1e2 e8g8 e4f4 a6b4 a2a4 f8e8 b1c3 g4e2 g1e2 b4d3 e1f1 d3f4 c1f4 e7g5 a1e1 g5f4 e2f4 d8f6 e1e8 a8e8 g2g3 h6g4 h2h3 g4e3 f1e2 f6d4 e2f3 e3f5 f3g4 h7h5 g4h5 d4f6 h5g4 e8e3 c3e4 f5h6 g4h5 e3e4 g3g4 e4e5 g4g5 f6g5"
+  },
+  "game_1500": {
+   "ok": true,
+   "clock": [
+    60,
+    0
+   ],
+   "plies": 65,
+   "new_brain": 65,
+   "illegal": [],
+   "ms_med": 77,
+   "ms_p95": 137,
+   "ms_max": 225,
+   "searched": 32,
+   "moves": "e2e4 e7e5 g1f3 g8f6 f3e5 d8e7 d2d4 d7d6 e5d3 e7e4 c1e3 e4g6 d1e2 c8f5 d3f4 g6g4 f2f3 g4h5 h2h3 h5h4 e3f2 e8d8 f2h4 f8e7 h4f6 e7f6 e2d2 b8c6 b1c3 d8d7 e1c1 a8d8 f4d5 f6e7 d5e7 d7e7 d1e1 e7d7 d2e2 f5g6 e2b5 d7c8 d4d5 c6e5 c3a4 a7a6 b5b4 b7b5 a4c3 c8b7 a2a4 b7a7 a4b5 d8b8 c1d2 b8b5 b4a4 b5b6 e1a1 a7b7 c3b5 a6a5 a4a5 h8a8 a5a8"
+  },
+  "game_2300": {
+   "ok": true,
+   "clock": [
+    180,
+    2
+   ],
+   "plies": 73,
+   "new_brain": 73,
+   "illegal": [],
+   "ms_med": 840,
+   "ms_p95": 994,
+   "ms_max": 1542,
+   "searched": 8880,
+   "moves": "d2d4 g8f6 c2c4 c7c6 b1c3 d7d5 g1f3 c8f5 c4d5 f6d5 c3d5 d8d5 g2g3 e7e6 f1g2 d5a5 c1d2 a5b6 d2c3 b8d7 f3d2 f8e7 e1g1 e8g8 e2e4 f5g6 d1e2 a8d8 a2a4 b6c7 d2c4 b7b6 c4e3 g8h8 a1c1 f7f5 e4f5 e6f5 e3f5 f8f5 e2e7 d8e8 e7a3 d7f6 c3d2 f6e4 d2f4 c7d7 f4e5 f5e5 d4e5 e4c5 b2b4 c5d3 g2c6 d7f7 c6e8 f7e8 c1c7 d3e5 a3c3 e8f8 c3e5 a7a6 f1c1 g6f5 e5f5 f8g8 c7c8 h7h6 c8g8 h8g8 c1c8"
+  },
+  "game_3000": {
+   "ok": true,
+   "clock": [
+    600,
+    0
+   ],
+   "plies": 80,
+   "new_brain": 80,
+   "illegal": [],
+   "ms_med": 871,
+   "ms_p95": 1054,
+   "ms_max": 1113,
+   "searched": 9760,
+   "moves": "e2e4 b8c6 g1f3 e7e5 f1b5 d7d6 d2d4 e5d4 f3d4 c8d7 e1g1 g7g6 d4c6 b7c6 b5c4 f8g7 d1f3 g8f6 e4e5 d6e5 c1g5 h7h6 g5h4 g6g5 h4g3 e5e4 f3a3 f6d5 f2f3 e4f3 b1c3 g7d4 g3f2 d4f2 f1f2 d8e7 a3e7 e8e7 c4d5 c6d5 c3d5 e7f8 f2f3 a8b8 b2b3 c7c6 d5f6 d7e6 f3f2 f8g7 a1f1 b8b5 h2h3 a7a5 f6h5 g7g6 g2g4 b5e5 f2f6 g6h7 f1f3 h8d8 f3c3 c6c5 h5g3 d8d1 g1g2 a5a4 b3a4 e6d5 g2f2 d1d2 f2f1 d2d1 f1f2 d1d2 f2f1 d5g2 f1g1 e5e1"
+  },
+  "in_time": {
+   "ok": true,
+   "allowed_and_taken_ms": [
+    [
+     3000,
+     988
+    ],
+    [
+     1000,
+     764
+    ],
+    [
+     300,
+     160
+    ],
+    [
+     120,
+     71
+    ],
+    [
+     2000,
+     365
+    ],
+    [
+     1200,
+     86
+    ],
+    [
+     500,
+     136
+    ],
+    [
+     150,
+     146
+    ]
+   ]
+  },
+  "killed_helper": {
+   "ok": true,
+   "seconds": 0.24,
+   "back_next_game": true,
+   "old_brain_gone_again": true,
+   "old_brain_gone_after": 2.4
+  },
+  "long_run": {
+   "ok": true,
+   "minutes": 10.0,
+   "games": 9,
+   "moves": 971,
+   "ms_first_fifth": 831,
+   "ms_last_fifth": 929,
+   "ms_max": 3288,
+   "battery_c": [
+    30.6,
+    32.2,
+    33.0,
+    34.0,
+    35.0,
+    37.0,
+    39.0,
+    39.1,
+    40.1,
+    40.9,
+    40.7
+   ],
+   "memory_before": {
+    "total": 0,
+    "available": 5200
+   },
+   "memory_playing": {
+    "libstockfish.so": 76,
+    "liballie_sidecar": 172,
+    "libsf19_": 299,
+    "total": 546,
+    "available": 5042
+   },
+   "memory_after": {
+    "libstockfish.so": 33,
+    "liballie_sidecar": 792,
+    "libsf19_": 150,
+    "total": 975,
+    "available": 4339
+   }
+  },
+  "classic": {
+   "ok": true,
+   "processes": 5
+  },
+  "nothing_left": {
+   "ok": true,
+   "left": []
+  },
+  "without_weights": {
+   "ok": true,
+   "seconds": 5.05,
+   "processes": 5
+  },
+  "nothing_left_again": {
+   "ok": true,
+   "left": []
+  }
+ }
+}

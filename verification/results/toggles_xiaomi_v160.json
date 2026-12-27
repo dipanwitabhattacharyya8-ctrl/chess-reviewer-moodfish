@@ -1,0 +1,41 @@
+{
+ "serial": "31434eac",
+ "passed_all": true,
+ "classic_ai_on": {
+  "label": "classic_ai_chip_on",
+  "ok": true,
+  "expect_ai_chip": true,
+  "new_brain_false_installed_true": true,
+  "brain_classic": true,
+  "ai_chip_init_ok": true,
+  "show_move": true,
+  "move_lines": [
+   "2026-12-27 17:55:33.203 SHOW_MOVE c2c4 plies=0 clock=false"
+  ],
+  "ai_lines": [
+   "2026-12-27 17:55:30.611 AI_CHIP_INIT OK model=maia3-79m load_ms=494 cache=loaded_cache dev=qnn-htp-fp16",
+   "2026-12-27 17:55:30.612 AI_CHIP_ACTIVE sock=/data/user/0/com.chess.overlay/files/moodfish_home/maia_qnn.sock backend=qnn-htp-fp16 model=maia3-79m",
+   "2026-12-27 17:55:30.612 AI_CHIP_PONDER_CPU backend=cpu model=maia3-23m-ponder reason=htp_fp16_failed_gate"
+  ],
+  "maia_procs": 2,
+  "allie_procs": 0
+ },
+ "classic_cpu": {
+  "label": "classic_ai_chip_off_cpu",
+  "ok": true,
+  "expect_ai_chip": false,
+  "new_brain_false_installed_true": true,
+  "brain_classic": true,
+  "ai_chip_init_ok": false,
+  "show_move": true,
+  "move_lines": [
+   "2026-12-27 17:56:14.118 SHOW_MOVE c2c4 plies=0 clock=false"
+  ],
+  "ai_lines": [
+   "2026-12-27 17:56:11.915 AI_CHIP_OFF backend=cpu model=maia3-79m,maia3-23m-ponder"
+  ],
+  "maia_procs": 2,
+  "allie_procs": 0
+ },
+ "restored_both_on": true
+}

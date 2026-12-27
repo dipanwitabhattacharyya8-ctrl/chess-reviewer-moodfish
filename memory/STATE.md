@@ -2,6 +2,8 @@
 
 Updated: 2026-12-26 (Job 11 C4 complete on OnePlus 13 `cea630dd...`, engine `876074f` / `BUILD.json`, 6t: `settings_check` ALL PASS, trial update `trial01` verified, `new_brain_check` ALL PASS incl. `killed_helper` `1.8 s`, `run_check_suite` **22/22 PASS**; Xiaomi 17 `31434eac` not currently listed on USB and Part D waits until after 23:30 IST).
 
+**Xiaomi 17, 27 December 2026, 17:25 to 18:29 (part D, the user allowed it by day): PASSED on 1.6.0 (`cea630dd...`, from 1.5.0).** `new_brain_xiaomi.json` ALL PASS (10 min, battery 31 to 41 C while the user also used the phone), `levels_xi_v160.json` 9/9 0 late, `check_suite_xi_v160_new_brain.json` 22/22, `check_suite_xi_next_229f27c.json` 22/22 (engine `229f27c` as an update), `check_suite_xi_v160_no_weights.json` 20/20, `toggles_xiaomi_v160.json`, `games_xi_v160.json` (two wins, 0 retries), arrows PASS. `settings_xi_v160*.json` ALL PASS after `settings_check.py` learnt that this phone's screenshots are Display P3 (first results: `*_before_colour_fix.json`; tolerance and marks unchanged). Left on 1.6.0 with the weights, no update in place, `screen_off_timeout=60000`, stay on 0, own data restored. Not run on it: speed test A, D3 (job 7 and 9 fix steps, recordings).
+
 ## Where the work happens now (moved 2026-12-23)
 - **Workspace is on the Bazzite PC, in the Distrobox container `moodfish`** (Debian 13.8, Python 3.13.5, OpenJDK 21.0.13.1, same package versions as the Wyse). No virtual machine, no `rpm-ostree` layers.
 - **Start:** `distrobox enter moodfish`, then `cd ~/projects/moodfish-v3 && agy`. `agy` is 1.6.3 from the official installer (Wyse's 1.6.1 kept as `~/.local/bin/agy.from-wyse`). Its first start here needs a sign-in: login tokens were not copied.
