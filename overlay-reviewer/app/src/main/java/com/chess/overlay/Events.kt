@@ -44,8 +44,9 @@ object Events {
     fun add(line: String, durationMs: Long? = null) {
         if (isEngineChatter(line)) return // about a hundred lines a move, which would push everything else out
         val e = scrub(line)
-        val raw = if (debug) line else null
         synchronized(lock) {
+            // Read inside the lock: debug off forgets the kept moves under it, so none can slip in afterwards.
+            val raw = if (debug) line else null
             ring.addLast(Event(++seq, System.currentTimeMillis(), e, raw, durationMs))
             while (ring.size > MAX) ring.removeFirst()
         }
