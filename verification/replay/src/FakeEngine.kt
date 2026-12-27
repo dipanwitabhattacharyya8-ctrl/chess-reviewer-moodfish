@@ -38,7 +38,16 @@ class ResigningEngine(seed: Long, quick: Boolean, private val plies: Int) : Engi
     }
 }
 
-/** Never answers a position with [plies] moves. */
+/** In positions with [plies] moves it answers nothing at all, not even a "stop". */
+class DeafEngine(seed: Long, quick: Boolean, private val plies: Int) : EngineScript {
+    private val inner = ThinkingEngine(seed, quick)
+    override fun onGo(position: String, go: String): List<Pair<Long, String>> {
+        val n = position.substringAfter("moves ", "").split(" ").count { it.isNotEmpty() }
+        return if (n == plies) listOf(86_400_000L to "info string still thinking") else inner.onGo(position, go)
+    }
+}
+
+/** Thinks for ever in positions with [plies] moves, but answers a "stop". */
 class HangingEngine(seed: Long, quick: Boolean, private val plies: Int) : EngineScript {
     private val inner = ThinkingEngine(seed, quick)
     override fun onGo(position: String, go: String): List<Pair<Long, String>> {

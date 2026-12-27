@@ -624,8 +624,101 @@ object Fixes {
             check = {
                 val left = listOf("maia_gpu_ctx.onnx", "maia3-23m-noeinsum.graph").filter { File(v.filesDir, it).exists() }
                 if (left.isNotEmpty()) "still in the app's files: $left" else null
-            })
+            }),
+        // ---- Fable's bug check, 27/28 December 2026. Each of these FAILS because of the fault it is named after. ----
+        // FB1: no clocks and nothing else moving on the page, so each move arrives as ONE picture. The opponent takes the
+        // piece the owner has just moved: only 3 squares differ from the arrow's position, the arrow is not taken away,
+        // so no second picture ever comes and the app stays two moves behind with the old arrow still drawn.
+        s("FB1", "still-page-moved-piece-taken-white", clock = null, noBase = NB, script = {
+            pass(1000); waitMove(); pass(400); play("e2e4"); pass(1500); play("d7d5"); pass(800); waitMove(); pass(400)
+            if (trackerMoves() != moves) error("setup: the first two moves were not followed: ${trackerMoves()}")
+            awayFromMinute(14_000); play("f1c4"); pass(1500); play("d5c4"); pass(8000)
+        }, check = { behindOnStillPage() }),
+        s("FB1", "still-page-moved-piece-taken-black", clock = null, white = false, noBase = NB, script = {
+            pass(1000); play("e2e4"); pass(800); waitMove(); pass(400)
+            if (trackerMoves() != moves) error("setup: White's first move was not followed: ${trackerMoves()}")
+            awayFromMinute(14_000); play("d7d5"); pass(1500); play("e4d5"); pass(8000)
+        }, check = { behindOnStillPage() }),
+        // FB1, what follows: from that state he plays on. (a) he drags his next move, the opponent answers; (b) he taps the piece first.
+        s("FB1", "still-page-then-he-drags-on", clock = null, white = false, noBase = NB, script = {
+            pass(1000); play("e2e4"); pass(800); waitMove(); pass(400)
+            awayFromMinute(30_000); play("d7d5"); pass(1500); play("e4d5"); pass(4000)
+            drag = "d8d5"; pass(700); drag = null; play("d8d5"); pass(2500); play("b1c3"); pass(1500)
+            drag = "d5a5"; pass(700); drag = null; play("d5a5"); pass(2500); play("g1f3"); pass(8000)
+        }, check = {
+            if (trackerMoves() != moves) "three of his moves later the app has ${trackerMoves()}, the page has $moves; needs a new game: ${v.get(v.tracker, "needsNewGame")}; arrow drawn: ${v.call(v.service, "getArrowMask") != null} (${shownMove()}); log: ${log().filter { it.startsWith("NEEDS_NEW") || it.startsWith("MOVE_") || it.startsWith("UNRECOG") || it.startsWith("LOOK") }.takeLast(5)}" else null
+        }),
+        s("FB1", "still-page-drags-on-two-minutes-later", clock = null, white = false, noBase = NB, script = {
+            pass(1000); play("e2e4"); pass(800); waitMove(); pass(400)
+            awayFromMinute(30_000); play("d7d5"); pass(1500); play("e4d5"); pass(4000)
+            drag = "d8d5"; pass(700); drag = null; play("d8d5"); pass(2500); play("b1c3"); pass(1500)
+            drag = "d5a5"; pass(700); drag = null; play("d5a5"); pass(2500); play("g1f3"); pass(120_000)
+        }, check = {
+            if (trackerMoves() != moves) "two minutes later the app has ${trackerMoves()}, the page has $moves; needs a new game: ${v.get(v.tracker, "needsNewGame")}; arrow drawn: ${v.call(v.service, "getArrowMask") != null}; log: ${log().filter { it.startsWith("NEEDS_NEW") || it.startsWith("MOVE_") || it.startsWith("GAME_LOST") || it.startsWith("STASH") }.takeLast(4)}" else null
+        }),
+        s("FS1", "still-page-then-he-taps-a-piece", clock = null, white = false, noBase = NB, script = {
+            pass(1000); play("e2e4"); pass(800); waitMove(); pass(400)
+            awayFromMinute(30_000); play("d7d5"); pass(1500); play("e4d5"); pass(4000)
+            dots = listOf(Chess.sq("d7"), Chess.sq("d6"), Chess.sq("d5")); pass(3000); dots = emptyList(); pass(300)
+        }, check = { behindOnStillPage() }),
+        // FA1 (agreed on 2026-12-25 as left alone, shown here for what it looks like): he takes, the opponent takes back.
+        s("FA1", "still-page-capture-recapture", clock = null, noBase = NB, script = {
+            pass(1000); waitMove(); pass(400); play("e2e4"); pass(1500); play("d7d5"); pass(800); waitMove(); pass(400)
+            if (trackerMoves() != moves) error("setup: the first two moves were not followed: ${trackerMoves()}")
+            awayFromMinute(14_000); play("e4d5"); pass(1500); play("d8d5"); pass(8000)
+        }, check = { behindOnStillPage() }),
+        // FA1 (agreed on 2026-12-24, F6 never looks again on his own move): the arrow he has just followed stays drawn.
+        s("FA1", "still-page-own-move-keeps-arrow", clock = null, noBase = NB, script = {
+            pass(1000); waitMove(); pass(400); awayFromMinute(14_000)
+            play(shownMove() ?: error("setup: no arrow")); pass(8000)
+        }, check = {
+            if (v.call(v.service, "getArrowMask") != null && trackerMoves() != moves) "8 s after his own move the arrow for the position before it is still drawn (${shownMove()}); the app has ${trackerMoves()}, the page has $moves" else null
+        }),
+        // FS: sound. An ordinary move and answer on the same still page is followed (the arrow is hidden at 4 changed squares, which makes a new picture).
+        s("FS1", "still-page-plain-moves-white", clock = null, noBase = NB, script = {
+            pass(1000); waitMove(); pass(400); awayFromMinute(14_000)
+            play("e2e4"); pass(1500); play("e7e5"); pass(8000)
+        }, check = { behindOnStillPage() }),
+        s("FS1", "still-page-plain-moves-black", clock = null, white = false, noBase = NB, script = {
+            pass(1000); play("e2e4"); pass(800); waitMove(); pass(400)
+            if (trackerMoves() != moves) error("setup: White's first move was not followed: ${trackerMoves()}")
+            awayFromMinute(14_000); play("e7e5"); pass(1500); play("g1f3"); pass(8000)
+        }, check = { behindOnStillPage() }),
+        // FB2: a 5+0 game. Right after the owner's move the board is covered for 6 s (the shade, another app).
+        s("FB2", "increment-from-a-covered-board", clock = 300_000, blink = true, noBase = NB, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(3000)
+            play("f1c4"); boardGone = true; pass(6000); boardGone = false; pass(900); play("f8c5"); pass(600); waitMove(); pass(500)
+            line("d2d3", "d7d6"); waitMove(); pass(500)
+        }, check = { falseIncrement() ?: if (trackerMoves() != moves) "the game was not kept: ${trackerMoves()}" else null }),
+        // FB2: the same game; he moves, looks at another app for 20 s, the opponent answers meanwhile.
+        s("FB2", "increment-after-looking-away", clock = 300_000, blink = true, noBase = NB, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(3000)
+            play("f1c4"); boardGone = true; pass(5000); play("f8c5"); pass(15_000); boardGone = false; pass(1500); waitMove(); pass(500)
+            line("d2d3", "d7d6"); waitMove(); pass(500)
+        }, check = { falseIncrement() ?: if (trackerMoves() != moves) "the game was not kept: ${trackerMoves()}" else null }),
+        // FB4: he pauses the arrows with a long press while one is shown, and switches them on again in the same position.
+        s("FB4", "no-arrow-after-pause-and-resume", blink = true, noBase = NB, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(1000)
+            if (v.call(v.service, "getArrowMask") == null) error("setup: no arrow before the pause")
+            togglePause(); pass(3000); togglePause(); pass(5000)
+        }, check = { if (v.call(v.service, "getArrowMask") == null) "5 s after switching the arrows back on there is none (the move is ready: ${shownMove()})" else null }),
+        // FB3: a 10+0 game; the engine hangs once while thinking (it answers neither the search nor "stop").
+        s("FB3", "engine-hangs-once", blink = true, noBase = NB, engine = { seed, quick -> DeafEngine(seed, quick, 2) }, script = {
+            pass(1000); waitMove(); pass(400); play("e2e4"); pass(900); play("e7e5"); pass(6000)
+            play("g1f3"); pass(900); play("b8c6"); shownAt = Sim.now; markLog = log().size; pass(60_000)
+        }, check = {
+            val state = v.get(v.get(v.tracker, "engine")!!, "currentState")
+            if (shownMove() == null) "60 s after the next turn began there is still no arrow (engine state $state, my clock ${left(true) / 1000} s; log since: ${log().drop(markLog).filter { !it.startsWith("CLOCK_OCR") && !it.startsWith("<<< info") && !it.startsWith("FRAME_STATS") }.take(6)})" else null
+        })
     )
+
+    /** The page's status bar shows the minute; let it change now rather than inside the part that must stay still. */
+    private fun Game.awayFromMinute(needMs: Long) { val toNext = 60_000 - Sim.now % 60_000; if (toNext < needMs) pass(toNext + 1500) }
+
+    private fun Game.behindOnStillPage(): String? =
+        if (trackerMoves() != moves) "8 s after the answer on a still page the app has ${trackerMoves()}, the page has $moves; old arrow still drawn: ${v.call(v.service, "getArrowMask") != null} (${shownMove()})" else null
+
+    private val NB: String? = if (System.getenv("FB_BASE") != null) null else "Fable's bug check: new code only"
 
     /**
      * Test games for the last version (LAST-APP.md, step 2): each check says what goes wrong, null when all is well. Run with
