@@ -160,6 +160,12 @@ object Fixes {
         return calls
     }
 
+    private fun Game.secondEnding(entry: String, told: String): String? {
+        val g = v.gameLog()
+        val last = appLines().lastOrNull { it.startsWith("app result") }
+        return if (!g.startsWith(entry) || g.contains("|")) "Game Log: $g" else if (last != told) "the engine was last told $last" else null
+    }
+
     /** F34: a clock ran out at [shownAt]; the loss on time must be in the Game Log within 5 s. */
     private fun Game.timeOut(): String? = resultWithin(5000) ?: if (log().none { it.startsWith("CLOCK_ZERO_TIMEOUT ") }) "no CLOCK_ZERO_TIMEOUT line" else null
 
@@ -679,43 +685,25 @@ object Fixes {
                 else -> null
             }
         }),
-        // G9: Fool's mate logged, last 2 plies undone, play goes on to White checkmating Black.
-        s("G9", "undo-after-mate-other-mate", clock = null, blink = true, prefs = mapOf("moodfish_moods" to true), noBase = "Gemini bug check", script = {
-            pass(1000)
-            for (m in listOf("f2f3", "e7e5", "g2g4", "d8h4")) { play(m); pass(550) }
+        // G9, with what 2.0.0 has instead of the app's own moods: the Game Log and what the engine is told.
+        s("G9a", "taken-back-mate-then-the-other-side-mates", clock = null, blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true))) }, script = {
+            pass(1000); for (m in listOf("f2f3", "e7e5", "g2g4", "d8h4")) { play(m); pass(550) }
             if (log().none { it.startsWith("GAME_LOG_ADDED ") && it.contains("Opponent won") }) error("first mate not logged")
             setPosition(moves.dropLast(2)); pass(1500)
             for (m in listOf("f3f4", "e5f4", "e2e4", "h7h6", "f1c4", "h6h5", "d1f3", "h5h4", "f3f4", "h4h3", "f4f7")) { play(m); pass(550) }
             pass(1000)
-        }, check = {
-            val entries = v.gameLog()
-            val moods = v.get(v.tracker, "moods")!!
-            val moodState = v.get(moods, "state")!!
-            val moodRes = v.get(moodState, "result")?.toString()
-            when {
-                !entries.contains("Moodfish won") -> "Game Log still has [$entries], mood result=$moodRes (expected Moodfish won / WIN)"
-                moodRes != "WIN" -> "Moods still has result=$moodRes (expected WIN); Game Log=$entries"
-                else -> null
-            }
-        }),
-        // G9: Fool's mate logged, last 2 plies undone, then "Draw by agreement" text ends the game.
-        s("G9", "undo-after-mate-draw-text", clock = null, blink = true, prefs = mapOf("moodfish_moods" to true), noBase = "Gemini bug check", script = {
-            pass(1000)
-            for (m in listOf("f2f3", "e7e5", "g2g4", "d8h4")) { play(m); pass(550) }
+        }, check = { secondEnding("Moodfish won/checkmate", "app result win checkmate") }),
+        s("G9b", "taken-back-mate-then-a-draw-on-the-page", clock = null, blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true))) }, script = {
+            pass(1000); for (m in listOf("f2f3", "e7e5", "g2g4", "d8h4")) { play(m); pass(550) }
             if (log().none { it.startsWith("GAME_LOG_ADDED ") && it.contains("Opponent won") }) error("first mate not logged")
             setPosition(moves.dropLast(2)); pass(1500)
             popup = Triple("Draw by agreement", "top", 1); pass(5000)
-        }, check = {
-            val entries = v.gameLog()
-            val moods = v.get(v.tracker, "moods")!!
-            val moodState = v.get(moods, "state")!!
-            val moodRes = v.get(moodState, "result")?.toString()
-            when {
-                !entries.contains("Draw") -> "Game Log still has [$entries], mood result=$moodRes (expected Draw / DRAW)"
-                moodRes != "DRAW" -> "Moods still has result=$moodRes (expected DRAW); Game Log=$entries"
-                else -> null
-            }
-        }),
+        }, check = { secondEnding("Draw/agreement", "app result draw agreement") }),
+        // G9's other side: looking back at a mate and forward again stays one game in the list.
+        s("G9c", "mate-looked-back-at", clock = null, blink = true, noBase = LAST, script = {
+            pass(1000); for (m in listOf("f2f3", "e7e5", "g2g4", "d8h4")) { play(m); pass(550) }
+            lookBack(2, 1500); pass(3000)
+        }, check = { val g = v.gameLog(); if (g.startsWith("Opponent won/checkmate") && !g.contains("|")) null else "Game Log: $g" }),
         // G10: engine returns a move from an empty square; app must enter real needsNewGame state with red bubble.
         s("G10", "bad-arrow-move", clock = null, blink = true, noBase = "Gemini bug check",
             engine = { seed, quick ->
@@ -1089,6 +1077,43 @@ object Fixes {
             boardGone = true; pass(1500); newGame(); running = true; pass(2500); boardGone = false; pass(6000)
             play("d2d4"); pass(5000); waitMove(6000); pass(300)
         }, check = { (if (log().any { it.startsWith("STARTPOS_IGNORED_CLOCKS") }) "start position ignored " + log().count { it.startsWith("STARTPOS_IGNORED_CLOCKS") } + " times; " else "") + newGameFound() }),
+        // G9: Fool's mate logged, last 2 plies undone, play goes on to White checkmating Black.
+        s("G9", "undo-after-mate-other-mate", clock = null, blink = true, prefs = mapOf("moodfish_moods" to true), noBase = "x", script = {
+            pass(1000)
+            for (m in listOf("f2f3", "e7e5", "g2g4", "d8h4")) { play(m); pass(550) }
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") && it.contains("Opponent won") }) error("first mate not logged")
+            setPosition(moves.dropLast(2)); pass(1500)
+            for (m in listOf("f3f4", "e5f4", "e2e4", "h7h6", "f1c4", "h6h5", "d1f3", "h5h4", "f3f4", "h4h3", "f4f7")) { play(m); pass(550) }
+            pass(1000)
+        }, check = {
+            val entries = v.gameLog()
+            val moods = v.get(v.tracker, "moods")!!
+            val moodState = v.get(moods, "state")!!
+            val moodRes = v.get(moodState, "result")?.toString()
+            when {
+                !entries.contains("Moodfish won") -> "Game Log still has [$entries], mood result=$moodRes (expected Moodfish won / WIN)"
+                moodRes != "WIN" -> "Moods still has result=$moodRes (expected WIN); Game Log=$entries"
+                else -> null
+            }
+        }),
+        // G9: Fool's mate logged, last 2 plies undone, then "Draw by agreement" text ends the game.
+        s("G9", "undo-after-mate-draw-text", clock = null, blink = true, prefs = mapOf("moodfish_moods" to true), noBase = "x", script = {
+            pass(1000)
+            for (m in listOf("f2f3", "e7e5", "g2g4", "d8h4")) { play(m); pass(550) }
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") && it.contains("Opponent won") }) error("first mate not logged")
+            setPosition(moves.dropLast(2)); pass(1500)
+            popup = Triple("Draw by agreement", "top", 1); pass(5000)
+        }, check = {
+            val entries = v.gameLog()
+            val moods = v.get(v.tracker, "moods")!!
+            val moodState = v.get(moods, "state")!!
+            val moodRes = v.get(moodState, "result")?.toString()
+            when {
+                !entries.contains("Draw") -> "Game Log still has [$entries], mood result=$moodRes (expected Draw / DRAW)"
+                moodRes != "DRAW" -> "Moods still has result=$moodRes (expected DRAW); Game Log=$entries"
+                else -> null
+            }
+        }),
         s("S4", "first-move-taken-back", white = false, blink = true, noBase = "x", script = {
             pass(1000); play("e2e4"); pass(1500); waitMove(); pass(3000); setPosition(emptyList()); pass(3500); play("d2d4"); pass(5000); waitMove(6000); pass(300)
         }, check = { newGameFound() }),

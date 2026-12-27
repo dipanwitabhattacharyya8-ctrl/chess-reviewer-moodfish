@@ -52,7 +52,8 @@ object Markers {
         "F33" to listOf("RESULT_THEN_NEW_GAME "),
         "R3" to listOf("NEW_GAME_FROM_OPENING "),
         "R8" to listOf("NEW_GAME_OTHER_CLOCKS "),
-        "R10" to listOf("RESUME_SHOW ")
+        "R10" to listOf("RESUME_SHOW "),
+        "G9" to listOf("RESULT_REOPENED ")
     )
 
     /** The fix whose marker matches the line, the longest marker winning (a fix may give F6's recheck its own reason). */

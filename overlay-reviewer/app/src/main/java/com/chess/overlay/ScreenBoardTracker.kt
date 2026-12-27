@@ -643,7 +643,7 @@ class ScreenBoardTracker(
         if (id != null) {
             GameLog.update(id, resultLabel, "manual fix")
             // Once the next game runs, the engine would take the word for that one.
-            if (resultLoggedForCurrentGame) tellResult(resultLabel, "unknown")
+            if (resultLoggedForCurrentGame || resultReopened) tellResult(resultLabel, "unknown")
         } else {
             val entry = GameLog.add(activeConfig, Engines.playStyle(context, activeConfig), resultLabel, "manual fix")
             lastLogEntryId = entry.id
@@ -1431,6 +1431,13 @@ class ScreenBoardTracker(
             gameOver = false
             gameEndedOnBoard = false
             gameResigned = false
+            // G9: a finished game taken back may end again. That ending takes the place of the one noted.
+            pendingResult = null
+            if (resultLoggedForCurrentGame) {
+                resultLoggedForCurrentGame = false
+                resultReopened = true
+                UciLogger.log("RESULT_REOPENED plies=${moveList.size}")
+            }
             OverlayService.instance?.clearReview()
             lastGameStatus = "Move undone (${moveList.size} plies)"
             emitStatus()
