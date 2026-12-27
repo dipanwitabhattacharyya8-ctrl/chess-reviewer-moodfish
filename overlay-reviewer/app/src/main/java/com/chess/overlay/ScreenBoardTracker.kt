@@ -60,6 +60,8 @@ class ScreenBoardTracker(
         private const val STARTPOS_CLOCKS_HOLD_MS = 3_000L
         private const val RESULT_CONFIRM_MS = 1_000L
         private const val OWN_TURN_STILL_MS = 1_500L
+        private const val INCREMENT_UNSEEN_MS = 1_000L
+        private const val INCREMENT_AGREE_MS = 1_500L
         private const val STILL_AFTER_MS = 1_200L // a running clock changes the picture more often than this
         private const val BOARD_NOT_FOUND_SCANS = 10
         private const val FRAME_STATS_INTERVAL_MS = 60_000L
@@ -149,6 +151,11 @@ class ScreenBoardTracker(
     private var lastClockWasEstimate = false
     /** F28: how many plies were played at that reading. */
     private var lastClockPlies = 0
+    /** R7: since the last clock reading the board was out of sight, or moves came as a pair or were taken back. */
+    private var clockGapTainted = false
+    private var boardUnseenSinceMs = 0L
+    /** R7: the increment the turn before pointed to, waiting for this turn to say the same. */
+    private var incrementSeenMs = 0L
 
     @Volatile
     var hasActiveBoard: Boolean = false
@@ -868,6 +875,10 @@ class ScreenBoardTracker(
             return
         }
         framesWithBoard.incrementAndGet()
+        if (boardUnseenSinceMs != 0L) {
+            if (System.currentTimeMillis() - boardUnseenSinceMs > INCREMENT_UNSEEN_MS) clockGapTainted = true
+            boardUnseenSinceMs = 0L
+        }
 
         boardBounds = detected.bounds
         val boundsSteady = sameRect(lastFrameBoardBounds, detected.bounds)
@@ -1242,6 +1253,7 @@ class ScreenBoardTracker(
             }
             if (j >= 0) {
                 UciLogger.log("LOOKBACK_FORWARD restored=${j + 1} plies=${moveList.size + j + 1}")
+                clockGapTainted = true
                 evaluationGeneration.incrementAndGet()
                 engine.requestStop()
                 unrecognizedTransitionCount = 0
@@ -1325,6 +1337,7 @@ class ScreenBoardTracker(
                 UciLogger.log("LOOKBACK_KEPT plies=$undoIdx kept=${lookBackTail.size}")
             }
             UciLogger.log("UNDO detected: popping $popped ply (remaining=$undoIdx)")
+            clockGapTainted = true
             evaluationGeneration.incrementAndGet()
             engine.requestStop()
             while (history.size - 1 > undoIdx) {
@@ -1364,6 +1377,7 @@ class ScreenBoardTracker(
             }
             evaluationGeneration.incrementAndGet()
             engine.requestStop()
+            clockGapTainted = true
             val midBoard = ChessBoardState.applyMove(prev.board, firstMove)
             val midSnap = advanceSnapshot(prev, firstMove, nextSideIsWhite = !actualFirstWhite, actualBoard = midBoard)
             val finalSnap = advanceSnapshot(midSnap, secondMove, nextSideIsWhite = actualFirstWhite, actualBoard = finalBoard)
@@ -1393,6 +1407,7 @@ class ScreenBoardTracker(
             val next = vision.inferNextBoardForSingleMove(live.board, detected, userIsWhite, moverIsWhite = live.sideToMoveIsWhite, enPassantTarget = live.enPassantTarget)
             if (next != null && ChessBoardState.detectMove(live.board, next, moverIsWhite = live.sideToMoveIsWhite) != null) {
                 UciLogger.log("LOOKBACK_FORWARD restored=${lookBackTail.size} plies=${moveList.size + lookBackTail.size} (live game moved on)")
+                clockGapTainted = true
                 evaluationGeneration.incrementAndGet()
                 engine.requestStop()
                 unrecognizedTransitionCount = 0
@@ -1701,6 +1716,7 @@ class ScreenBoardTracker(
     }
 
     private fun onNoBoardDetected() {
+        if (boardUnseenSinceMs == 0L) boardUnseenSinceMs = System.currentTimeMillis()
         pendingBoardSignature = null
         midGameStartposFirstSeenMs = 0L
         midGameStartposLogged = false
@@ -2023,6 +2039,8 @@ class ScreenBoardTracker(
         lastClockReadAtMs = 0L
         lastClockWasEstimate = false
         lastClockPlies = 0
+        clockGapTainted = false
+        incrementSeenMs = 0L
         lastClockSummary = "No clock read yet"
     }
 
@@ -2229,31 +2247,24 @@ class ScreenBoardTracker(
                 val myMs = reading.myClockMs ?: estimate!!.first
                 val oppMs = reading.oppClockMs ?: estimate!!.second
                 val wasEstimate = lastClockWasEstimate
+                // R7: only a turn seen from end to end, and the one right after the reading before, says anything about an increment.
+                val wholeTurn = !clockGapTainted && movesSoFar.size - lastClockPlies == 2
+                val beforeFirstMove = lastClockPlies < 2 // the clock may not have run yet at that reading
                 lastClockWasEstimate = estimate != null
                 lastClockReadAtMs = System.currentTimeMillis()
                 lastClockPlies = movesSoFar.size
+                clockGapTainted = false
                 if (estimate != null || wasEstimate) {
-                    // no increment is learned from an estimate
+                    incrementSeenMs = 0L // no increment is learned from an estimate
                 } else if (!hasClock) {
                     hasClock = true
                     clockInitialMs = maxOf(myMs, oppMs)
                 } else if (readBefore) {
                     // no increment is learned within one turn
-                } else if (myLastClockMs != null && myLastClockMs!! < (clockInitialMs ?: Long.MAX_VALUE)) {
-                    // Only infer increment after my clock has actually started ticking down from initial time
-                    clockIncMs = ClockReader.inferIncrementMs(
-                        prevMyClockMs = myLastClockMs,
-                        prevTurnElapsedMs = lastMyClockElapsedMs,
-                        currMyClockMs = myMs,
-                        currentIncMs = clockIncMs
-                    )
-                } else if (myLastClockMs != null && myMs > myLastClockMs!!) {
-                    clockIncMs = ClockReader.inferIncrementMs(
-                        prevMyClockMs = myLastClockMs,
-                        prevTurnElapsedMs = 0L,
-                        currMyClockMs = myMs,
-                        currentIncMs = clockIncMs
-                    )
+                } else if (!wholeTurn) {
+                    incrementSeenMs = 0L
+                } else {
+                    learnIncrement(myMs, beforeFirstMove)
                 }
                 myLastClockMs = myMs
                 oppLastClockMs = oppMs
@@ -2361,6 +2372,28 @@ class ScreenBoardTracker(
             overlay.setLatestReview(rev, autoShow = true)
             emitStatus()
         }
+    }
+
+    /**
+     * R7: an increment counts only when two turns in a row point to it. One late look or one misread clock would otherwise
+     * stay for the whole game.
+     */
+    private fun learnIncrement(myMs: Long, beforeFirstMove: Boolean) {
+        val last = myLastClockMs ?: return
+        // A clock still at the start before my first move may not have run: then only a gain says anything.
+        val ran = !beforeFirstMove || last < (clockInitialMs ?: Long.MAX_VALUE)
+        val thought = if (ran) lastMyClockElapsedMs ?: 0L else 0L
+        val pointsTo = if (ran || myMs > last) ClockReader.inferIncrementMs(last, thought, myMs, 0L) else 0L
+        val before = incrementSeenMs
+        // A short increment doesn't stand out after a long think, but what was gained still has to fit the one seen.
+        val gained = myMs - last + thought
+        val agrees = before > 0L && kotlin.math.abs(gained - before) <= INCREMENT_AGREE_MS
+        if (agrees) {
+            // The smaller of the two: an increment too long makes Moodfish think too long.
+            val both = minOf(before, (gained + 500L) / 1000L * 1000L).takeIf { it > 0L } ?: before
+            if (kotlin.math.abs(both - clockIncMs) >= 1_000L) clockIncMs = both
+        }
+        incrementSeenMs = if (pointsTo > 0L || !agrees) pointsTo else before
     }
 
     private fun formatClock(ms: Long): String {

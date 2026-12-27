@@ -9,9 +9,9 @@ import kotlinx.coroutines.launch
  */
 object Fixes {
     private fun s(fix: String, name: String, clock: Long? = 600_000, white: Boolean = true, blink: Boolean = false, noBase: String? = null,
-                  aiChip: Boolean = false, prepare: ((File) -> Unit)? = null, assets: ((File) -> File)? = null,
+                  inc: Long = 0, aiChip: Boolean = false, prepare: ((File) -> Unit)? = null, assets: ((File) -> File)? = null,
                   engine: ((Long, Boolean) -> EngineScript)? = null, flags: List<String> = emptyList(), prefs: Map<String, Any> = emptyMap(), script: Game.() -> Unit, check: Game.() -> String?) =
-        Spec("fix-$fix-$name", 700 + (fix + name).hashCode() % 90L, clockMs = clock, userWhite = white, script = { this.blink = blink; script() },
+        Spec("fix-$fix-$name", 700 + (fix + name).hashCode() % 90L, clockMs = clock, incMs = inc, userWhite = white, script = { this.blink = blink; script() },
             fix = fix, check = check, noBase = noBase, aiChip = aiChip, prepare = prepare, assets = assets, engine = engine, flags = flags, prefs = prefs)
 
     /** Plays [ms] in turn, waiting for Moodfish's arrow before each of the user's moves. */
@@ -137,6 +137,11 @@ object Fixes {
 
     /** F25: the game has no increment, so Moodfish must not be told one. */
     private fun Game.falseIncrement(): String? = FakeEngine.trace.lastOrNull { it.contains(" go ") && !it.contains("winc 0 binc 0") }?.let { "Moodfish was told an increment in a game without one: ${it.substringAfter(" go ")}" }
+
+    private fun Game.learnedIncrement(secs: Int): String? {
+        val go = FakeEngine.trace.lastOrNull { it.contains(" go ") }?.substringAfter(" go ") ?: return "no go line"
+        return if (go.contains("winc ${secs * 1000} binc ${secs * 1000}")) null else "the increment of $secs s was not learned: $go"
+    }
 
     /** F34: a clock ran out at [shownAt]; the loss on time must be in the Game Log within 5 s. */
     private fun Game.timeOut(): String? = resultWithin(5000) ?: if (log().none { it.startsWith("CLOCK_ZERO_TIMEOUT ") }) "no CLOCK_ZERO_TIMEOUT line" else null
@@ -756,6 +761,22 @@ object Fixes {
         }, check = { newGameFound() }),
         // R3's guards: a position a move or two old is no new game while a game is followed, from one look, or with clocks
         // that can't be a new game's.
+        s("S5", "takeback-gives-time-back", blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(8000)
+            val mine = left(true) + 8000 // the page gives back what the taken-back move cost
+            play("f1c4"); pass(1500)
+            setPosition(moves.dropLast(1)); myMs = mine; pass(4500); waitMove(); pass(500)
+            play("d2d3"); pass(900); play("d7d6"); pass(900); waitMove(); pass(400); play("c2c3"); pass(900); play("a7a6"); pass(900); waitMove(); pass(400)
+        }, check = { falseIncrement() }),
+        s("S5b", "one-misread-clock-teaches-an-increment", blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(3000); play("f1c4"); pass(1200)
+            val m = myMs; myMs = m - 40_000; play("f8c5"); pass(700); myMs = m; waitMove(); pass(2500)
+            play("d2d3"); pass(900); play("d7d6"); pass(900); waitMove(); pass(400); play("c2c3"); pass(900); play("a7a6"); pass(900); waitMove(); pass(400)
+        }, check = { falseIncrement() }),
+        // R7's other side: an increment the game does have is still learned.
+        s("R7a", "increment-of-2-is-learned", clock = 180_000, inc = 2_000, blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5", "d2d3", "d7d6", "c2c3", "a7a6"); waitMove(); pass(500)
+        }, check = { learnedIncrement(2) }),
         s("R3a", "opening-position-during-an-unfinished-game", blink = true, noBase = LAST, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(20_000); markNow()
             val k = moves; running = false; setPosition(listOf("d2d4")); pass(3000); setPosition(k); pass(3000)
@@ -812,18 +833,6 @@ object Fixes {
         s("S4", "first-move-taken-back", white = false, blink = true, noBase = "x", script = {
             pass(1000); play("e2e4"); pass(1500); waitMove(); pass(3000); setPosition(emptyList()); pass(3500); play("d2d4"); pass(5000); waitMove(6000); pass(300)
         }, check = { newGameFound() }),
-        s("S5", "takeback-gives-time-back", blink = true, noBase = "x", script = {
-            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(8000)
-            val mine = left(true) + 8000 // the page gives back what the taken-back move cost
-            play("f1c4"); pass(1500)
-            setPosition(moves.dropLast(1)); myMs = mine; pass(4500); waitMove(); pass(500)
-            play("d2d3"); pass(900); play("d7d6"); pass(900); waitMove(); pass(400); play("c2c3"); pass(900); play("a7a6"); pass(900); waitMove(); pass(400)
-        }, check = { falseIncrement() }),
-        s("S5b", "one-misread-clock-teaches-an-increment", blink = true, noBase = "x", script = {
-            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(3000); play("f1c4"); pass(1200)
-            val m = myMs; myMs = m - 40_000; play("f8c5"); pass(700); myMs = m; waitMove(); pass(2500)
-            play("d2d3"); pass(900); play("d7d6"); pass(900); waitMove(); pass(400); play("c2c3"); pass(900); play("a7a6"); pass(900); waitMove(); pass(400)
-        }, check = { falseIncrement() }),
         s("S6", "finished-game-after-35s-away", blink = true, noBase = "x", script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); running = false; popup = Triple("White won by resignation", "top", 1); pass(6000)
             if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
