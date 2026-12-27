@@ -1,6 +1,6 @@
 # Replay check (SILICON-MAP.md M6)
 
-Question it answers: with a battery switch on or off, does the app still read the same positions and clocks, ask Moodfish
+Question it answers: with the battery savings on or off, does the app still read the same positions and clocks, ask Moodfish
 the same questions and log the same results as 1.3.0?
 
 It compiles 1.3.0's own source (from git, commit `722d203`) and the source in this checkout, and runs both through the same
@@ -46,7 +46,7 @@ adb shell run-as com.chess.overlay rm files/replay_record
 python3 verification/replay/run_replay.py --recording recordings/20261224-101500
 ```
 
-Record with every battery switch off, so all of 1.3.0's text reads are in the recording. The playback answers each text read
+Record with the battery savings off (`files/battery_off`), so all of 1.3.0's text reads are in the recording. The playback answers each text read
 with what ML Kit read on the phone from the very same picture (matched by checksum), and each question to the engine with
 what Moodfish answered. It reports:
 
