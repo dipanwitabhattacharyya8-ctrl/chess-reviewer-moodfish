@@ -26,8 +26,10 @@ MAX_LINES, WIDTH = 20, 230
 # ---- without moves: the same rules as Events.scrub in the app, for events that were kept whole by its debug mode
 
 FEN = re.compile(r"(?:[pnbrqkPNBRQK1-8]{1,8}/){7}[pnbrqkPNBRQK1-8]{1,8}(?: [wb] \S+ \S+(?: \d+ \d+)?)?")
-MOVE = re.compile(r"(?<![A-Za-z0-9])(?:[a-h][1-8][a-h][1-8][qrbnQRBN]?|[a-h][1-8]|[KQRBN][a-h1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8]|O-O(?:-O)?)(?:=[QRBN])?(?![A-Za-z0-9])")
+MOVE = re.compile(r"(?<![A-Za-z0-9])(?:[a-h][1-8][a-h][1-8][qrbnQRBN]?|[a-h][1-8]|[KQRBN](?:[a-h][1-8]|[a-h1-8])?x?[a-h][1-8]|[a-h]x[a-h][1-8]|O-O(?:-O)?|(?<!-)0-0(?:-0)?(?!-))(?:=[QRBNqrbn])?(?![A-Za-z0-9])")
 COUNTS = re.compile(r"\b(?:plies|trigger|count|ranOn)=\S+")
+# The engine's own lines that are known. Anything else it might say could hold a name, which no pattern finds.
+KNOWN_SAYS = re.compile(r"<<< info string (?:(?:build|app|moodfish) |error:|Allie:|resign\b|\*$).*")
 ENDINGS = ("GAME_END_SEEN", "RESIGN_SHOWN", "CLOCK_ZERO_TIMEOUT", "TERMINAL_BOARD", "RESIGNATION_PLAYED_ON", "GAME_OVER_CLEARED")
 
 
@@ -42,13 +44,15 @@ def scrub(line: str) -> str:
         return line if re.fullmatch(r">>> position plies=\d+", line) else f">>> position plies={len(line.partition(' moves ')[2].split())}"
     if name == "<<< bestmove":
         return name
+    if line.startswith("<<< info string ") and not KNOWN_SAYS.fullmatch(line):
+        return "<<< info string *"
     if line.startswith("<<< info string resign"):
         return "GAME_END_SEEN"
     if name in ENDINGS:
         return "GAME_END_SEEN" + counts
     if name.startswith("RESULT_") and not name.startswith("RESULT_SCAN") or name.startswith("GAME_LOG_"):
         return name + counts
-    return MOVE.sub("*", FEN.sub("*", re.sub(r"'[^']*'", "'*'", line)))
+    return MOVE.sub("*", FEN.sub("*", re.sub(r"""'[^']*'|"[^"]*\"""", lambda m: m[0][0] + "*" + m[0][0], line)))
 
 
 def scrubbed(x):
