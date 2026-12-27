@@ -2392,15 +2392,18 @@ class ScreenBoardTracker(
             // F7: a game with a clock where one clock can't be read now: estimate it from the last reading and the time
             // since, rather than telling Moodfish to think 3 s whatever the clock says.
             // F28: the owner's own clock only from the turn before. After a pause of several turns nobody knows how the time was split.
-            val estimate = if (!reading.bothFound && hasClock && myLastClockMs != null && oppLastClockMs != null && lastClockReadAtMs > 0L &&
+            // G2: read once. A new or lost game on the reading loop's thread may clear them while this runs.
+            val lastMy = myLastClockMs
+            val lastOpp = oppLastClockMs
+            val estimate = if (!reading.bothFound && hasClock && lastMy != null && lastOpp != null && lastClockReadAtMs > 0L &&
                 (reading.myClockMs != null || movesSoFar.size - lastClockPlies <= 2)
             ) {
                 val nowMs = System.currentTimeMillis()
                 val myTurn = lastMyClockElapsedMs ?: 0L
-                val myEst = reading.myClockMs ?: (myLastClockMs!! - myTurn + clockIncMs).coerceAtLeast(1L)
-                val oppEst = reading.oppClockMs ?: (oppLastClockMs!! - (nowMs - lastClockReadAtMs - myTurn).coerceAtLeast(0L) + clockIncMs).coerceAtLeast(1L)
+                val myEst = reading.myClockMs ?: (lastMy - myTurn + clockIncMs).coerceAtLeast(1L)
+                val oppEst = reading.oppClockMs ?: (lastOpp - (nowMs - lastClockReadAtMs - myTurn).coerceAtLeast(0L) + clockIncMs).coerceAtLeast(1L)
                 val unread = if (reading.myClockMs == null && reading.oppClockMs == null) "both" else if (reading.myClockMs == null) "my" else "opp"
-                UciLogger.log("CLOCK_ESTIMATED unread=$unread my=$myEst opp=$oppEst lastMy=$myLastClockMs lastOpp=$oppLastClockMs sinceRead=${nowMs - lastClockReadAtMs}ms")
+                UciLogger.log("CLOCK_ESTIMATED unread=$unread my=$myEst opp=$oppEst lastMy=$lastMy lastOpp=$lastOpp sinceRead=${nowMs - lastClockReadAtMs}ms")
                 myEst to oppEst
             } else null
             if (reading.bothFound || estimate != null) {
