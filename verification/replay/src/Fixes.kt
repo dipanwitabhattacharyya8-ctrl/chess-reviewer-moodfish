@@ -592,6 +592,158 @@ object Fixes {
         }, check = {
             if (log().none { it.startsWith("GAME_LOG_") && it.contains("endedBy='resignation'") }) "the Game Log still has the misread time out, not the real result" else null
         }),
+        // G1: Moodfish's 10:00 clock is misread as l0:00 for one read, then normal again.
+        s("G1", "own-l000", blink = true, noBase = "Gemini bug check", script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(900)
+            myClockHidden = true; pass(250)
+            val size = (page.sq * 0.42).toInt().coerceAtLeast(20)
+            page.text(spec.w - (page.sq * 1.75).toInt(), top + boardSize + (page.sq * 0.35).toInt(), size, "l0:00", 0xFF101010.toInt(), 0xFFF5F5F5.toInt())
+            play("b8c6"); pass(700); myClockHidden = false; waitMove(); pass(400)
+        }, check = {
+            val to = log().firstOrNull { it.startsWith("CLOCK_ZERO_TIMEOUT ") }
+            val ocr = log().firstOrNull { it.startsWith("CLOCK_OCR ") && it.contains("my=0ms('0:00')") }
+            when {
+                to != null -> "false timeout on l0:00: $to (ocr: $ocr)"
+                log().any { it.startsWith("GAME_LOG_ADDED ") } -> "game logged on l0:00: ${log().first { it.startsWith("GAME_LOG_ADDED ") }}"
+                shownMove() == null -> "no arrow in that turn after l0:00"
+                else -> null
+            }
+        }),
+        // G1: opponent's 10:00 clock is misread as I0:00 for one read, then normal again.
+        s("G1", "opp-I000", blink = true, noBase = "Gemini bug check", script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(900)
+            oppClockHidden = true; pass(250)
+            val size = (page.sq * 0.42).toInt().coerceAtLeast(20)
+            page.text(spec.w - (page.sq * 1.75).toInt(), top - (page.sq * 0.8).toInt(), size, "I0:00", 0xFF101010.toInt(), 0xFFF5F5F5.toInt())
+            play("b8c6"); pass(700); oppClockHidden = false; waitMove(); pass(400)
+        }, check = {
+            val to = log().firstOrNull { it.startsWith("CLOCK_ZERO_TIMEOUT ") }
+            val ocr = log().firstOrNull { it.startsWith("CLOCK_OCR ") && it.contains("opp=0ms('0:00')") }
+            when {
+                to != null -> "false timeout on I0:00: $to (ocr: $ocr)"
+                log().any { it.startsWith("GAME_LOG_ADDED ") } -> "game logged on I0:00: ${log().first { it.startsWith("GAME_LOG_ADDED ") }}"
+                shownMove() == null -> "no arrow in that turn after I0:00"
+                else -> null
+            }
+        }),
+        // G5: chat line "You won't get away with that!" stays on screen for 6 s without clocks.
+        s("G5", "chat-you-wont", clock = null, blink = true, noBase = "Gemini bug check", script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400)
+            popup = Triple("You won't get away with that!", "top", 1); pass(6000)
+        }, check = {
+            val r = log().firstOrNull { it.startsWith("GAME_LOG_ADDED ") }
+            when {
+                r != null -> "false result logged: $r"
+                v.get(v.tracker, "gameOver") == true -> "game marked over on chat text"
+                shownMove() == null -> "arrow disappeared on chat text"
+                else -> null
+            }
+        }),
+        // G5: eval line "White wins 54%" stays on screen for 6 s without clocks.
+        s("G5", "white-wins-54", clock = null, blink = true, noBase = "Gemini bug check", script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400)
+            popup = Triple("White wins 54%", "top", 1); pass(6000)
+        }, check = {
+            val r = log().firstOrNull { it.startsWith("GAME_LOG_ADDED ") }
+            when {
+                r != null -> "false result logged: $r"
+                v.get(v.tracker, "gameOver") == true -> "game marked over on eval text"
+                shownMove() == null -> "arrow disappeared on eval text"
+                else -> null
+            }
+        }),
+        // G7: 410 plies via knight repetitions (off startpos), then take back 1 ply and check move list and next position command.
+        s("G7", "undo-after-400-plies", clock = null, blink = true, noBase = "Gemini bug check", script = {
+            pass(1000)
+            // Stay off startpos (e2e4 e7e5 first) so the mid-game startpos guard never fires during knight repeats.
+            val seq = buildList {
+                add("e2e4"); add("e7e5")
+                repeat(102) { add("g1f3"); add("g8f6"); add("f3g1"); add("f6g8") }
+            }
+            for ((i, m) in seq.withIndex()) {
+                play(m)
+                var w = 0
+                while (trackerMoves().size < i + 1 && w++ < 15) pass(200)
+            }
+            if (trackerMoves().size != 410) error("setup expected 410 plies, app has ${trackerMoves().size} (last log: ${log().takeLast(5)})")
+            setPosition(moves.dropLast(1)); pass(1500)
+            known = trackerMoves()
+            mark = FakeEngine.trace.size
+            play("b8c6"); pass(1000); waitMove(5000)
+        }, check = {
+            val posCmd = FakeEngine.trace.drop(mark).lastOrNull { it.contains(" position startpos moves ") }
+            val sent = posCmd?.substringAfter(" moves ")?.split(" ")?.filter { it.isNotEmpty() }?.size
+            when {
+                known.size != 409 -> "after 1-ply undo from 410 app has ${known.size} plies (expected 409); next position had $sent moves"
+                sent != 410 -> "next position command had $sent moves (expected 410): $posCmd"
+                else -> null
+            }
+        }),
+        // G9: Fool's mate logged, last 2 plies undone, play goes on to White checkmating Black.
+        s("G9", "undo-after-mate-other-mate", clock = null, blink = true, prefs = mapOf("moodfish_moods" to true), noBase = "Gemini bug check", script = {
+            pass(1000)
+            for (m in listOf("f2f3", "e7e5", "g2g4", "d8h4")) { play(m); pass(550) }
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") && it.contains("Opponent won") }) error("first mate not logged")
+            setPosition(moves.dropLast(2)); pass(1500)
+            for (m in listOf("f3f4", "e5f4", "e2e4", "h7h6", "f1c4", "h6h5", "d1f3", "h5h4", "f3f4", "h4h3", "f4f7")) { play(m); pass(550) }
+            pass(1000)
+        }, check = {
+            val entries = v.gameLog()
+            val moods = v.get(v.tracker, "moods")!!
+            val moodState = v.get(moods, "state")!!
+            val moodRes = v.get(moodState, "result")?.toString()
+            when {
+                !entries.contains("Moodfish won") -> "Game Log still has [$entries], mood result=$moodRes (expected Moodfish won / WIN)"
+                moodRes != "WIN" -> "Moods still has result=$moodRes (expected WIN); Game Log=$entries"
+                else -> null
+            }
+        }),
+        // G9: Fool's mate logged, last 2 plies undone, then "Draw by agreement" text ends the game.
+        s("G9", "undo-after-mate-draw-text", clock = null, blink = true, prefs = mapOf("moodfish_moods" to true), noBase = "Gemini bug check", script = {
+            pass(1000)
+            for (m in listOf("f2f3", "e7e5", "g2g4", "d8h4")) { play(m); pass(550) }
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") && it.contains("Opponent won") }) error("first mate not logged")
+            setPosition(moves.dropLast(2)); pass(1500)
+            popup = Triple("Draw by agreement", "top", 1); pass(5000)
+        }, check = {
+            val entries = v.gameLog()
+            val moods = v.get(v.tracker, "moods")!!
+            val moodState = v.get(moods, "state")!!
+            val moodRes = v.get(moodState, "result")?.toString()
+            when {
+                !entries.contains("Draw") -> "Game Log still has [$entries], mood result=$moodRes (expected Draw / DRAW)"
+                moodRes != "DRAW" -> "Moods still has result=$moodRes (expected DRAW); Game Log=$entries"
+                else -> null
+            }
+        }),
+        // G10: engine returns a move from an empty square; app must enter real needsNewGame state with red bubble.
+        s("G10", "bad-arrow-move", clock = null, blink = true, noBase = "Gemini bug check",
+            engine = { seed, quick ->
+                object : EngineScript {
+                    private val inner = ThinkingEngine(seed, quick)
+                    private var fired = false
+                    override fun onGo(position: String, go: String): List<Pair<Long, String>> {
+                        val n = position.substringAfter("moves ", "").split(" ").count { it.isNotEmpty() }
+                        if (!fired && n == 2) { fired = true; return listOf(150L to "bestmove e5e6") }
+                        return inner.onGo(position, go)
+                    }
+                }
+            },
+            script = {
+                pass(1000); line("e2e4", "e7e5"); pass(1500)
+            },
+            check = {
+                val nng = v.get(v.tracker, "needsNewGame")
+                val status = v.get(v.tracker, "lastGameStatus")
+                val bv = v.get(v.service, "bubbleView")
+                val bState = bv?.let { v.get(it, "bubbleState")?.toString() }
+                when {
+                    log().none { it.startsWith("REJECT_BAD_ARROW ") } -> "bad move was not rejected: ${log().takeLast(6)}"
+                    nng != true -> "status='$status' but needsNewGame=$nng bubbleState=$bState"
+                    bState != "PROBLEM" -> "needsNewGame=true but bubbleState=$bState (expected PROBLEM)"
+                    else -> null
+                }
+            }),
         // F33: the owner starts the next game right after the result was first read, or leaves the page and starts it later.
         s("F33", "quick-rematch", blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code", script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); running = false; popup = Triple("White won by resignation", "top", 1)
