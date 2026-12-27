@@ -22,6 +22,9 @@ object AppExits {
     private var handlerSet = false
 
     /** What the app is doing, kept by Android (at most 128 bytes) so that it is still there after the app has died. */
+    @Volatile
+    private var saveCrash: ((String) -> Unit)? = null
+
     fun step(context: Context, step: String) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || step == lastStep) return
         lastStep = step
@@ -69,12 +72,14 @@ object AppExits {
 
     /** An uncaught error saves its fault file before the app goes down. */
     fun watchCrashes(save: (String) -> Unit) {
+        // S8: the handler is set once, but the fault file needs the service that runs now, not the first one.
+        saveCrash = save
         if (handlerSet) return
         handlerSet = true
         val before = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             try {
-                save("APP_CRASHED why=${where(e)} thread=${t.name.replace(' ', '_')} step=[$lastStep]")
+                saveCrash?.invoke("APP_CRASHED why=${where(e)} thread=${t.name.replace(' ', '_')} step=[$lastStep]")
             } catch (_: Throwable) {
             }
             before?.uncaughtException(t, e)
