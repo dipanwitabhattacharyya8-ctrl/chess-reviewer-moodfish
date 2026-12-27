@@ -22,7 +22,9 @@ class LayoutTest {
 
     @Test
     fun theColoursOfTheSettingsExist() {
-        val used = Regex("@color/((?:setting|switch)_\\w+)").findAll(File(res, "layout/activity_main.xml").readText()).map { it.groupValues[1] }.toSet()
+        val used = Regex("@color/((?:setting|switch)_\\w+)").findAll(File(res, "layout/activity_main.xml").readText()).map { it.groupValues[1] }.toSet() +
+            // The engine's settings are drawn in code.
+            Regex("R\\.color\\.((?:setting|switch)_\\w+)").findAll(File("src/main/java/com/chess/overlay/MainActivity.kt").let { if (it.exists()) it else File(res.parentFile, "java/com/chess/overlay/MainActivity.kt") }.readText()).map { it.groupValues[1] }
         assertEquals(setOf("setting_text", "setting_button", "switch_thumb", "switch_track"), used)
         for (name in used) assertTrue(name, "state_enabled=\"false\"" in File(res, "color/$name.xml").readText())
     }

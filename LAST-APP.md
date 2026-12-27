@@ -102,14 +102,16 @@ This section goes to the engine repo as `android/engine/APP-CONTRACT.md` and is 
 
 ### Step 0. Start
 - [x] Branch `app/last` in both repos: in the app's from this branch (`plan/last-app` = `app/moods` 28db13b plus this file, the test games and two repairs), in the engine's from `app/moods` cf2180a, with `engine` merged if it moved on.
-- [ ] **T3 checks the app at the same time.** Its first part is worked into step 2. The second part (tests on the OnePlus, mass tests) comes on `report/bug-check-1.6.0-moods`: read the README there again, take over every fault it confirms, and use the phones only when it says that T3 has finished with them.
+- [x] **T3 checks the app at the same time.** Its first part is worked into step 2. The second part (tests on the OnePlus, mass tests) comes on `report/bug-check-1.6.0-moods`: read the README there again, take over every fault it confirms, and use the phones only when it says that T3 has finished with them.
+  Done 28 December: its second part is there and the phones are free. Its extra faults (G1, G2, G5, G6, G7, G9, G10, S4 to S8 in its numbering) go into step 2.
 - [x] T3's background update can send engine files to plugged-in phones while you test. Empty `background_phones` in `~/.config/moodfish/update.json` (keep a copy beside it); step 8 puts it back.
 - [x] Baseline: `run_replay.py --unit`, `--what fixes`, `--what random --sets off`, and `SUSPECTS=1 ... --what fixes`. On 28 December on this branch: 72 of 75 unit tests and 84 of 88 fix tests pass, and of the suspects only S6.
 
 Done 28 December: `app/last` in both repos (engine: nothing to merge, `engine` was already in `app/moods`); `background_phones` emptied, copy in `update.json.before-last-app`; baseline as written above (72 of 75, 84 of 88, only S6 passes, 2 lost random games). T3's second part is not there yet, that box stays open.
 
 ### Step 1. Prove the one unsure thing first
-- [ ] From the app's own process (a hook behind `files/bench_hooks`), start `/system/bin/linker64 <files>/proof/liballie_sidecar.so --model <files>/allie --threads 6` and ask it one position. Build that program with the small recipe of section 8, so the recipe is proved too. Pass: the same answer as the app's own one, time within 10 %. **Not through `run-as`:** that may run programs from the app's storage directly, the app may not. OnePlus first, Xiaomi as soon as it's plugged in.
+- [x] From the app's own process (a hook behind `files/bench_hooks`), start `/system/bin/linker64 <files>/proof/liballie_sidecar.so --model <files>/allie --threads 6` and ask it one position. Build that program with the small recipe of section 8, so the recipe is proved too. Pass: the same answer as the app's own one, time within 10 %. **Not through `run-as`:** that may run programs from the app's storage directly, the app may not. OnePlus first, Xiaomi as soon as it's plugged in.
+  Done 28 December, on both phones: works. The same answers wherever both searched equally long (how far a search gets depends on the time, with the app's own program too). Median times own / linker: OnePlus 2,397 / 2,420 ms, Xiaomi 3,469 / 3,230 ms for 8 positions. The hook is not in the app; it is commit-less in the proof build only.
 - If T3 still needs the phones, do steps 2 to 5 first and this one as soon as a phone is free. Only how `bin/` programs start depends on it.
 - If it fails: a small `libmfhost.so` in the APK that `dlopen`s a library and calls its `mf_main(argc, argv)`, and Allie's program built as such a library. The rest of the plan stays the same.
 
@@ -122,7 +124,8 @@ Each one: first its test game, which must fail, then the repair. Tests named F..
   Done 28 December (`KeptGame.kt`; tests R4a to R4c, `KeptGameTest`). Also: the mood is kept when no game is under way, and the game goes on when both sides moved while the phone was locked. The phone itself is tried in step 7.
 - [x] **R5. A hung engine costs the game** (T3's F2 = FB3; S7): the wait is the whole clock plus 10 s, even after `stop`. After a `stop` it gets 5 s. Otherwise the smaller of today's limit and clock / 3 + 30 s; under a minute left, half the clock but at least 6 s. The longest honest think on both phones must stay under two thirds of it. `ChessEngine.searchMove`.
   Done 28 December. S7 now has a limit to pass (235 s with 10 minutes on the clock) and is in `all()`; FB3 passes. The longest honest think on the phones is still to be compared in step 7.
-- [ ] **R6. After two failures in one turn there is no arrow and no way to ask again** (S8). With section 4's going back there are two more tries; if they fail too, a tap on the red bubble asks again, and the app's screen shows a card for it.
+- [x] **R6. After two failures in one turn there is no arrow and no way to ask again** (S8). With section 4's going back there are two more tries; if they fail too, a tap on the red bubble asks again, and the app's screen shows a card for it.
+  Done 28 December (`askAgain()`; the replay of S8 taps). Also T3's S7: after a restart the engine is told the clock as it is after the start, not before.
 - [ ] **R7. A false increment stays for the whole game** (T3's F3 = FB2: the board covered for a few seconds after his move; S5: a takeback; S5b: one misread clock), up to `winc 41000` in 10+0, so the engine takes too long. Learn none from a turn in which the board wasn't seen for over a second, that came as a pair or after a takeback, and believe one only when two turns in a row agree.
 - [ ] **R8. The next game is ignored while its clock already runs** (S3a, S3b). Ask `clocksOfAnotherGame` there too.
 - [ ] **R9. Wrong endings:** a game won after Moodfish's resignation is logged as lost (S2; reopen the result in `playGoesOnAfterResignation`, as F8 of 1.5 does); a mate is called resignation when "Resign" stands anywhere on the page (T3's F5; take the reason only from the lines beside the result). Moods depend on both.
@@ -135,28 +138,33 @@ Each one: first its test game, which must fail, then the repair. Tests named F..
 Leave alone: S4 and S11 (rare, in the most delicate code), reading promotions, the start time, landscape, a start after three or more plies, `ReplayRecorder`.
 
 ### Step 3. The host
-- [ ] Section 4 in Kotlin: store, installation, trial, going back, the three ways in; the settings of `APP.json` and the taking over of his old ones; the lines of section 5.
-- [ ] Unit tests: good file; cut off; one byte changed; `app` 2; `../x`; a file the manifest doesn't name; older; the same again; no space; brain missing; brain file; two swaps; three strikes; `in.zip` refused once and gone; `data/` taken over; engine without `APP.json`; an unknown kind of option; a kept value that is gone; the settings of 1.6.
-- [ ] Replay: an engine that dies twice (the one before goes on in the same turn), one that names another commit, one that hangs, one that sends unknown `app` lines; `keep` comes back after a restart, reaches the engine that takes over, and is gone after he stops the overlay; `app resumed` after a glimpse of the start position.
+- [x] Section 4 in Kotlin: store, installation, trial, going back, the three ways in; the settings of `APP.json` and the taking over of his old ones; the lines of section 5.
+  Done 28 December: `EngineStore`, `EngineInstaller`, `EngineTrial`, `EngineLaunch`, `Engines`, `AppContract`, `KeptGame`.
+- [x] Unit tests: good file; cut off; one byte changed; `app` 2; `../x`; a file the manifest doesn't name; older; the same again; no space; brain missing; brain file; two swaps; three strikes; `in.zip` refused once and gone; `data/` taken over; engine without `APP.json`; an unknown kind of option; a kept value that is gone; the settings of 1.6.
+  Done 28 December (`EngineStoreTest`, `EngineInstallerTest`, `EngineTrialTest`, `AppContractTest`).
+- [x] Replay: an engine that dies twice (the one before goes on in the same turn), one that names another commit, one that hangs, one that sends unknown `app` lines; `keep` comes back after a restart, reaches the engine that takes over, and is gone after he stops the overlay; `app resumed` after a glimpse of the start position.
+  Done 28 December: H1 to H7.
 
 ### Step 4. The engine's side
-- [ ] The rules of `Moods.kt` into `moodfish/mood.py`, one for one (character at each start, first game, tired from the third on, losses, wins, breaks, the constant 32), with the cap of section 3 and the cases of `MoodsTest.kt` as Python tests; driven by `ucinewgame` and the `app` lines, applied through the way `app/moods` built (`GivenMood`). Option `Moods`, the status line (`words()`), `keep`/`restore`. Then `Moods.kt` goes. Off: moves and waits exactly as before.
-- [ ] `APP.json` and the UCI options come from one table; a test holds them together.
-- [ ] `_hand_over()` in `moodfish_engine.py`: with `MOODFISH_APP` set the app has already decided, so an older engine or other native parts are no reason to refuse, and an engine file that can't be loaded ends the program with an error. Today it would silently play on with the APK's engine, and the app would believe the new one plays.
-- [ ] Programs from `$MOODFISH_UPDATE_DIR/bin` first, through the linker, then the app's own: Allie now, Stockfish the same way. Data from `$MOODFISH_UPDATE_DIR/data` first. The launcher takes its folder from `MOODFISH_ENGINE_DIR` when that is set; nothing assumes that `sys.executable` is the launcher.
-- [ ] The engine's own test suite passes; levels, waits and Next Move on the PC are unchanged.
+- [x] The rules of `Moods.kt` into `moodfish/mood.py`, one for one (character at each start, first game, tired from the third on, losses, wins, breaks, the constant 32), with the cap of section 3 and the cases of `MoodsTest.kt` as Python tests; driven by `ucinewgame` and the `app` lines, applied through the way `app/moods` built (`GivenMood`). Option `Moods`, the status line (`words()`), `keep`/`restore`. Then `Moods.kt` goes. Off: moves and waits exactly as before.
+  Done 28 December.
+- [x] `APP.json` and the UCI options come from one table; a test holds them together.
+- [x] `_hand_over()` in `moodfish_engine.py`: with `MOODFISH_APP` set the app has already decided, so an older engine or other native parts are no reason to refuse, and an engine file that can't be loaded ends the program with an error. Today it would silently play on with the APK's engine, and the app would believe the new one plays.
+- [x] Programs from `$MOODFISH_UPDATE_DIR/bin` first, through the linker, then the app's own: Allie now, Stockfish the same way. Data from `$MOODFISH_UPDATE_DIR/data` first. The launcher takes its folder from `MOODFISH_ENGINE_DIR` when that is set; nothing assumes that `sys.executable` is the launcher.
+- [x] The engine's own test suite passes; levels, waits and Next Move on the PC are unchanged.
+  Done 28 December: 1,349 pass, 55 skipped, 4 fail, the same 4 as on cf2180a. Moves and waits with moods off are identical.
 
 ### Step 5. One command for every future Claude (engine repo)
 - [ ] `tools/make_engine_file.py [--news "..."]`: finds Python 3.13 (else `uv python install 3.13`) and python-chess 1.11.2; refuses uncommitted changes; runs the quick tests; builds `engine.zip`; compares each native part with `android/app-2.0.0.json` (step 6): a changed Allie program is built and added; for any other changed native part it stops and says that this one has to be made on the PC; writes the manifest; tries the file in the pretend app; prints the file's path and the sentence for the user. `--brain` makes a brain file, `--data DIR` adds the PC's tables. It must run in Claude's cloud workspace (2 cores, no phone, no weights) in under 15 minutes, and on the PC.
 - [ ] `tools/pretend_app.py`: installs and runs an engine file exactly as app 2.0.0 does, with the stand-ins of `android/engine/tools/hosttwin`: the same refusals, order of commands, limits, stops in mid-search, a restart in mid-game, two games with results. Compared with the transcript of step 6.
-- [ ] `ENGINE-UPDATE.md` (at most 60 lines, at the top of the engine repo) and three lines at the top of `CLAUDE.md` that point to it. It says: the branch, the one command, how the user gets the file (in a chat: send it to him; on the PC: `tools/update_all.py`), what he does with it, that a change of play is first tested on the PC with the real brain, and what only a new app could do.
-- [ ] The PC's way uses the same file: `push_engine.py` moves into `android/engine/tools/` (where `update_all.py` looks by default) and writes `files/engine/in.zip`; `update_quiet.py` looks for the engine in the processes' arguments, not only with `pidof`.
+- [x] `ENGINE-UPDATE.md` (at most 60 lines, at the top of the engine repo) and three lines at the top of `CLAUDE.md` that point to it. It says: the branch, the one command, how the user gets the file (in a chat: send it to him; on the PC: `tools/update_all.py`), what he does with it, that a change of play is first tested on the PC with the real brain, and what only a new app could do.
+- [x] The PC's way uses the same file: `push_engine.py` moves into `android/engine/tools/` (where `update_all.py` looks by default) and writes `files/engine/in.zip`; `update_quiet.py` looks for the engine in the processes' arguments, not only with `pidof`.
 
 ### Step 6. The screen, and the app to be checked
 Plain words, no technical terms, nothing that isn't true.
-- [ ] Order: problem card, **Start / Stop** at the top, today (mood line, games of this run), Strength, How it plays (the engine's settings), Engine, Permissions, Help, Licences (add Allie).
+- [x] Order: problem card, **Start / Stop** at the top, today (mood line, games of this run), Strength, How it plays (the engine's settings), Engine, Permissions, Help, Licences (add Allie).
 - [ ] Engine card: "Moodfish 4.1, 4 January 2027", "New brain: plays / missing / stand-in plays (<reason>)", **Update engine** ("Get the file from Claude, then choose it here."), **Go back to <name, date>**, how the last installation went.
-- [ ] Strength: "Full power (strongest, doesn't play like a person)"; no `UCI_LimitStrength`. No memory numbers, no "Never touches Skill Level".
+- [x] Strength: "Full power (strongest, doesn't play like a person)"; no `UCI_LimitStrength`. No memory numbers, no "Never touches Skill Level".
 - [ ] Notification: what the engine is doing and the mood; tap opens the app; buttons **Stop** and "That was wrong". With no board found it says so.
 - [ ] Started from the quick tile, the app goes back to the page he came from.
 - [ ] The APK gets its own engine from the engine repo's `app/last` as it is now, with the PC's tables and Allie's program; commit and checksums into `STATE.md`. `android/app-2.0.0.json` written (ids of the native parts; versions of Python, Stockfish, Maia) and a transcript recorded from the real app for the pretend one. If the APK changes later, both again.

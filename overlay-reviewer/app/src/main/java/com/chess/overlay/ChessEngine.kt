@@ -588,6 +588,7 @@ class ChessEngine(
                     activeClockArgs = adjusted
                 }
 
+                var started = false
                 if (!isEngineReady || process?.isAlive != true) {
                     if (process != null) {
                         engineFailed("dead")
@@ -602,6 +603,7 @@ class ChessEngine(
                         setState(EngineState.NOT_RUNNING)
                         return@withLock null
                     }
+                    started = true
                 } else {
                     // The engine that runs is the first in the line.
                     if (attempt == 1) tries.removeFirstOrNull()
@@ -620,6 +622,16 @@ class ChessEngine(
                 }
 
                 if (shouldAbort() || isShuttingDown) return@withLock null
+
+                // The start itself took seconds from his clock (T3's S7).
+                if (started && clockArgs != null) {
+                    val elapsedMs = (System.currentTimeMillis() - clockArgs.readAtMs).coerceAtLeast(0L)
+                    activeClockArgs = clockArgs.remainingAfterElapsed(elapsedMs) ?: run {
+                        UciLogger.log("RETRY_SKIPPED_LOW_CLOCK elapsed=${elapsedMs}ms origActual=${clockArgs.myActualClockMs}ms stage=after_start")
+                        return@withLock null
+                    }
+                    UciLogger.log("START_CLOCK_ADJUSTED elapsed=${elapsedMs}ms newActual=${activeClockArgs.myActualClockMs}ms")
+                }
 
                 val posCmd = if (movesUci.isEmpty()) {
                     "position startpos"
