@@ -79,7 +79,7 @@ object ReplayRecorder {
                     put("dpi", dpi)
                     put("elo", config.elo)
                     put("fullPower", config.fullPower)
-                    put("mode", config.mode.uciValue)
+                    put("mode", config.mode)
                 }
                 File(dir, "session.json").writeText(session.toString())
                 rowBytes = width * 4
@@ -231,7 +231,7 @@ object ReplayRecorder {
         event("config") {
             put("elo", config.elo)
             put("fullPower", config.fullPower)
-            put("mode", config.mode.uciValue)
+            put("mode", config.mode)
         }
     }
 

@@ -45,7 +45,6 @@ class Variant(val name: String, classes: File, val filesDir: File, w: Int, h: In
         phone.services["window"] = windows
         phone.services["media_projection"] = android.media.projection.MediaProjectionManager()
         phone.prefs["moodfish_ai_chip"] = aiChip
-        phone.prefs["moodfish_moods"] = false // compared with versions that have no moods; a game that wants them says so
         phone.prefs.putAll(prefs)
         Context.phone = phone
         for (f in flags) File(filesDir, f).writeText("")
@@ -86,7 +85,11 @@ class Variant(val name: String, classes: File, val filesDir: File, w: Int, h: In
         android.media.ImageReader.source = java.util.function.Supplier { null }
     }
 
-    private val config: String get() = get(tracker, "activeConfig").toString()
+    /** The level and the style. Up to 1.6 the style was a field; since then it is one of the engine's settings. */
+    private val config: String get() = get(tracker, "activeConfig")!!.let { c ->
+        val style = try { get(c, "mode").toString() } catch (_: NoSuchFieldException) { ((get(c, "settings") as Map<*, *>)["Mode"] ?: "Calm").toString() }
+        "elo=${get(c, "elo")} full=${get(c, "fullPower")} style=${style.uppercase()}"
+    }
 
     /** Everything the app knows and shows after a tick. Two versions must agree on every line of it. */
     fun state(): String {

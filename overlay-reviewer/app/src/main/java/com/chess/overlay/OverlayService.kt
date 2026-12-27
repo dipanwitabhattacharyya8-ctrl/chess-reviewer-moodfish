@@ -122,6 +122,8 @@ class OverlayService : Service() {
         BatterySwitches.load(this)
         OldAiFiles.remove(this)
         OldGameFiles.remove(this)
+        // Not on the main thread, and after an installation that may still run.
+        Thread({ Engines.store(applicationContext).cleanUp(); Engines.forgetSeen() }, "EngineCleanUp").start()
         AppExits.watchCrashes { saveFault(it, now = true) }
         val ends = AppExits.sinceLastLook(this)
         ends.forEach { Events.add(it) }
@@ -311,10 +313,6 @@ class OverlayService : Service() {
 
     fun onPendingConfigChanged() {
         boardTracker?.onPendingConfigChanged()
-    }
-
-    fun onMoodsSwitched() {
-        boardTracker?.onMoodsSwitched()
     }
 
     fun notifyGameLogChanged() {

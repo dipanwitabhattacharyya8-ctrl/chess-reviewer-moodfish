@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KeptGameTest {
-    private fun kept(atMs: Long) = KeptGame.Kept(null, null, Moods(), atMs)
+    private fun kept(atMs: Long) = KeptGame.Kept(null, null, "1 a", atMs)
 
     @Test
     fun isHandedOutOnceAndOnlyForAQuarterOfAnHour() {

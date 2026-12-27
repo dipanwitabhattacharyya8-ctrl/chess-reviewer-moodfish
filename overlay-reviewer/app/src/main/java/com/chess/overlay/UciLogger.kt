@@ -13,7 +13,8 @@ object UciLogger {
     var tap: Consumer<String>? = null
 
     fun log(msg: String) {
-        Events.add(msg)
+        // Results and the engine's memory of them never reach the events, not even in debug mode.
+        Events.add(AppContract.forEvents(msg))
         tap?.accept(msg)
         if (ReplayRecorder.active) ReplayRecorder.onLog(msg)
     }

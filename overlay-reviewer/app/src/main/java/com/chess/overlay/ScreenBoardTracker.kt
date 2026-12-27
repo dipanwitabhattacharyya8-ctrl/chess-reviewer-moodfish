@@ -34,8 +34,12 @@ data class TrackerStatus(
     val gameOver: Boolean,
     val resigned: Boolean,
     val boardNotFound: Boolean = false,
-    /** One line about the mood; null with the moods off. */
-    val mood: String? = null
+    /** The engine's own line about its mood; null when it says nothing. */
+    val mood: String? = null,
+    /** Whether the new brain plays; null before the engine has said so, or when it is too old to say it. */
+    val brain: AppContract.FromEngine.Brain? = null,
+    /** One sentence when another engine than the wanted one had to take over. */
+    val standIn: String? = null
 )
 
 class ScreenBoardTracker(
@@ -84,10 +88,6 @@ class ScreenBoardTracker(
         emitStatus(engineStateOverride = state)
     }
 
-    /** This start of the overlay's character. It lives and dies with the tracker; an engine restart doesn't touch it. */
-    private val moods = kept?.moods ?: Moods()
-    @Volatile
-    private var moodsOn = PreferencesManager.areMoodsOn(context)
     /** The most plies the game under way has had, also when its moves were lost since. */
     private var mostPlies = 0
 
@@ -237,7 +237,7 @@ class ScreenBoardTracker(
         pendingConfig = PreferencesManager.getPendingConfig(context)
         activeConfig = pendingConfig
         engine.onTrouble = { onFault?.invoke(it) }
-        engine.mood = if (moodsOn) moods.now().uci() else null
+        engine.keep = kept?.engineKeep
         if (switches.anyOn) UciLogger.log("BATTERY_SWITCHES $switches")
         ReplayRecorder.startIfRequested(context, screenWidth, screenHeight, screenDensityDpi, activeConfig)
 
@@ -246,6 +246,7 @@ class ScreenBoardTracker(
             lastGameStatus = "Loading Moodfish…"
             emitStatus(engineStateOverride = EngineState.LOADING)
             OverlayService.instance?.showLoadingMessage("Loading Moodfish…")
+            installWaitingEngine()
             val started = engine.startEngine(activeConfig)
             if (started && lastGameStatus == "Loading Moodfish…") {
                 lastGameStatus = "Waiting for a new game"
@@ -298,6 +299,18 @@ class ScreenBoardTracker(
                 logFrameStats()
             }
         }
+    }
+
+    /** An engine the PC put there is installed before the engine starts, so this start already plays with it. */
+    private fun installWaitingEngine() {
+        if (Engines.installer(context).waiting() == null) return
+        lastGameStatus = "Installing the new engine…"
+        emitStatus(engineStateOverride = EngineState.LOADING)
+        OverlayService.instance?.showLoadingMessage("Installing the new engine…")
+        val outcome = Engines.installWaiting(context) ?: return
+        UciLogger.log("ENGINE_INSTALL ok=${outcome.ok} what=[${outcome.sentence}] ${outcome.detail}")
+        lastGameStatus = "Loading Moodfish…"
+        OverlayService.instance?.showLoadingMessage("Loading Moodfish…")
     }
 
     private fun logFrameStats() {
@@ -361,7 +374,7 @@ class ScreenBoardTracker(
     fun onPendingConfigChanged() {
         pendingConfig = PreferencesManager.getPendingConfig(context)
         if (ReplayRecorder.active) ReplayRecorder.onPendingConfig(pendingConfig)
-        UciLogger.log("PENDING_CONFIG_SET config=${pendingConfig.displayLabel()} mode=${pendingConfig.mode.uciValue} (applies next game; active=${activeConfig.displayLabel()})")
+        UciLogger.log("PENDING_CONFIG_SET config=${pendingConfig.displayLabel()} mode=${pendingConfig.mode} (applies next game; active=${activeConfig.displayLabel()})")
         emitStatus()
     }
 
@@ -420,9 +433,10 @@ class ScreenBoardTracker(
                 put("step_s", engine.stepSeconds())
                 put("alive", engine.isAlive())
                 put("level", activeConfig.displayLabel())
-                put("brain", NewBrain.playStyle(context, activeConfig))
-                put("version", EngineUpdate.label(context))
+                put("brain", Engines.playStyle(context, activeConfig))
+                put("version", engine.playing?.let { Engines.label(it) } ?: "none")
                 put("update_in_use", engine.playsWithUpdate())
+                put("new_brain", engine.brain?.state?.toString() ?: "not said")
             })
             put("processes", obj { for ((name, pid, mb) in engine.processes()) put("$name:$pid", "$mb MB") })
             put("memory", AppExits.memory())
@@ -453,7 +467,7 @@ class ScreenBoardTracker(
                     if (overlay.isArrowHidden()) "hidden because the board on the screen doesn't match the move, or is covered" else "dismissed by a tap on the bubble"
                 } else "the engine gave no move; see the events")
             })
-            put("mood", if (moodsOn) moods.summary() else "off")
+            put("mood", engine.statusLine ?: "none")
         }
     }
 
@@ -476,7 +490,9 @@ class ScreenBoardTracker(
         gameOver = gameOver,
         resigned = gameResigned,
         boardNotFound = boardNotFound,
-        mood = moodWords()
+        mood = engine.statusLine,
+        brain = engine.brain,
+        standIn = engine.standIn()
     )
 
     private fun emitStatus(engineStateOverride: EngineState? = null) {
@@ -492,7 +508,9 @@ class ScreenBoardTracker(
                 gameOver = gameOver,
                 resigned = gameResigned,
                 boardNotFound = boardNotFound,
-                mood = moodWords()
+                mood = engine.statusLine,
+        brain = engine.brain,
+        standIn = engine.standIn()
             )
         )
     }
@@ -512,13 +530,6 @@ class ScreenBoardTracker(
         emitStatus()
     }
 
-    private fun moodWords(): String? = when {
-        !moodsOn -> null
-        engine.knowsMoods == false -> "this engine is too old for moods"
-        activeConfig.fullPower -> "full power has no moods"
-        else -> moods.words()
-    }
-
     /** R4: the phone must not lock while a game is followed: Android would end the screen capture, and with it the overlay. */
     fun keepsScreenOn(): Boolean = gameActiveAtMs > 0L && System.currentTimeMillis() - gameActiveAtMs in 0..SCREEN_ON_MS
 
@@ -528,42 +539,31 @@ class ScreenBoardTracker(
             val now = System.currentTimeMillis()
             val position = currentSnapshot
             when {
-                gameOver || gameResigned -> KeptGame.Kept(null, null, moods, now)
-                position != null && moveList.isNotEmpty() -> KeptGame.Kept(buildSavedState(), position, moods, now)
-                pendingSavedGame != null -> KeptGame.Kept(pendingSavedGame, pendingSavedSnapshot, moods, now)
-                else -> KeptGame.Kept(lastLostGame?.takeIf { !it.resultLogged }, lastLostSnapshot, moods, now)
+                gameOver || gameResigned -> KeptGame.Kept(null, null, engine.keep, now)
+                position != null && moveList.isNotEmpty() -> KeptGame.Kept(buildSavedState(), position, engine.keep, now)
+                pendingSavedGame != null -> KeptGame.Kept(pendingSavedGame, pendingSavedSnapshot, engine.keep, now)
+                else -> KeptGame.Kept(lastLostGame?.takeIf { !it.resultLogged }, lastLostSnapshot, engine.keep, now)
             }
         }
     }
 
-    /** The switch in the app: like the level, it counts from the next game. */
-    fun onMoodsSwitched() {
-        UciLogger.log("MOODS_SWITCHED on=${PreferencesManager.areMoodsOn(context)} (applies next game)")
-    }
-
-    private fun moodForNewGame(barelyPlayed: Boolean) {
-        moodsOn = PreferencesManager.areMoodsOn(context)
-        val now = moods.startGame(System.currentTimeMillis(), barelyPlayed)
-        engine.mood = if (moodsOn) now.uci() else null
-        if (moodsOn) Events.add("MOOD ${moods.summary()}")
-    }
-
-    private fun moodResult(resultLabel: String) = moods.ended(
-        when (resultLabel) {
-            "Moodfish won" -> Moods.Result.WIN
-            "Opponent won" -> Moods.Result.LOSS
-            "Draw" -> Moods.Result.DRAW
+    /** The engine keeps the moods, so it hears how each game ended. A corrected result is sent again; the last one counts. */
+    private fun tellResult(resultLabel: String, endedBy: String) {
+        val outcome = when (resultLabel) {
+            "Moodfish won" -> AppContract.Outcome.WIN
+            "Opponent won" -> AppContract.Outcome.LOSS
+            "Draw" -> AppContract.Outcome.DRAW
             else -> null
-        },
-        System.currentTimeMillis()
-    )
+        }
+        engine.tell(if (outcome == null) AppContract.NO_RESULT else AppContract.resultLine(outcome, AppContract.reason(endedBy)))
+    }
 
     private fun logGameResult(resultLabel: String, endedBy: String, bannerLabel: String) {
         if (resultLoggedForCurrentGame) return
         resultLoggedForCurrentGame = true
         lastResultKey = "$resultLabel/$endedBy"
         gameActiveAtMs = System.currentTimeMillis()
-        moodResult(resultLabel)
+        tellResult(resultLabel, endedBy)
         val reopenedId = lastLogEntryId
         if (resultReopened && reopenedId != null) {
             // F8: the earlier result was wrong (play went on); this one replaces it in the Game Log.
@@ -574,7 +574,7 @@ class ScreenBoardTracker(
             OverlayService.instance?.notifyGameLogChanged()
             return
         }
-        val entry = GameLog.add(activeConfig, NewBrain.playStyle(context, activeConfig), resultLabel, endedBy)
+        val entry = GameLog.add(activeConfig, Engines.playStyle(context, activeConfig), resultLabel, endedBy)
         lastLogEntryId = entry.id
         UciLogger.log("GAME_LOG_ADDED result='$resultLabel' endedBy='$endedBy' level='${entry.levelLabel}' mode='${entry.mode}'")
         OverlayService.instance?.showResultBannerWithFix(bannerLabel)
@@ -585,9 +585,10 @@ class ScreenBoardTracker(
         val id = lastLogEntryId
         if (id != null) {
             GameLog.update(id, resultLabel, "manual fix")
-            moodResult(resultLabel)
+            // Once the next game runs, the engine would take the word for that one.
+            if (resultLoggedForCurrentGame) tellResult(resultLabel, "unknown")
         } else {
-            val entry = GameLog.add(activeConfig, NewBrain.playStyle(context, activeConfig), resultLabel, "manual fix")
+            val entry = GameLog.add(activeConfig, Engines.playStyle(context, activeConfig), resultLabel, "manual fix")
             lastLogEntryId = entry.id
         }
         val msg = "Fixed: $resultLabel"
@@ -1142,7 +1143,7 @@ class ScreenBoardTracker(
                 gameEndedOnBoard = false
                 gameResigned = false
 
-                moodForNewGame(barelyPlayed = mostPlies < 2)
+                if (sessionNewGameCount > 0 && mostPlies < 2) engine.tell(AppContract.NO_RESULT) // no move by both sides: no game
                 mostPlies = 0
                 resetClockState()
                 unrecognizedTransitionCount = 0
@@ -1150,7 +1151,7 @@ class ScreenBoardTracker(
                 val newGameJob = resetGameState(startBoard, sideToMoveIsWhite = true, newEngineGame = true)
                 lastNewGameJob = newGameJob
                 sessionNewGameCount++
-                UciLogger.log("NEW_GAME count=$sessionNewGameCount calibrated userIsWhite=$userIsWhite config=${activeConfig.displayLabel()} mode=${activeConfig.mode.uciValue}")
+                UciLogger.log("NEW_GAME count=$sessionNewGameCount calibrated userIsWhite=$userIsWhite config=${activeConfig.displayLabel()} mode=${activeConfig.mode}")
                 lastGameStatus = if (userIsWhite) "New game (White) - thinking..." else "New game (Black) - waiting"
                 OverlayService.instance?.hideResultBanner()
                 OverlayService.instance?.clearReview()
@@ -1259,8 +1260,7 @@ class ScreenBoardTracker(
                 tryResumeSavedGame(lost, lostSnap, detected)
             ) {
                 UciLogger.log("RESUMED_FROM_STASH plies=${moveList.size} [recovered after new game]")
-                val mood = moods.gameGoesOn(System.currentTimeMillis())
-                if (moodsOn) engine.mood = mood.uci()
+                engine.tell(AppContract.RESUMED)
                 lastLostGame = null
                 lastLostSnapshot = null
                 unrecognizedTransitionCount = 0
@@ -1603,7 +1603,7 @@ class ScreenBoardTracker(
         gameActiveAtMs = System.currentTimeMillis()
         mostPlies = maxOf(mostPlies, moveList.size)
         // Per spec: NEVER send ucinewgame when resuming the same game after a crash!
-        UciLogger.log("RESUMED_GAME reason=[$resumeReason] plies=${moveList.size} config=${activeConfig.displayLabel()} mode=${activeConfig.mode.uciValue} [no ucinewgame]")
+        UciLogger.log("RESUMED_GAME reason=[$resumeReason] plies=${moveList.size} config=${activeConfig.displayLabel()} mode=${activeConfig.mode} [no ucinewgame]")
         lastGameStatus = "Resumed game (${moveList.size} plies)"
         emitStatus()
         return true
@@ -2026,7 +2026,6 @@ class ScreenBoardTracker(
         pendingResult = null
         if (gameOver && gameOverByText && !gameEndedOnBoard) {
             // F8: a legal move after a result read from the screen: the game was not over.
-            moods.ended(null, System.currentTimeMillis())
             gameOver = false
             gameOverByText = false
             if (resultLoggedForCurrentGame) {
@@ -2042,7 +2041,6 @@ class ScreenBoardTracker(
     private fun playGoesOnAfterResignation() {
         if (!gameResigned) return
         gameResigned = false
-        moods.ended(null, System.currentTimeMillis())
         UciLogger.log("RESIGNATION_PLAYED_ON plies=${moveList.size}")
     }
 
@@ -2059,7 +2057,6 @@ class ScreenBoardTracker(
             lastLostSnapshot = null
         }
         mostPlies = maxOf(mostPlies, moveList.size)
-        moods.touch(System.currentTimeMillis())
     }
 
     private fun buildSavedState(): SavedGameState {

@@ -2,24 +2,14 @@ package com.chess.overlay
 
 import android.content.Context
 
-enum class MoodfishMode(val uciValue: String) {
-    CALM("Calm"),
-    PERSISTENT("Persistent");
-
-    companion object {
-        val DEFAULT = CALM
-
-        fun fromValue(v: String?): MoodfishMode {
-            return entries.firstOrNull { it.uciValue.equals(v, ignoreCase = true) } ?: DEFAULT
-        }
-    }
-}
-
 data class EngineConfig(
     val elo: Int = LEVEL_PRESETS[0],
     val fullPower: Boolean = false,
-    val mode: MoodfishMode = MoodfishMode.CALM
+    /** The user's choices among the engine's own settings, by name; only those he ever changed. See [AppContract]. */
+    val settings: Map<String, String> = emptyMap()
 ) {
+    val mode: String get() = settings["Mode"] ?: "Calm"
+
     fun clamped(): EngineConfig {
         val cElo = elo.coerceIn(MIN_ELO, MAX_ELO)
         val stepped = MIN_ELO + (((cElo - MIN_ELO) + 25) / 50) * 50
@@ -65,27 +55,48 @@ object PreferencesManager {
     private const val PREFS_NAME = "chess_overlay_prefs"
     private const val KEY_ELO = "moodfish_elo"
     private const val KEY_FULL_POWER = "moodfish_full_power"
-    private const val KEY_MODE = "moodfish_mode"
     private const val KEY_AI_CHIP = "moodfish_ai_chip"
-    private const val KEY_NEW_BRAIN = "moodfish_new_brain"
-    private const val KEY_MOODS = "moodfish_moods"
+    private const val KEY_TAKEN_OVER = "settings_from_1_6"
+    private const val SETTING = "engine_setting:"
+
+    /** The engine's settings as he chose them. The first call takes over what 1.6 had kept. */
+    private fun engineSettings(prefs: android.content.SharedPreferences): Map<String, String> {
+        val all = prefs.all
+        if (all[KEY_TAKEN_OVER] != true) {
+            val from16 = AppContract.settingsFrom16(all).filterKeys { "$SETTING$it" !in all }
+            val edit = prefs.edit()
+            for ((name, value) in from16) edit.putString("$SETTING$name", value)
+            edit.putBoolean(KEY_TAKEN_OVER, true).apply()
+            return engineSettingsIn(all) + from16
+        }
+        return engineSettingsIn(all)
+    }
+
+    private fun engineSettingsIn(all: Map<String, *>): Map<String, String> =
+        all.entries.filter { it.key.startsWith(SETTING) && it.value is String }.associate { it.key.removePrefix(SETTING) to it.value as String }
+
+    fun setEngineSetting(context: Context, name: String, value: String) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        engineSettings(prefs)
+        prefs.edit().putString("$SETTING$name", value).apply()
+    }
 
     fun getPendingConfig(context: Context): EngineConfig {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return EngineConfig(
             elo = prefs.getInt(KEY_ELO, EngineConfig.LEVEL_PRESETS[0]),
             fullPower = prefs.getBoolean(KEY_FULL_POWER, false),
-            mode = MoodfishMode.fromValue(prefs.getString(KEY_MODE, MoodfishMode.CALM.uciValue))
+            settings = engineSettings(prefs)
         ).clamped()
     }
 
+    /** Keeps the level and Full power; the engine's settings go through [setEngineSetting]. */
     fun setPendingConfig(context: Context, config: EngineConfig): EngineConfig {
         val norm = config.clamped()
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putInt(KEY_ELO, norm.elo)
             .putBoolean(KEY_FULL_POWER, norm.fullPower)
-            .putString(KEY_MODE, norm.mode.uciValue)
             .apply()
         return norm
     }
@@ -99,32 +110,6 @@ object PreferencesManager {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_AI_CHIP, enabled)
-            .apply()
-    }
-
-    /** The new human brain is wanted (default); it plays only where it is installed, see [NewBrain]. */
-    fun isNewBrainWanted(context: Context): Boolean {
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(KEY_NEW_BRAIN, true)
-    }
-
-    fun setNewBrainWanted(context: Context, wanted: Boolean) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_NEW_BRAIN, wanted)
-            .apply()
-    }
-
-    /** Moods are on unless switched off (see [Moods]). The mood itself is never stored. */
-    fun areMoodsOn(context: Context): Boolean {
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(KEY_MOODS, true)
-    }
-
-    fun setMoodsOn(context: Context, on: Boolean) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_MOODS, on)
             .apply()
     }
 }

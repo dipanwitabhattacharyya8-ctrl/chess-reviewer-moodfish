@@ -110,8 +110,10 @@ object Fixes {
 
     private val GRAPH = ByteArray(200_000) { (it * 31 + it / 977).toByte() }
 
-    /** What the engine was told about moods, and the commands around it. */
-    private fun moodsTold(): List<String> = FakeEngine.trace.map { it.substringAfter(' ') }.filter { it.startsWith("setoption name Mood ") }
+    private fun appLines(): List<String> = FakeEngine.trace.map { it.substringAfter(' ') }.filter { it.startsWith("app ") }
+    private fun keepsTold(): List<String> = appLines().filter { it.startsWith("app restore") }
+    private fun Game.playingNow(): String? = v.get(v.get(v.tracker, "engine")!!, "playing")?.let { v.get(it, "name") as String }
+    private fun Game.engineLog(): List<String> = log().filter { l -> listOf("ERROR", "WARN", "LAUNCH", "ENGINE_", "TIMEOUT", "RETRY", "READY", "RESTART").any { l.startsWith(it) } }.takeLast(8)
 
     /** The app's files that hold a game, a move, a clock or a result. */
     private fun Game.filesWithGames(): List<String> = v.filesDir.walk().filter { it.isFile && !it.path.contains("/lib/") }.filter { f ->
@@ -426,30 +428,67 @@ object Fixes {
             restartAfter("e2e4", "e7e5", "g1f3", "b8c6"); known = trackerMoves()
             userWhite = false; newGame(); boardGone = false; pass(1500); play("e2e4"); pass(1000); waitMove(); pass(400)
         }, check = { filesWithGames().let { if (it.isNotEmpty()) "these files hold a game: $it" else if (known.isNotEmpty()) "the app still has $known" else newGameFound() } }),
-        // Moods: told before each game, again after an engine restart, and the engine's death leaves a fault file without moves.
-        s("MOOD", "told-each-game-and-after-a-restart", blink = true, noBase = "1.3.0 has no moods", prefs = mapOf("moodfish_moods" to true), prepare = { FakeEngine.moreOptions = "option name Mood type string default <empty>\n" }, script = {
-            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); markNow()
-            SimProcessBuilder.last.destroyForcibly(); pass(500); line("g1f3", "b8c6"); waitMove(); pass(400)
-            Thread.sleep(300) // the fault file is written on a real thread
+        // Engine files (LAST-APP.md, section 4): the engine before takes over in the same turn, then the app's own.
+        s("H1", "engine-dies-twice", blink = true, noBase = "2.0.0, new code only", prepare = { FakeEngine.install(it, Installed("bbbbbbb", DyingEngine(7, true, 4)), Installed("aaaaaaa", ThinkingEngine(7, true))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); play("b8c6"); pass(8000); mark = if (shownMove() == null) 1 else 0
+            line("f1c4", "f8c5", "b1c3", "g8f6"); waitMove(); pass(400)
         }, check = {
-            FakeEngine.moreOptions = ""
-            val told = moodsTold()
-            val starts = FakeEngine.trace.map { it.substringAfter(' ') }
-            val faults = v.filesDir.listFiles()!!.filter { it.name.startsWith("fault-") }
+            val gone = File(v.filesDir, "engine/1-bbbbbbb-000000/strikes")
             when {
-                starts.count { it == "uci" } != 2 -> "the engine was not restarted once"
-                starts.drop(starts.lastIndexOf("uci")).let { s -> s.indexOfFirst { it.startsWith("setoption name Mood ") }.let { m -> m < 0 || m > s.indexOfFirst { it.startsWith("go ") } } } -> "the restarted engine was not told the mood before it had to move"
-                told.last() != told[told.size - 2] -> "the restart changed the mood: $told"
-                !told.all { Regex("""setoption name Mood value -?\d+ (9\d|100)""").matches(it) } -> "odd: $told"
-                faults.none { it.readText().contains("ENGINE_ENDED what=died") } -> "no fault file says the engine died: ${faults.map { it.readText().lines().first() }}"
-                filesWithGames().isNotEmpty() -> "these files hold a move: ${filesWithGames()}"
-                trackerMoves() != moves -> "the engine restart lost the game"
+                mark == 1 -> "no arrow 8 s after the engine died twice: ${engineLog()}"
+                playingNow() != "1-aaaaaaa-000000" -> "the engine before doesn't play: ${playingNow()}"
+                !gone.exists() || gone.readText() != "1" -> "the failed engine has no strike"
+                v.get(v.call(v.service, "getCurrentStatus")!!, "standIn") == null -> "the screen doesn't say that another engine plays"
+                keepsTold().isEmpty() || keepsTold().last() != "app restore game" -> "the engine that took over wasn't given what the other one kept: ${keepsTold()}"
+                trackerMoves() != moves -> "the change of engines lost the game"
                 else -> null
             }
         }),
-        s("MOOD", "off-says-nothing", blink = true, noBase = "1.3.0 has no moods", prepare = { FakeEngine.moreOptions = "option name Mood type string default <empty>\n" }, script = {
+        s("H2", "engine-names-another-commit", blink = true, noBase = "2.0.0, new code only", prepare = { FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true), names = "ccccccc"), Installed("aaaaaaa", ThinkingEngine(7, true))) }, script = {
+            pass(3000); line("e2e4", "e7e5"); waitMove(); pass(400)
+        }, check = { if (playingNow() != "1-aaaaaaa-000000") "an engine that isn't the one meant plays: ${playingNow()} ${engineLog()}" else newGameFound() }),
+        s("H3", "engine-hangs-twice", blink = true, noBase = "2.0.0, new code only", prepare = { FakeEngine.install(it, Installed("bbbbbbb", DeafEngine(7, true, 4)), Installed("aaaaaaa", ThinkingEngine(7, true))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); play("b8c6"); pass(6000); shownAt = Sim.now
+            while (shownMove() == null && Sim.now < shownAt + 560_000) pass(1000)
+            markLog = (left(true) / 1000).toInt()
+        }, check = { if (shownMove() == null || markLog < 120) "an engine that hung twice left $markLog s; arrow ${shownMove()}; ${v.timedLog.filter { l -> listOf("TIMEOUT", "RETRY", "LAUNCH", "ENGINE_", "RESTART", "READY").any { l.second.startsWith(it) } }.takeLast(9).map { "${(it.first - shownAt) / 1000}s ${it.second.take(60)}" }}" else if (playingNow() != "1-aaaaaaa-000000") "wrong engine: ${playingNow()}" else null }),
+        s("H4", "engine-says-more-than-the-app-knows", blink = true, noBase = "2.0.0, new code only", prepare = { FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true), alsoSays = "info string app dance 5\ninfo string app\ninfo string app brain perhaps\ninfo string app keep\n")) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)
+        }, check = { if (playingNow() != "1-bbbbbbb-000000") "the engine was given up: ${engineLog()}" else newGameFound() }),
+        s("H5", "kept-over-a-restart-and-a-lock", blink = true, noBase = "2.0.0, new code only", prepare = { FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true))) }, script = {
             pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400)
-        }, check = { FakeEngine.moreOptions = ""; if (moodsTold().isNotEmpty()) "with Moods off the engine was told ${moodsTold()}" else null }),
+            SimProcessBuilder.last.destroyForcibly(); pass(500); line("g1f3", "b8c6"); waitMove(); pass(400)
+            Thread.sleep(300) // the fault file is written on a real thread
+            known = keepsTold(); lockPhone(); awayFor(30_000); startAgain(); pass(3000); waitMove(); pass(400)
+            mark = keepsTold().size // each start begins a new list
+            v.call(v.service, "onDestroy"); v.finish(); awayFor(30_000); startAgain(); pass(5000)
+        }, check = {
+            val faults = v.filesDir.listFiles()!!.filter { it.name.startsWith("fault-") }
+            when {
+                known != listOf("app restore game") -> "after its restart the engine was told $known"
+                mark != 1 -> "after the phone was locked the engine wasn't given its memory back"
+                keepsTold().isNotEmpty() -> "the user stopped the overlay, and the engine still got its memory back"
+                faults.none { it.readText().contains("ENGINE_ENDED what=died") } -> "no fault file says the engine died"
+                filesWithGames().isNotEmpty() -> "these files hold a move: ${filesWithGames()}"
+                else -> null
+            }
+        }),
+        s("H6", "result-and-a-glimpse-of-a-new-game", blink = true, noBase = "2.0.0, new code only", prepare = { FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); known = moves; val mine = left(true); val his = left(false)
+            newGame(); pass(7000); setPosition(known); myMs = mine; oppMs = his; running = true; pass(3000); waitMove(); pass(400)
+            line("f1c4", "f8c5"); waitMove(); mark = appLines().size
+            newGame(); play("f2f3"); play("e7e5"); play("g2g4"); play("d8h4"); newGame(); pass(8000)
+        }, check = {
+            if (newGames() < 2) "the start position started no new game, so this shows nothing" else if (appLines().take(mark) != listOf("app resumed")) "after the glimpse the engine was told ${appLines().take(mark)}" else null
+        }),
+        s("H7", "mate-is-told-before-the-next-game", blink = true, noBase = "2.0.0, new code only", prepare = { FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true))) }, script = {
+            pass(1000); line("f2f3", "e7e5", "g2g4", "d8h4"); pass(5000); newGame(); pass(8000); waitMove()
+        }, check = {
+            val told = FakeEngine.trace.map { it.substringAfter(' ') }.filter { it.startsWith("app result") || it == "ucinewgame" }
+            val seen = v.loader.loadClass("com.chess.overlay.Events").let { c -> (c.getMethod("since", Long::class.java).invoke(c.getField("INSTANCE").get(null), 0L) as List<*>).map { e -> v.get(e!!, "text").toString() } }
+            if (told != listOf("ucinewgame", "app result loss checkmate", "ucinewgame")) "the engine was told $told"
+            else if (seen.any { it.contains("result loss") || it.contains("keep game") }) "the events hold the result" else null
+        }),
         // F25: looking back at an earlier move must not teach an increment.
         s("F25", "look-back-on-my-turn", blink = true, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(6000); play("f1c4"); pass(800); play("f8c5"); pass(600); waitMove(); pass(1500)

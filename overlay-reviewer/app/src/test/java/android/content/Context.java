@@ -27,6 +27,7 @@ public class Context {
     public SharedPreferences getSharedPreferences(String n, int m) {
         final Map<String, Object> p = phone.prefs;
         return new SharedPreferences() {
+            public Map<String, ?> getAll() { return new java.util.HashMap<>(p); }
             public int getInt(String k, int d) { Object v = p.get(k); return v == null ? d : (Integer) v; }
             public boolean getBoolean(String k, boolean d) { Object v = p.get(k); return v == null ? d : (Boolean) v; }
             public String getString(String k, String d) { Object v = p.get(k); return v == null ? d : (String) v; }

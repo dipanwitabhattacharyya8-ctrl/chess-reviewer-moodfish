@@ -7,6 +7,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -43,12 +46,22 @@ class ChessEngine(
     @Volatile
     var onTrouble: ((String) -> Unit)? = null
 
-    /** The mood of the game (see [Moods.Now.uci]); null with the moods off. Goes to the engine with the other options. */
+    /** The newest `app keep` line: the engine's own memory (its mood), given back after a restart. In memory only. */
     @Volatile
-    var mood: String? = null
-    // What this engine process has been told; null when it was never told a mood.
+    var keep: String? = null
+
+    /** What the engine says of itself: whether the new brain plays, and one line about its mood. */
     @Volatile
-    private var moodSent: String? = null
+    var brain: AppContract.FromEngine.Brain? = null
+        private set
+    @Volatile
+    var statusLine: String? = null
+        private set
+
+    /** The engine that was started last; null before the first start. */
+    @Volatile
+    var playing: EngineEntry? = null
+        private set
 
     /** What the engine is doing, and since when: named when it dies or hangs. */
     @Volatile
@@ -65,14 +78,7 @@ class ChessEngine(
 
     private fun sinceStep(): Long = (System.currentTimeMillis() - stepSinceMs).coerceAtLeast(0L)
 
-    /** Whether the engine that runs knows moods; null before it has said so. An engine from before 27 December 2026 doesn't. */
-    val knowsMoods: Boolean?
-        get() = if (advertisedOptions.isEmpty()) null else canonicalOptionName("Mood") != null
-
-
     companion object {
-        const val UCI_TIMEOUT_MS = 60_000L
-        const val INITIAL_READY_TIMEOUT_MS = 120_000L // First readyok waits for Maia-3 to load (up to 2 min)
         const val READY_TIMEOUT_MS = 30_000L
         const val NO_CLOCK_MOVETIME_MS = 3000L
         const val MIN_MOVETIME_MS = 2600L // Never send less than 2600 ms
@@ -88,8 +94,6 @@ class ChessEngine(
             val before = maxOf(MIN_STUCK_TIMEOUT_MS, clockMs + 10_000L)
             return minOf(before, if (clockMs < 60_000L) maxOf(6_000L, clockMs / 2) else clockMs / 3 + 30_000L)
         }
-
-        const val BOARD_DELAY_MS = 2300 // Median SHOW_MOVE->MOVE_USER from owner's real Xiaomi games (n=119, raw 2305 ms, rounded to 50 ms)
     }
 
     private val ioMutex = Mutex()
@@ -121,16 +125,13 @@ class ChessEngine(
     // Which MaiaQnnServer start belongs to this engine (null = none); teardown may only stop its own.
     @Volatile
     private var aiChipOwner: Long? = null
-    // The new human brain plays this engine's human levels (decided once, at the engine's start, like the AI chip).
+    // Whether the running engine was started for the AI chip; the user's settings may ask for the other way at the next game.
     @Volatile
-    private var newBrainOn = false
-    // The engine update (EngineUpdate): whether the running engine was started with it, whether trouble has switched it
-    // off for this object's life (one overlay session), and the moves that came back with it.
-    @Volatile
-    private var updateInUse = false
-    @Volatile
-    private var updateOff = false
-    private var movesWithUpdate = 0
+    private var startedForChip = false
+    private val store = Engines.store(context)
+    private val run = RunFailures()
+    // `app` lines that wait for the engine to be free. A line leaves when the engine has answered it.
+    private val tells = java.util.concurrent.ConcurrentLinkedQueue<String>()
     @Volatile
     var currentState: EngineState = EngineState.NOT_RUNNING
         private set
@@ -171,71 +172,52 @@ class ChessEngine(
         }
     }
 
-    private suspend fun startEngineLocked(config: EngineConfig): Boolean {
+    /** Starts the engine whose turn it is, or keeps the one that runs. Whatever fails to start, the next in the line is tried. */
+    private suspend fun startEngineLocked(config: EngineConfig, tries: ArrayDeque<EngineEntry> = ArrayDeque(store.line(run.lost))): Boolean {
         if (isShuttingDown) return false
         if (process != null && process?.isAlive == true && isEngineReady) {
-            val ok = applyConfigLocked(config, READY_TIMEOUT_MS)
-            if (ok) {
+            if (applyConfigLocked(config, READY_TIMEOUT_MS)) {
                 setState(EngineState.READY)
                 return true
             }
-            noteEngineTrouble()
-            updateTrouble("config")
+            engineFailed("config")
         }
+        while (!isShuttingDown) {
+            val entry = tries.removeFirstOrNull() ?: break
+            if (startOneLocked(config, entry)) return true
+            currentCoroutineContext().ensureActive()
+        }
+        setState(EngineState.NOT_RUNNING)
+        return false
+    }
 
+    private fun wantsAiChip(config: EngineConfig, entry: EngineEntry): Boolean {
+        // The new brain runs on the processor; Maia is only its stand-in then, so the AI chip isn't started for it.
+        val values = Engines.values(context, config, entry)
+        return AppContract.classicBrain(values, values.keys) &&
+            (PreferencesManager.isAiChipEnabled(context) || File(context.filesDir, "enable_ai_chip").exists())
+    }
+
+    private suspend fun startOneLocked(config: EngineConfig, entry: EngineEntry): Boolean {
         // Guarantee at most one Moodfish process tree
         destroyProcessTreeLocked()
         setState(EngineState.LOADING)
-
-        updateInUse = false
+        playing = entry
+        brain = null
         try {
-            val executable = getExecutableFile()
-            if (!executable.exists()) {
-                UciLogger.log("ERROR Moodfish launcher missing at ${executable.absolutePath}")
-                noteEngineTrouble()
-                setState(EngineState.NOT_RUNNING)
-                return false
-            }
-            if (!executable.canExecute()) {
-                executable.setExecutable(true)
-            }
+            val launcher = File(context.applicationInfo.nativeLibraryDir, "libstockfish.so")
+            if (launcher.exists() && !launcher.canExecute()) launcher.setExecutable(true)
 
-            UciLogger.log("LAUNCH ${executable.absolutePath} (config=${config.displayLabel()}, mode=${config.mode.uciValue})")
-            val homeDir = File(context.filesDir, "moodfish_home").apply { mkdirs() }
-            val xdgDataDir = File(homeDir, "data").apply { mkdirs() }
             val pinFlag = File(context.filesDir, "pin_slower_cores").exists()
-            val tasksetMask = if (pinFlag) computeSlowerCoresMask() else null
-            val cmd = if (tasksetMask != null && File("/system/bin/taskset").exists()) {
-                UciLogger.log("TASKSET_PIN mask=$tasksetMask exec=${executable.absolutePath}")
-                listOf("/system/bin/taskset", tasksetMask, executable.absolutePath)
-            } else {
-                listOf(executable.absolutePath)
-            }
-            val pb = ProcessBuilder(cmd)
-            pb.environment()["HOME"] = homeDir.absolutePath
-            pb.environment()["XDG_DATA_HOME"] = xdgDataDir.absolutePath
-            // A newer engine zip in the app's own storage, if this start plays with one.
-            val update = if (updateOff) null else EngineUpdate.inUse(context)
-            updateInUse = update != null
-            if (update != null) {
-                pb.environment()["MOODFISH_ENGINE_ZIP"] = EngineUpdate.file(context).absolutePath
-                UciLogger.log("ENGINE_UPDATE on=true commit=${update.commit}")
-            } else {
-                UciLogger.log("ENGINE_UPDATE on=false")
-            }
-            newBrainOn = NewBrain.isOn(context)
-            if (NewBrain.isInstalled(context)) {
-                pb.environment()["MOODFISH_ALLIE_DIR"] = NewBrain.dir(context).absolutePath
-            }
-            UciLogger.log("NEW_BRAIN on=$newBrainOn installed=${NewBrain.isInstalled(context)}")
-            // The new brain runs on the processor; Maia is only its stand-in then, so the AI chip isn't started for it.
-            val aiChipEnabled = !newBrainOn &&
-                (PreferencesManager.isAiChipEnabled(context) || File(context.filesDir, "enable_ai_chip").exists())
-            if (aiChipEnabled) {
+            val tasksetMask = if (pinFlag && File("/system/bin/taskset").exists()) computeSlowerCoresMask() else null
+            UciLogger.log("LAUNCH ${Engines.label(entry)} (config=${config.displayLabel()}, mode=${config.mode}) brain_there=${Engines.brainThere(context, entry)} taskset=$tasksetMask")
+            var maiaSock: String? = null
+            startedForChip = wantsAiChip(config, entry)
+            if (startedForChip) {
                 val (sockPath, owner) = MaiaQnnServer.startOwned(context)
                 aiChipOwner = owner
+                maiaSock = sockPath
                 if (sockPath != null) {
-                    pb.environment()["MOODFISH_MAIA_SOCK"] = sockPath
                     UciLogger.log("AI_CHIP_ACTIVE sock=$sockPath backend=qnn-htp-fp16 model=maia3-79m")
                 } else {
                     UciLogger.log("AI_CHIP_FALLBACK_CPU model=maia3-79m")
@@ -249,6 +231,9 @@ class ChessEngine(
                 MaiaQnnServer.stop()
                 UciLogger.log("AI_CHIP_OFF backend=cpu model=maia3-79m,maia3-23m-ponder")
             }
+            val launch = Engines.launch(context, entry, maiaSock, tasksetMask)
+            val pb = ProcessBuilder(launch.command)
+            pb.environment().putAll(launch.env)
             pb.redirectErrorStream(true)
             if (abortStartIfShuttingDown("before_launch")) return false
             at("start: launching")
@@ -265,53 +250,55 @@ class ChessEngine(
             reader = inReader
 
             val uciOpts = mutableSetOf<String>()
+            var named: String? = null
             at("start: uci")
             writeLineLocked(outWriter, "uci")
-            val uciOk = readUntilTokenLocked(inReader, UCI_TIMEOUT_MS, "uciok") { trimmed ->
+            val uciOk = readUntilTokenLocked(inReader, entry.spec.limits.startS * 1000L, "uciok") { trimmed ->
                 if (trimmed.startsWith("option name ")) {
                     val after = trimmed.removePrefix("option name ")
                     val typeIdx = after.indexOf(" type ")
                     val optName = (if (typeIdx != -1) after.substring(0, typeIdx) else after).trim()
                     if (optName.isNotEmpty()) uciOpts.add(optName)
                 }
+                if (trimmed.startsWith("info string build ")) named = trimmed.removePrefix("info string build ").substringBefore(' ')
             }
-            if (uciOk) {
-                advertisedOptions = uciOpts
-                UciLogger.log("ADVERTISED_OPTIONS $uciOpts")
-            }
-
             if (!uciOk) {
                 UciLogger.log("ERROR Moodfish uci handshake timed out or EOF")
-                return startFailedLocked(config)
+                return startFailedLocked()
             }
+            // An engine that fell back to other files than the app meant would play unnoticed.
+            if (entry.commit.isNotEmpty() && named != entry.commit) {
+                UciLogger.log("ERROR another engine answered: wanted=${entry.commit} named=$named")
+                return startFailedLocked()
+            }
+            advertisedOptions = uciOpts
+            UciLogger.log("ADVERTISED_OPTIONS $uciOpts")
 
             // Set advertised options ONLY (never touch Skill Level!)
             applyConfigOptionsLocked(outWriter, config)
+            if (entry.spec.speaksApp) AppContract.restoreLine(keep)?.let { writeLineLocked(outWriter, it) }
 
-            // First readyok waits for Maia-3 sidecar to load (allow up to 2 minutes)
+            // First readyok waits for the brain to load
             at("start: loading")
             writeLineLocked(outWriter, "isready")
-            val readyOk = readUntilTokenLocked(inReader, INITIAL_READY_TIMEOUT_MS, "readyok")
-
-            if (readyOk) {
-                if (abortStartIfShuttingDown("after_ready")) return false
-                isEngineReady = true
-                lastAppliedConfig = config
-                Events.add("ENGINE_STARTED knows_moods=$knowsMoods", System.currentTimeMillis() - startedAtMs)
-                at("waiting")
-                if (tasksetMask != null) {
-                    logProcessAffinities(extractPid(proc))
-                }
-                setState(EngineState.READY)
-                UciLogger.log("READY Moodfish initialized (config=${config.displayLabel()}, mode=${config.mode.uciValue})")
-                return true
-            } else {
-                UciLogger.log("ERROR Moodfish initial readyok timed out (>${INITIAL_READY_TIMEOUT_MS}ms) or EOF")
-                return startFailedLocked(config)
+            if (!readUntilTokenLocked(inReader, entry.spec.limits.readyS * 1000L, "readyok")) {
+                UciLogger.log("ERROR Moodfish initial readyok timed out or EOF")
+                return startFailedLocked()
             }
+            if (abortStartIfShuttingDown("after_ready")) return false
+            isEngineReady = true
+            lastAppliedConfig = config
+            Events.add("ENGINE_STARTED engine=${entry.name} commit=${entry.commit} brain=${brain?.state}", System.currentTimeMillis() - startedAtMs)
+            at("waiting")
+            if (tasksetMask != null) {
+                logProcessAffinities(extractPid(proc))
+            }
+            setState(EngineState.READY)
+            UciLogger.log("READY Moodfish initialized (config=${config.displayLabel()}, mode=${config.mode})")
+            return true
         } catch (e: Exception) {
             UciLogger.log("ERROR start failed: ${e.message}")
-            return startFailedLocked(config, cancelled = e is CancellationException)
+            return startFailedLocked(cancelled = e is CancellationException)
         }
     }
 
@@ -319,7 +306,7 @@ class ChessEngine(
      * The engine didn't answer: says whether it died (exit code; 128 and more is a signal, 137 = killed) or hangs, and at
      * which step. Call it before the process tree is taken down.
      */
-    private fun noteEngineTrouble() {
+    private fun engineFailed(what: String) {
         if (isShuttingDown) return
         val p = process
         val end = when {
@@ -331,34 +318,25 @@ class ChessEngine(
             }
             else -> "what=hung"
         }
-        val line = "ENGINE_ENDED $end step=[$step] update=$updateInUse"
+        val line = "ENGINE_ENDED $end step=[$step] at=$what engine=${playing?.name}"
         Events.add(line, sinceStep())
         onTrouble?.invoke(line)
+        val name = playing?.name ?: return
+        if (run.failed(name)) UciLogger.log("ENGINE_LOST_FOR_THIS_RUN engine=$name strikes=${store.strike(name)}")
     }
 
-    /** A failed start. With a newer engine zip, the app's own engine is started instead, once. */
-    private suspend fun startFailedLocked(config: EngineConfig, cancelled: Boolean = false): Boolean {
-        if (!cancelled) noteEngineTrouble()
+    private fun startFailedLocked(cancelled: Boolean = false): Boolean {
+        if (!cancelled) engineFailed("start")
         destroyProcessTreeLocked()
-        if (updateInUse && !cancelled && !isShuttingDown) {
-            updateTrouble("start")
-            return startEngineLocked(config)
-        }
-        setState(EngineState.NOT_RUNNING)
         return false
     }
 
-    /** Trouble with the engine update in use: the app's own engine from now on, and a strike; the third puts it aside. */
-    private fun updateTrouble(what: String) {
-        if (!updateInUse || isShuttingDown) return
-        updateInUse = false
-        updateOff = true
-        val strikes = EngineUpdate.strike(EngineUpdate.dir(context))
-        UciLogger.log("ENGINE_UPDATE_TROUBLE what=$what strikes=$strikes")
-        if (strikes >= 3) {
-            EngineUpdate.reject(context)
-            UciLogger.log("ENGINE_UPDATE_REJECTED")
-        }
+    /** One plain sentence when another engine than the wanted one plays; null otherwise. */
+    fun standIn(): String? {
+        val lost = run.lost
+        if (lost.isEmpty()) return null
+        val now = playing ?: return null
+        return if (now.name in lost) null else "The newer engine failed twice, so ${Engines.title(now)} plays now."
     }
 
     private fun abortStartIfShuttingDown(stage: String): Boolean {
@@ -367,11 +345,6 @@ class ChessEngine(
         destroyProcessTreeLocked()
         setState(EngineState.NOT_RUNNING)
         return true
-    }
-
-    private fun getExecutableFile(): File {
-        val nativeDir = File(context.applicationInfo.nativeLibraryDir)
-        return File(nativeDir, "libstockfish.so")
     }
 
     /**
@@ -410,39 +383,51 @@ class ChessEngine(
         return advertisedOptions.firstOrNull { it.equals(name, ignoreCase = true) }
     }
 
-    /**
-     * Per Moodfish spec:
-     * - Limited: UCI_LimitStrength true, then UCI_Elo <number>
-     * - Full power: UCI_LimitStrength false
-     * - Brain: Allie (the new human brain) or Classic; offered only where the new brain is installed
-     * - Mode: Calm (default) or Persistent; no effect with Brain Allie
-     * - Board Delay: real hand + detection time (ms), subtracted from wait only
-     * - Mood: this game's Elo against the level and share of the thinking time, from [Moods]; not with full power
-     * - NEVER touch Skill Level
-     */
+    /** The level, the user's choices among the engine's own settings, and Board Delay; only what the engine offers. */
     private fun applyConfigOptionsLocked(out: OutputStreamWriter, config: EngineConfig) {
-        val limitOpt = canonicalOptionName("UCI_LimitStrength")
-        val eloOpt = canonicalOptionName("UCI_Elo")
-        val brainOpt = canonicalOptionName("Brain")
-        val modeOpt = canonicalOptionName("Mode")
-        val boardDelayOpt = canonicalOptionName("Board Delay")
-
-        if (config.fullPower) {
-            limitOpt?.let { writeLineLocked(out, "setoption name $it value false") }
-        } else {
-            limitOpt?.let { writeLineLocked(out, "setoption name $it value true") }
-            eloOpt?.let { writeLineLocked(out, "setoption name $it value ${config.elo}") }
-        }
-        brainOpt?.let { writeLineLocked(out, "setoption name $it value ${if (newBrainOn) "Allie" else "Classic"}") }
-        modeOpt?.let { writeLineLocked(out, "setoption name $it value ${config.mode.uciValue}") }
-        boardDelayOpt?.let { writeLineLocked(out, "setoption name $it value ${BOARD_DELAY_MS.coerceIn(0, 5000)}") }
-        // Nothing is said about moods to an engine that was never told one: with Moods off it gets the same commands as before.
-        val moodNow = if (config.fullPower) null else mood
-        if (moodNow != moodSent) {
-            canonicalOptionName("Mood")?.let { writeLineLocked(out, "setoption name $it value ${moodNow ?: "<empty>"}") }
-            moodSent = moodNow
-        }
+        val entry = playing ?: return
+        for (line in Engines.options(context, entry, config, advertisedOptions)) writeLineLocked(out, line)
         lastAppliedConfig = config
+    }
+
+    private fun hearFromEngine(line: String) {
+        when (val said = AppContract.read(line) ?: return) {
+            is AppContract.FromEngine.Brain -> {
+                if (brain?.state != said.state) Events.add("BRAIN ${said.state} why=[${said.reason}]")
+                brain = said
+            }
+            is AppContract.FromEngine.Status -> statusLine = said.text.ifEmpty { null }
+            is AppContract.FromEngine.Keep -> keep = said.text
+        }
+    }
+
+    /**
+     * Tells the engine something about the game (`app result`, `app resumed`). It waits for a running search, and goes
+     * out before the next new game or move.
+     */
+    fun tell(line: String) {
+        tells.add(line)
+        engineScope.launch {
+            ioMutex.withLock {
+                if (isEngineReady && process?.isAlive == true && !isShuttingDown) tellLocked()
+            }
+            onStateChanged?.invoke(currentState)
+        }
+    }
+
+    private suspend fun tellLocked(): Boolean {
+        if (playing?.spec?.speaksApp != true) {
+            tells.clear()
+            return true
+        }
+        while (true) {
+            val line = tells.peek() ?: return true
+            val w = writer ?: return false
+            val r = reader ?: return false
+            writeLineLocked(w, line)
+            if (!drainReadyOkLocked(w, r, READY_TIMEOUT_MS)) return false
+            tells.poll()
+        }
     }
 
     /**
@@ -462,6 +447,7 @@ class ChessEngine(
                     val trimmed = line.trim()
                     if (trimmed.isNotEmpty()) {
                         UciLogger.log("<<< $trimmed")
+                        hearFromEngine(trimmed)
                         onLine?.invoke(trimmed)
                     }
                     if (trimmed == token) return@async true
@@ -494,7 +480,7 @@ class ChessEngine(
     }
 
     private fun isApplied(config: EngineConfig): Boolean =
-        lastAppliedConfig == config && moodSent == (if (config.fullPower) null else mood)
+        lastAppliedConfig == config
 
     private suspend fun applyConfigLocked(config: EngineConfig, timeoutMs: Long): Boolean {
         if (isApplied(config)) return true
@@ -505,44 +491,55 @@ class ChessEngine(
         return drainReadyOkLocked(w, r, timeoutMs).also { if (it) at("waiting") }
     }
 
+    /** Sends `ucinewgame`, once per real new game. An engine that fails here is replaced like one that fails at a move. */
     suspend fun newGame(config: EngineConfig): Boolean = withContext(Dispatchers.IO) {
         isShuttingDown = false
         ioMutex.withLock {
-            if (isShuttingDown) return@withLock false
-            if (!isEngineReady || process?.isAlive != true) {
-                if (!startEngineLocked(config)) return@withLock false
-            }
-            try {
-                val w = writer ?: return@withLock false
-                val r = reader ?: return@withLock false
-                at("new game")
-                applyConfigOptionsLocked(w, config)
-                writeLineLocked(w, "ucinewgame")
-                val ok = drainReadyOkLocked(w, r, READY_TIMEOUT_MS)
-                if (!ok) {
-                    if (isShuttingDown) return@withLock false
-                    UciLogger.log("WARN newGame timed out/EOF; restarting")
-                    noteEngineTrouble()
-                    updateTrouble("newgame")
-                    setState(EngineState.RESTARTING)
+            val tries = ArrayDeque(store.line(run.lost))
+            if (isEngineReady && process?.isAlive == true) {
+                if (playing?.let { wantsAiChip(config, it) != startedForChip } == true) {
+                    // The AI chip's server is chosen at an engine's start, so a change of the brain needs a new one.
+                    UciLogger.log("ENGINE_RESTART why=brain_or_chip_changed")
+                    tellLocked()
                     destroyProcessTreeLocked()
-                    return@withLock startEngineLocked(config)
+                } else {
+                    tries.removeFirstOrNull() // it is the one that runs
                 }
-                Events.add("NEW_GAME_READY", sinceStep())
-                at("waiting")
-                setState(EngineState.READY)
-                true
-            } catch (e: Exception) {
-                if (isShuttingDown) return@withLock false
-                UciLogger.log("WARN newGame error: ${e.message}; restarting")
-                if (e !is CancellationException) {
-                    noteEngineTrouble()
-                    updateTrouble("newgame")
+            } else if (process != null) {
+                engineFailed("dead")
+            }
+            while (!isShuttingDown) {
+                if (!isEngineReady || process?.isAlive != true) {
+                    if (!startEngineLocked(config, tries)) return@withLock false
                 }
+                val ok = try {
+                    val w = writer
+                    val r = reader
+                    if (w == null || r == null || !tellLocked()) false else {
+                        at("new game")
+                        applyConfigOptionsLocked(w, config)
+                        writeLineLocked(w, "ucinewgame")
+                        drainReadyOkLocked(w, r, READY_TIMEOUT_MS)
+                    }
+                } catch (e: CancellationException) {
+                    destroyProcessTreeLocked()
+                    throw e
+                } catch (e: Exception) {
+                    UciLogger.log("WARN newGame error: ${e.message}")
+                    false
+                }
+                if (ok) {
+                    Events.add("NEW_GAME_READY", sinceStep())
+                    at("waiting")
+                    setState(EngineState.READY)
+                    return@withLock true
+                }
+                if (isShuttingDown) break
+                engineFailed("newgame")
                 setState(EngineState.RESTARTING)
                 destroyProcessTreeLocked()
-                startEngineLocked(config)
             }
+            false
         }
     }
 
@@ -567,18 +564,23 @@ class ChessEngine(
             val effectiveTimeout = timeoutMs.coerceAtLeast(MIN_STUCK_TIMEOUT_MS)
 
             var activeClockArgs = clockArgs
-            for (attempt in 1..2) {
+            // One turn may try the current engine twice, then the one before, then the app's own.
+            val tries = ArrayDeque(store.line(run.lost))
+            var attempt = 0
+            while (true) {
+                attempt++
                 if (shouldAbort() || isShuttingDown) {
                     if (isShuttingDown) setState(EngineState.NOT_RUNNING)
                     return@withLock null
                 }
 
                 // On retry after timeout/EOF, adjust clock for elapsed wall time and skip if < 3 s left (fixes CHECK.md A5)
-                if (attempt == 2 && activeClockArgs != null) {
-                    val elapsedMs = (System.currentTimeMillis() - activeClockArgs.readAtMs).coerceAtLeast(0L)
-                    val adjusted = activeClockArgs.remainingAfterElapsed(elapsedMs)
+                // Always from the reading itself, or a third try would take the same time off twice.
+                if (attempt > 1 && clockArgs != null) {
+                    val elapsedMs = (System.currentTimeMillis() - clockArgs.readAtMs).coerceAtLeast(0L)
+                    val adjusted = clockArgs.remainingAfterElapsed(elapsedMs)
                     if (adjusted == null) {
-                        UciLogger.log("RETRY_SKIPPED_LOW_CLOCK elapsed=${elapsedMs}ms origActual=${activeClockArgs.myActualClockMs}ms")
+                        UciLogger.log("RETRY_SKIPPED_LOW_CLOCK elapsed=${elapsedMs}ms origActual=${clockArgs.myActualClockMs}ms")
                         setState(EngineState.NOT_RUNNING)
                         return@withLock null
                     }
@@ -588,23 +590,33 @@ class ChessEngine(
 
                 if (!isEngineReady || process?.isAlive != true) {
                     if (process != null) {
-                        noteEngineTrouble()
-                        updateTrouble("dead")
+                        engineFailed("dead")
+                        if (attempt == 1) {
+                            tries.clear()
+                            tries.addAll(store.line(run.lost))
+                        }
                     }
                     setState(EngineState.RESTARTING)
-                    if (!startEngineLocked(config)) {
+                    if (attempt > 1 && tries.isEmpty()) break
+                    if (!startEngineLocked(config, tries)) {
                         setState(EngineState.NOT_RUNNING)
                         return@withLock null
                     }
-                } else if (!isApplied(config)) {
-                    val ok = applyConfigLocked(config, READY_TIMEOUT_MS)
-                    if (!ok) {
-                        noteEngineTrouble()
-                        updateTrouble("config")
+                } else {
+                    // The engine that runs is the first in the line.
+                    if (attempt == 1) tries.removeFirstOrNull()
+                    if (!isApplied(config) && !applyConfigLocked(config, READY_TIMEOUT_MS)) {
+                        engineFailed("config")
                         setState(EngineState.RESTARTING)
                         destroyProcessTreeLocked()
                         continue
                     }
+                }
+                if (!tellLocked()) {
+                    engineFailed("tell")
+                    setState(EngineState.RESTARTING)
+                    destroyProcessTreeLocked()
+                    continue
                 }
 
                 if (shouldAbort() || isShuttingDown) return@withLock null
@@ -624,6 +636,7 @@ class ChessEngine(
                 val r = reader
                 if (w == null || r == null) {
                     setState(EngineState.RESTARTING)
+                    destroyProcessTreeLocked()
                     continue
                 }
 
@@ -643,8 +656,8 @@ class ChessEngine(
                             return@withLock null
                         }
                         UciLogger.log("WARN pre-go readyok drain failed/timed out after ${preDrainTimeout}ms; restarting")
-                        noteEngineTrouble()
-                        updateTrouble("ready")
+                        engineFailed("ready")
+                        
                         setState(EngineState.RESTARTING)
                         destroyProcessTreeLocked()
                         continue
@@ -713,9 +726,9 @@ class ChessEngine(
                             return@withLock null
                         }
                         UciLogger.log("TIMEOUT/EOF after ${System.currentTimeMillis() - sentAtMs}ms of ${attemptTimeout}ms (attempt=$attempt, clock=${activeClockArgs != null}); restarting Moodfish")
-                        noteEngineTrouble()
+                        engineFailed("move")
                         deferred.cancel()
-                        updateTrouble("move")
+                        
                         setState(EngineState.RESTARTING)
                         destroyProcessTreeLocked()
                         null
@@ -726,8 +739,8 @@ class ChessEngine(
                         val drained = drainReadyOkLocked(w, r, READY_TIMEOUT_MS)
                         if (!drained) {
                             UciLogger.log("WARN post-bestmove readyok drain failed/timed out; restarting")
-                            noteEngineTrouble()
-                            updateTrouble("ready")
+                            engineFailed("ready")
+                            
                             destroyProcessTreeLocked()
                             if (shouldAbort()) {
                                 UciLogger.log("DISCARD_STOPPED_BESTMOVE ${result.bestMoveUci}")
@@ -757,8 +770,8 @@ class ChessEngine(
                     }
                     UciLogger.log("ERROR search attempt=$attempt failed: ${e.message}")
                     if (e !is CancellationException) {
-                        noteEngineTrouble()
-                        updateTrouble("search")
+                        engineFailed("search")
+                        
                     }
                     setState(EngineState.RESTARTING)
                     destroyProcessTreeLocked()
@@ -766,7 +779,7 @@ class ChessEngine(
                 }
 
                 if (res != null) {
-                    if (updateInUse && ++movesWithUpdate == 20) EngineUpdate.clean(EngineUpdate.dir(context))
+                    playing?.let { if (run.moved(it.name)) store.clearStrikes(it.name) }
                     setState(EngineState.READY)
                     // If board changed while waiting (stop was sent), discard result immediately so next queued go runs
                     if (shouldAbort()) {
@@ -776,22 +789,18 @@ class ChessEngine(
                     return@withLock res
                 }
 
-                if (attempt == 1 && !isShuttingDown && !shouldAbort()) {
+                if (!isShuttingDown && !shouldAbort()) {
                     // Check remaining clock BEFORE paying the 2.7–4.6 s engine restart cost (CHECK.md A5)
-                    if (activeClockArgs != null) {
-                        val elapsedBeforeRestart = (System.currentTimeMillis() - activeClockArgs.readAtMs).coerceAtLeast(0L)
-                        if (activeClockArgs.remainingAfterElapsed(elapsedBeforeRestart) == null) {
-                            UciLogger.log("RETRY_SKIPPED_LOW_CLOCK elapsed=${elapsedBeforeRestart}ms origActual=${activeClockArgs.myActualClockMs}ms stage=before_restart")
+                    if (clockArgs != null) {
+                        val elapsedBeforeRestart = (System.currentTimeMillis() - clockArgs.readAtMs).coerceAtLeast(0L)
+                        if (clockArgs.remainingAfterElapsed(elapsedBeforeRestart) == null) {
+                            UciLogger.log("RETRY_SKIPPED_LOW_CLOCK elapsed=${elapsedBeforeRestart}ms origActual=${clockArgs.myActualClockMs}ms stage=before_restart")
                             setState(EngineState.NOT_RUNNING)
                             return@withLock null
                         }
                     }
                     // Never send ucinewgame on restart/resume so Moodfish does not count an extra game
-                    UciLogger.log("RESTART_RETRY resending config=${config.displayLabel()} mode=${config.mode.uciValue} + full moves (${movesUci.size} plies) [no ucinewgame]")
-                    if (!startEngineLocked(config)) {
-                        setState(EngineState.NOT_RUNNING)
-                        return@withLock null
-                    }
+                    if (tries.isNotEmpty()) UciLogger.log("RESTART_RETRY resending config=${config.displayLabel()} mode=${config.mode} + full moves (${movesUci.size} plies) [no ucinewgame]")
                 }
             }
             setState(EngineState.NOT_RUNNING)
@@ -810,6 +819,7 @@ class ChessEngine(
             val trimmed = line.trim()
             if (trimmed.isEmpty()) continue
             UciLogger.log("<<< $trimmed")
+            hearFromEngine(trimmed)
             // A helper of the engine (Allie, Stockfish) failed and the engine plays on without it: worth a fault file too.
             if (trimmed.startsWith("info string Allie: ") && trimmed.endsWith("(today's engine plays instead)")) onTrouble?.invoke("ENGINE_HELPER_FAILED what=allie step=[$step]")
 
@@ -922,7 +932,6 @@ class ChessEngine(
             pendingReadyDrain = false
             lastAppliedConfig = null
             advertisedOptions = emptySet()
-            moodSent = null
 
             proc = process
             out = writer
@@ -996,7 +1005,9 @@ class ChessEngine(
     fun processes(): List<Triple<String, Int, Long>> {
         val root = extractPid(process) ?: return emptyList()
         return (listOf(root) + collectDescendantPids(root)).map { pid ->
-            val name = try { File("/proc/$pid/cmdline").readText().substringBefore('\u0000').substringAfterLast('/') } catch (_: Exception) { "?" }
+            val name = try { File("/proc/$pid/cmdline").readText().split('\u0000').filter { it.isNotEmpty() }
+                // Started by the linker, a program is the linker's first argument.
+                .let { if (it.size > 1 && it[0].endsWith("/linker64")) it[1] else it.firstOrNull() ?: "?" }.substringAfterLast('/') } catch (_: Exception) { "?" }
             val rss = try {
                 File("/proc/$pid/status").readLines().firstOrNull { it.startsWith("VmRSS:") }?.filter { it.isDigit() }?.toLongOrNull() ?: 0L
             } catch (_: Exception) { 0L }
@@ -1008,7 +1019,7 @@ class ChessEngine(
 
     fun stepSeconds(): Long = sinceStep() / 1000
 
-    fun playsWithUpdate(): Boolean = updateInUse
+    fun playsWithUpdate(): Boolean = playing?.dir != null
 
     private fun extractPid(proc: Process?): Int? {
         if (proc == null) return null

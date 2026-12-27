@@ -247,6 +247,14 @@ object AppContract {
     fun resultLine(outcome: Outcome, reason: String): String =
         "app result ${outcome.word} ${if (reason in REASONS) reason else "unknown"}"
 
+    /** The word for what the app calls the end of a game. */
+    fun reason(endedBy: String): String = when (val e = endedBy.lowercase()) {
+        "time out" -> "time"
+        "abandonment" -> "abandoned"
+        "insufficient material" -> "material"
+        else -> e.takeIf { it in REASONS } ?: "unknown"
+    }
+
     const val NO_RESULT = "app result none"
     const val RESUMED = "app resumed"
 
@@ -272,7 +280,7 @@ object AppContract {
      */
     fun settingsFrom16(prefs: Map<String, Any?>): Map<String, String> {
         val kept = LinkedHashMap<String, String>()
-        (prefs["moodfish_mode"] as? String)?.let { kept["Mode"] = MoodfishMode.fromValue(it).uciValue }
+        (prefs["moodfish_mode"] as? String)?.let { kept["Mode"] = if (it.equals("Persistent", true)) "Persistent" else "Calm" }
         if (prefs["moodfish_new_brain"] == false) kept["Brain"] = "Classic"
         (prefs["moodfish_moods"] as? Boolean)?.let { kept["Moods"] = it.toString() }
         return kept

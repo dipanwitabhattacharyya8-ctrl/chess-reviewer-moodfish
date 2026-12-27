@@ -68,16 +68,43 @@ class DyingEngine(seed: Long, quick: Boolean, private val plies: Int) : EngineSc
     }
 }
 
-class FakeEngine : Process() {
+/** An engine file on the replay's phone: what it names as its commit, how it plays, and what it says besides. */
+class Installed(val commit: String, val script: EngineScript, val names: String = commit, val alsoSays: String = "")
+
+class FakeEngine(env: Map<String, String> = emptyMap()) : Process() {
     companion object {
         lateinit var script: EngineScript
         val trace = mutableListOf<String>()
-        /** Set by a test for an engine that knows moods. */
-        var moreOptions = ""
+        /** The engines in files/engine, for the tests of the store; see [install]. They speak "app 1", the app's own doesn't. */
+        var installed: Map<String, Installed> = emptyMap()
+
+        /** Puts engines into files/engine as the installer leaves them: the first is the current one, the second the previous. */
+        fun install(files: java.io.File, vararg engines: Installed) {
+            installed = engines.associateBy { it.commit }
+            val root = java.io.File(files, "engine").apply { mkdirs() }
+            for (e in engines) {
+                val dir = java.io.File(root, "1-${e.commit}-000000").apply { mkdirs() }
+                val zip = java.io.File(dir, "engine.zip")
+                java.util.zip.ZipOutputStream(zip.outputStream()).use { z ->
+                    z.putNextEntry(java.util.zip.ZipEntry("APP.json"))
+                    z.write("""{"app": 1, "name": "Engine ${e.commit}", "options": [], "limits": {}}""".toByteArray())
+                    z.closeEntry()
+                }
+                java.io.File(dir, "manifest.json").writeText("""{"moodfish": "engine", "format": 1, "app": 1, "commit": "${e.commit}", "at": 1, "name": "Engine ${e.commit}", "files": {"engine.zip": [${zip.length()}, "00"]}}""")
+            }
+            java.io.File(root, "current").writeText("1-${engines[0].commit}-000000\n")
+            java.io.File(root, "previous").writeText(engines.getOrNull(1)?.let { "1-${it.commit}-000000\n" } ?: "own\n")
+        }
         const val OPTIONS = "id name Moodfish\noption name UCI_LimitStrength type check default true\n" +
             "option name UCI_Elo type spin default 1500 min 400 max 3000\noption name Mode type combo default Calm var Calm var Persistent\n" +
             "option name Board Delay type spin default 0 min 0 max 5000\nuciok\n"
     }
+
+    /** null: the app's own engine. */
+    private val me: Installed? = env["MOODFISH_UPDATE_DIR"]?.let { dir -> installed.values.first { dir.contains("-${it.commit}-") } }
+    private val play: EngineScript get() = me?.script ?: script
+    /** What this engine remembers of the sitting, and gives the app to keep. */
+    private var memory = ""
 
     private val pending = ArrayDeque<Byte>()
     private var waiter: Sim.Worker? = null
@@ -125,12 +152,22 @@ class FakeEngine : Process() {
 
     private fun command(c: String) {
         trace.add("${Sim.now} $c")
+        if (me != null) {
+            when {
+                c == "uci" -> { say("info string build ${me.names} of 2026-12-28\n" + OPTIONS); return }
+                c == "ucinewgame" -> memory += " game"
+                c == "app resumed" -> memory = memory.removeSuffix(" game")
+                c.startsWith("app result ") -> memory += " " + c.split(" ")[2]
+                c.startsWith("app restore ") -> memory = " " + c.removePrefix("app restore ").trim()
+                c == "isready" -> { say("info string app brain missing\ninfo string app status after$memory\n" + me.alsoSays + (if (memory.isBlank()) "" else "info string app keep$memory\n") + "readyok\n"); return }
+            }
+        }
         when {
-            c == "uci" -> say(moreOptions + OPTIONS)
+            c == "uci" -> say(OPTIONS)
             c == "isready" -> say("readyok\n")
             c.startsWith("position ") -> position = c
             c.startsWith("go ") -> {
-                val replies = script.onGo(position, c)
+                val replies = play.onGo(position, c)
                 searchBest = replies.last().second
                 for ((d, text) in replies) {
                     val r = Runnable {
