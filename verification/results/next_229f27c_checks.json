@@ -1,0 +1,568 @@
+{
+  "serial": "9ee21517",
+  "at": "2026-12-27T14:38:59+0530",
+  "build": "229f27c",
+  "orig_low_power": "1",
+  "restored_low_power": "1",
+  "battery_before_c": 28.8,
+  "battery_after_c": 29.2,
+  "passed_all": true,
+  "step2_start_time": {
+    "ok": true,
+    "fail": null,
+    "completed": 20,
+    "min_s": 2.4343,
+    "med_s": 2.5225,
+    "max_s": 7.9735,
+    "build_seen": "info string build 229f27c of 2026-12-27",
+    "unique_builds": [
+      "info string build 229f27c of 2026-12-27"
+    ],
+    "times_s": [
+      7.9735,
+      7.1805,
+      3.1688,
+      3.2233,
+      2.7395,
+      2.848,
+      2.6962,
+      2.5281,
+      2.5797,
+      2.4346,
+      2.4844,
+      2.4558,
+      2.4343,
+      2.568,
+      2.4667,
+      2.4384,
+      2.5168,
+      2.4811,
+      2.4814,
+      2.4882
+    ]
+  },
+  "step3_meminfo": {
+    "ok": true,
+    "build_seen": "info string build 229f27c of 2026-12-27",
+    "total_pss_kb": 642850,
+    "total_pss_mb": 627.78,
+    "total_private_dirty_kb": 348880,
+    "by_name_mb": {
+      "libstockfish.so": 75.17,
+      "libsf19_": 298.54,
+      "liballie_sidecar": 254.07
+    },
+    "per_proc": {
+      "libstockfish.so:4075": {
+        "pid": 4075,
+        "name": "libstockfish.so",
+        "args": "libstockfish.so",
+        "total_pss_kb": 76971,
+        "total_pss_mb": 75.17,
+        "private_dirty_kb": 30156,
+        "smaps_pss_kb": 76976
+      },
+      "libsf19_:4137": {
+        "pid": 4137,
+        "name": "libsf19_",
+        "args": "libsf19_dotprod.so",
+        "total_pss_kb": 160578,
+        "total_pss_mb": 156.81,
+        "private_dirty_kb": 160000,
+        "smaps_pss_kb": 160583
+      },
+      "libsf19_:4148": {
+        "pid": 4148,
+        "name": "libsf19_",
+        "args": "libsf19_dotprod.so",
+        "total_pss_kb": 145131,
+        "total_pss_mb": 141.73,
+        "private_dirty_kb": 144588,
+        "smaps_pss_kb": 145135
+      },
+      "liballie_sidecar:4210": {
+        "pid": 4210,
+        "name": "liballie_sidecar",
+        "args": "liballie_sidecar.so --model /data/user/0/com.chess.overlay/files/allie --threads",
+        "total_pss_kb": 260170,
+        "total_pss_mb": 254.07,
+        "private_dirty_kb": 14136,
+        "smaps_pss_kb": 260175
+      }
+    }
+  },
+  "step4_takeover": {
+    "ok": true,
+    "plain_60s": {
+      "ok": true,
+      "move": "b2b3",
+      "wall_s": 0.325,
+      "back_next_game": true,
+      "old_brain_gone_again": true,
+      "old_brain_gone_after_s": 2.5
+    },
+    "spy_60s": [
+      {
+        "ok": true,
+        "seed": 1,
+        "clock_ms": 60000,
+        "move": "b2b3",
+        "wall_s": 0.318,
+        "think_cell": "opening-mid",
+        "think_ms": 481,
+        "zeitnot_active": false
+      },
+      {
+        "ok": true,
+        "seed": 2,
+        "clock_ms": 60000,
+        "move": "e1e2",
+        "wall_s": 0.36,
+        "think_cell": "opening-mid",
+        "think_ms": 535,
+        "zeitnot_active": false
+      },
+      {
+        "ok": true,
+        "seed": 3,
+        "clock_ms": 60000,
+        "move": "d2d4",
+        "wall_s": 0.353,
+        "think_cell": "opening-mid",
+        "think_ms": 1020,
+        "zeitnot_active": false
+      },
+      {
+        "ok": true,
+        "seed": 4,
+        "clock_ms": 60000,
+        "move": "a2a4",
+        "wall_s": 0.382,
+        "think_cell": "opening-mid",
+        "think_ms": 2020,
+        "zeitnot_active": false
+      },
+      {
+        "ok": true,
+        "seed": 5,
+        "clock_ms": 60000,
+        "move": "d2d3",
+        "wall_s": 0.342,
+        "think_cell": "opening-mid",
+        "think_ms": 2161,
+        "zeitnot_active": false
+      },
+      {
+        "ok": true,
+        "seed": 6,
+        "clock_ms": 60000,
+        "move": "a2a3",
+        "wall_s": 0.359,
+        "think_cell": "opening-mid",
+        "think_ms": 1585,
+        "zeitnot_active": false
+      }
+    ],
+    "spy_15s": [
+      {
+        "ok": true,
+        "seed": 1,
+        "clock_ms": 15000,
+        "move": "d1e2",
+        "wall_s": 0.129,
+        "think_cell": "opening-mid",
+        "think_ms": 156,
+        "zeitnot_active": true
+      },
+      {
+        "ok": true,
+        "seed": 2,
+        "clock_ms": 15000,
+        "move": "b2b3",
+        "wall_s": 0.128,
+        "think_cell": "opening-mid",
+        "think_ms": 153,
+        "zeitnot_active": true
+      }
+    ]
+  },
+  "step5_zip_change": {
+    "ok": true,
+    "pid": 7160,
+    "same_pid_all_along": true,
+    "leftover_after": [],
+    "cases": {
+      "a_replaced": {
+        "ok": true,
+        "steps": [
+          {
+            "option": "UCI_Elo value 800",
+            "ok": true,
+            "mv": "d7d5",
+            "same_pid": true,
+            "errs": []
+          },
+          {
+            "option": "Preset value beginner",
+            "ok": true,
+            "mv": "g8f6",
+            "same_pid": true,
+            "errs": []
+          },
+          {
+            "option": "Brain value Classic",
+            "ok": true,
+            "mv": "d7d5",
+            "same_pid": true,
+            "errs": []
+          },
+          {
+            "option": "Brain value Allie",
+            "ok": true,
+            "mv": "e7e5",
+            "same_pid": true,
+            "errs": []
+          }
+        ]
+      },
+      "b_truncated_half": {
+        "ok": true,
+        "steps": [
+          {
+            "option": "UCI_Elo value 800",
+            "ok": true,
+            "mv": "d7d5",
+            "same_pid": true,
+            "errs": []
+          },
+          {
+            "option": "Preset value beginner",
+            "ok": true,
+            "mv": "e7e5",
+            "same_pid": true,
+            "errs": []
+          },
+          {
+            "option": "Brain value Classic",
+            "ok": true,
+            "mv": "d7d5",
+            "same_pid": true,
+            "errs": []
+          },
+          {
+            "option": "Brain value Allie",
+            "ok": true,
+            "mv": "e7e5",
+            "same_pid": true,
+            "errs": []
+          }
+        ]
+      },
+      "c_removed": {
+        "ok": true,
+        "steps": [
+          {
+            "option": "UCI_Elo value 800",
+            "ok": true,
+            "mv": "d7d5",
+            "same_pid": true,
+            "errs": []
+          },
+          {
+            "option": "Preset value beginner",
+            "ok": true,
+            "mv": "e7e5",
+            "same_pid": true,
+            "errs": []
+          },
+          {
+            "option": "Brain value Classic",
+            "ok": true,
+            "mv": "d7d5",
+            "same_pid": true,
+            "errs": []
+          },
+          {
+            "option": "Brain value Allie",
+            "ok": true,
+            "mv": "e7e5",
+            "same_pid": true,
+            "errs": []
+          }
+        ]
+      }
+    }
+  },
+  "point3_4_first_word_and_timeloss": {
+    "all_ok": true,
+    "total_moves": 84,
+    "total_hung": 0,
+    "total_fallbacks": 0,
+    "max_first_word_ms_all": 144.4,
+    "max_first_word_ms_rid_gt_1": 91.0,
+    "all_lose_on_time_false": true,
+    "total_guard_sent": 0,
+    "total_resign_low_clock_sent": 0,
+    "scenarios": [
+      {
+        "name": "normal_1500",
+        "low_power": "0",
+        "elo": 1500,
+        "starts": 1,
+        "moves": 12,
+        "asks": 12,
+        "illegal": [],
+        "hung_count": 0,
+        "hung_asks": [],
+        "fallback_count": 0,
+        "allie_warnings": [],
+        "max_first_word_ms_all": 70.5,
+        "max_first_word_ms_rid_gt_1": 70.5,
+        "first_word_ms_list": [
+          45.4,
+          49.3,
+          47.3,
+          62.0,
+          45.0,
+          56.7,
+          70.5,
+          67.6,
+          68.7,
+          37.6,
+          59.7,
+          65.6
+        ],
+        "slowest_first_final_s": 0.5,
+        "min_first_word_limit_s": 2.0,
+        "lose_on_time_values": [
+          false
+        ],
+        "guard_sent": 0,
+        "resign_low_clock_sent": 0,
+        "ok": true
+      },
+      {
+        "name": "normal_2600",
+        "low_power": "0",
+        "elo": 2600,
+        "starts": 1,
+        "moves": 12,
+        "asks": 12,
+        "illegal": [],
+        "hung_count": 0,
+        "hung_asks": [],
+        "fallback_count": 0,
+        "allie_warnings": [],
+        "max_first_word_ms_all": 34.7,
+        "max_first_word_ms_rid_gt_1": 24.4,
+        "first_word_ms_list": [
+          34.7,
+          9.4,
+          23.0,
+          24.4,
+          19.3,
+          18.8,
+          18.4,
+          17.9,
+          12.8,
+          13.6,
+          18.2,
+          22.1
+        ],
+        "slowest_first_final_s": 0.5,
+        "min_first_word_limit_s": 2.0,
+        "lose_on_time_values": [
+          false
+        ],
+        "guard_sent": 0,
+        "resign_low_clock_sent": 0,
+        "ok": true
+      },
+      {
+        "name": "fresh_starts_1500",
+        "low_power": "0",
+        "elo": 1500,
+        "starts": 3,
+        "moves": 12,
+        "asks": 12,
+        "illegal": [],
+        "hung_count": 0,
+        "hung_asks": [],
+        "fallback_count": 0,
+        "allie_warnings": [],
+        "max_first_word_ms_all": 48.6,
+        "max_first_word_ms_rid_gt_1": 48.6,
+        "first_word_ms_list": [
+          37.7,
+          36.7,
+          33.1,
+          25.0,
+          28.3,
+          46.6,
+          40.1,
+          48.6,
+          35.9,
+          43.2,
+          12.3,
+          36.4
+        ],
+        "slowest_first_final_s": 0.5,
+        "min_first_word_limit_s": 2.0,
+        "lose_on_time_values": [
+          false
+        ],
+        "guard_sent": 0,
+        "resign_low_clock_sent": 0,
+        "ok": true
+      },
+      {
+        "name": "low_clock_2600_normal",
+        "low_power": "0",
+        "elo": 2600,
+        "starts": 1,
+        "moves": 12,
+        "asks": 12,
+        "illegal": [],
+        "hung_count": 0,
+        "hung_asks": [],
+        "fallback_count": 0,
+        "allie_warnings": [],
+        "max_first_word_ms_all": 66.7,
+        "max_first_word_ms_rid_gt_1": 66.7,
+        "first_word_ms_list": [
+          31.1,
+          27.1,
+          47.1,
+          58.3,
+          44.1,
+          66.7,
+          33.8,
+          22.0,
+          15.8,
+          29.3,
+          41.9,
+          31.8
+        ],
+        "slowest_first_final_s": 0.5,
+        "min_first_word_limit_s": 0.5,
+        "lose_on_time_values": [
+          false
+        ],
+        "guard_sent": 0,
+        "resign_low_clock_sent": 0,
+        "ok": true
+      },
+      {
+        "name": "battery_saver_1500",
+        "low_power": "1",
+        "elo": 1500,
+        "starts": 1,
+        "moves": 12,
+        "asks": 12,
+        "illegal": [],
+        "hung_count": 0,
+        "hung_asks": [],
+        "fallback_count": 0,
+        "allie_warnings": [],
+        "max_first_word_ms_all": 144.4,
+        "max_first_word_ms_rid_gt_1": 91.0,
+        "first_word_ms_list": [
+          144.4,
+          18.6,
+          66.2,
+          91.0,
+          37.2,
+          32.1,
+          21.5,
+          37.5,
+          33.7,
+          24.4,
+          42.4,
+          13.2
+        ],
+        "slowest_first_final_s": 0.5,
+        "min_first_word_limit_s": 2.0,
+        "lose_on_time_values": [
+          false
+        ],
+        "guard_sent": 0,
+        "resign_low_clock_sent": 0,
+        "ok": true
+      },
+      {
+        "name": "battery_saver_2600",
+        "low_power": "1",
+        "elo": 2600,
+        "starts": 1,
+        "moves": 12,
+        "asks": 12,
+        "illegal": [],
+        "hung_count": 0,
+        "hung_asks": [],
+        "fallback_count": 0,
+        "allie_warnings": [],
+        "max_first_word_ms_all": 39.8,
+        "max_first_word_ms_rid_gt_1": 35.6,
+        "first_word_ms_list": [
+          39.8,
+          11.5,
+          14.9,
+          16.1,
+          15.8,
+          9.1,
+          14.1,
+          15.2,
+          22.4,
+          15.5,
+          27.7,
+          35.6
+        ],
+        "slowest_first_final_s": 0.5,
+        "min_first_word_limit_s": 2.0,
+        "lose_on_time_values": [
+          false
+        ],
+        "guard_sent": 0,
+        "resign_low_clock_sent": 0,
+        "ok": true
+      },
+      {
+        "name": "low_clock_1500_saver",
+        "low_power": "1",
+        "elo": 1500,
+        "starts": 1,
+        "moves": 12,
+        "asks": 12,
+        "illegal": [],
+        "hung_count": 0,
+        "hung_asks": [],
+        "fallback_count": 0,
+        "allie_warnings": [],
+        "max_first_word_ms_all": 69.9,
+        "max_first_word_ms_rid_gt_1": 69.9,
+        "first_word_ms_list": [
+          40.5,
+          27.5,
+          25.4,
+          69.9,
+          27.8,
+          23.6,
+          26.3,
+          12.1,
+          40.3,
+          52.5,
+          41.0,
+          45.4
+        ],
+        "slowest_first_final_s": 0.5,
+        "min_first_word_limit_s": 0.5,
+        "lose_on_time_values": [
+          false
+        ],
+        "guard_sent": 0,
+        "resign_low_clock_sent": 0,
+        "ok": true
+      }
+    ]
+  }
+}
