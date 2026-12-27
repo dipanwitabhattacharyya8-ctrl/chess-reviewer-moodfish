@@ -1,0 +1,192 @@
+{
+  "serial": "9ee21517",
+  "at": "2026-12-27T09:13:36+0530",
+  "expect_build": "b6748ad",
+  "battery_before_c": 29.9,
+  "cases": {
+    "a_replaced": {
+      "ok": true,
+      "file_state": "sha256=8c899bf217b0 bytes=2026721",
+      "steps": [
+        {
+          "option": "UCI_Elo value 800",
+          "readyok_1": true,
+          "readyok_2": true,
+          "move": "d7d5",
+          "legal": true,
+          "is_allie": true,
+          "expect_allie": true,
+          "pid": 15723,
+          "same_pid": true,
+          "errors": [],
+          "ok": true
+        },
+        {
+          "option": "Preset value beginner",
+          "readyok_1": true,
+          "readyok_2": true,
+          "move": "e7e5",
+          "legal": true,
+          "is_allie": true,
+          "expect_allie": true,
+          "pid": 15723,
+          "same_pid": true,
+          "errors": [],
+          "ok": true
+        },
+        {
+          "option": "Brain value Classic",
+          "readyok_1": true,
+          "readyok_2": true,
+          "move": "d7d5",
+          "legal": true,
+          "is_allie": false,
+          "expect_allie": false,
+          "pid": 15723,
+          "same_pid": true,
+          "errors": [],
+          "ok": true
+        },
+        {
+          "option": "Brain value Allie",
+          "readyok_1": true,
+          "readyok_2": true,
+          "move": "e7e5",
+          "legal": true,
+          "is_allie": true,
+          "expect_allie": true,
+          "pid": 15723,
+          "same_pid": true,
+          "errors": [],
+          "ok": true
+        }
+      ]
+    },
+    "b_truncated_half": {
+      "ok": true,
+      "file_state": "bytes=1013360 (was 2026721)",
+      "steps": [
+        {
+          "option": "UCI_Elo value 800",
+          "readyok_1": true,
+          "readyok_2": true,
+          "move": "d7d5",
+          "legal": true,
+          "is_allie": true,
+          "expect_allie": true,
+          "pid": 15723,
+          "same_pid": true,
+          "errors": [],
+          "ok": true
+        },
+        {
+          "option": "Preset value beginner",
+          "readyok_1": true,
+          "readyok_2": true,
+          "move": "e7e5",
+          "legal": true,
+          "is_allie": true,
+          "expect_allie": true,
+          "pid": 15723,
+          "same_pid": true,
+          "errors": [],
+          "ok": true
+        },
+        {
+          "option": "Brain value Classic",
+          "readyok_1": true,
+          "readyok_2": true,
+          "move": "d7d5",
+          "legal": true,
+          "is_allie": false,
+          "expect_allie": false,
+          "pid": 15723,
+          "same_pid": true,
+          "errors": [],
+          "ok": true
+        },
+        {
+          "option": "Brain value Allie",
+          "readyok_1": true,
+          "readyok_2": true,
+          "move": "e7e5",
+          "legal": true,
+          "is_allie": true,
+          "expect_allie": true,
+          "pid": 15723,
+          "same_pid": true,
+          "errors": [],
+          "ok": true
+        }
+      ]
+    },
+    "c_removed": {
+      "ok": true,
+      "file_state": "exists=NO",
+      "steps": [
+        {
+          "option": "UCI_Elo value 800",
+          "readyok_1": true,
+          "readyok_2": true,
+          "move": "d7d5",
+          "legal": true,
+          "is_allie": true,
+          "expect_allie": true,
+          "pid": 15723,
+          "same_pid": true,
+          "errors": [],
+          "ok": true
+        },
+        {
+          "option": "Preset value beginner",
+          "readyok_1": true,
+          "readyok_2": true,
+          "move": "e7e5",
+          "legal": true,
+          "is_allie": true,
+          "expect_allie": true,
+          "pid": 15723,
+          "same_pid": true,
+          "errors": [],
+          "ok": true
+        },
+        {
+          "option": "Brain value Classic",
+          "readyok_1": true,
+          "readyok_2": true,
+          "move": "d7d5",
+          "legal": true,
+          "is_allie": false,
+          "expect_allie": false,
+          "pid": 15723,
+          "same_pid": true,
+          "errors": [],
+          "ok": true
+        },
+        {
+          "option": "Brain value Allie",
+          "readyok_1": true,
+          "readyok_2": true,
+          "move": "e7e5",
+          "legal": true,
+          "is_allie": true,
+          "expect_allie": true,
+          "pid": 15723,
+          "same_pid": true,
+          "errors": [],
+          "ok": true
+        }
+      ]
+    }
+  },
+  "initial": {
+    "build_seen": "info string build b6748ad of 2026-12-27",
+    "pid": 15723,
+    "move": "e7e5"
+  },
+  "final_pid": 15723,
+  "same_pid_all_along": true,
+  "leftover_after": [],
+  "battery_after_c": 29.9,
+  "passed_all": true
+}

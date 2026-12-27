@@ -1,0 +1,183 @@
+{
+  "serial": "9ee21517",
+  "at": "2026-12-27T09:13:36+0530",
+  "engine_zip": "/data/app/~~jFcfjhHpjuu79i2jqxz0QA==/com.chess.overlay-TEHFh7NLqwoVuXFUsQ7Txg==/lib/arm64/libmfpy_engine.so",
+  "expect_build": "876074f",
+  "battery_before_c": 29.5,
+  "battery_after_c": 29.9,
+  "passed_all": false,
+  "plain_60s": {
+    "ok": true,
+    "build_seen": "info string build 876074f of 2026-12-26",
+    "seed": 1,
+    "clock_ms": 60000,
+    "killed_allie_pid": 15121,
+    "move": "e1e2",
+    "legal": true,
+    "wall_s": 0.214,
+    "not_allie": true,
+    "allie_warning": [
+      "info string Allie: the Allie sidecar is gone: [Errno 32] Broken pipe (today's engine plays instead)"
+    ],
+    "debug_line": "info string moodfish normal phase opening elo 1571 window 1466 blunders_left 0 tilt 0 think 284 wait 284 ordinary guess wrong",
+    "back_next_game": true,
+    "old_brain_gone_again": true,
+    "old_brain_gone_after_s": 1.2
+  },
+  "spy_60s_seeds_1_to_6": [
+    {
+      "ok": false,
+      "build_seen": "info string build 876074f of 2026-12-26",
+      "seed": 1,
+      "elo": 1400,
+      "clock_ms": 60000,
+      "move": "e1e2",
+      "legal": true,
+      "wall_s": 0.206,
+      "kind": "normal",
+      "think_cell": "exit",
+      "think_ms": 284,
+      "zeitnot_active": false,
+      "clock_before_ms": 60000,
+      "wait_ms": 284,
+      "allie_warning": [
+        "info string Allie: the Allie sidecar is gone: [Errno 32] Broken pipe (today's engine plays instead)"
+      ]
+    },
+    {
+      "ok": false,
+      "build_seen": "info string build 876074f of 2026-12-26",
+      "seed": 2,
+      "elo": 1400,
+      "clock_ms": 60000,
+      "move": "e1e2",
+      "legal": true,
+      "wall_s": 0.249,
+      "kind": "normal",
+      "think_cell": "exit",
+      "think_ms": 347,
+      "zeitnot_active": false,
+      "clock_before_ms": 60000,
+      "wait_ms": 347,
+      "allie_warning": [
+        "info string Allie: the Allie sidecar is gone: [Errno 32] Broken pipe (today's engine plays instead)"
+      ]
+    },
+    {
+      "ok": false,
+      "build_seen": "info string build 876074f of 2026-12-26",
+      "seed": 3,
+      "elo": 1400,
+      "clock_ms": 60000,
+      "move": "d2d4",
+      "legal": true,
+      "wall_s": 0.361,
+      "kind": "normal",
+      "think_cell": "exit",
+      "think_ms": 1132,
+      "zeitnot_active": false,
+      "clock_before_ms": 60000,
+      "wait_ms": 1132,
+      "allie_warning": [
+        "info string Allie: the Allie sidecar is gone: [Errno 32] Broken pipe (today's engine plays instead)"
+      ]
+    },
+    {
+      "ok": false,
+      "build_seen": "info string build 876074f of 2026-12-26",
+      "seed": 4,
+      "elo": 1400,
+      "clock_ms": 60000,
+      "move": "a2a4",
+      "legal": true,
+      "wall_s": 0.545,
+      "kind": "normal",
+      "think_cell": "exit",
+      "think_ms": 3969,
+      "zeitnot_active": false,
+      "clock_before_ms": 60000,
+      "wait_ms": 3969,
+      "allie_warning": [
+        "info string Allie: the Allie sidecar is gone: [Errno 32] Broken pipe (today's engine plays instead)"
+      ]
+    },
+    {
+      "ok": false,
+      "build_seen": "info string build 876074f of 2026-12-26",
+      "seed": 5,
+      "elo": 1400,
+      "clock_ms": 60000,
+      "move": "d2d3",
+      "legal": true,
+      "wall_s": 0.368,
+      "kind": "normal",
+      "think_cell": "exit",
+      "think_ms": 4494,
+      "zeitnot_active": false,
+      "clock_before_ms": 60000,
+      "wait_ms": 4494,
+      "allie_warning": [
+        "info string Allie: the Allie sidecar is gone: [Errno 32] Broken pipe (today's engine plays instead)"
+      ]
+    },
+    {
+      "ok": false,
+      "build_seen": "info string build 876074f of 2026-12-26",
+      "seed": 6,
+      "elo": 1400,
+      "clock_ms": 60000,
+      "move": "a2a3",
+      "legal": true,
+      "wall_s": 0.34,
+      "kind": "normal",
+      "think_cell": "exit",
+      "think_ms": 2544,
+      "zeitnot_active": false,
+      "clock_before_ms": 60000,
+      "wait_ms": 2544,
+      "allie_warning": [
+        "info string Allie: the Allie sidecar is gone: [Errno 32] Broken pipe (today's engine plays instead)"
+      ]
+    }
+  ],
+  "spy_15s_seeds_1_to_2": [
+    {
+      "ok": false,
+      "build_seen": "info string build 876074f of 2026-12-26",
+      "seed": 1,
+      "elo": 1400,
+      "clock_ms": 15000,
+      "move": "b1a3",
+      "legal": true,
+      "wall_s": 0.102,
+      "kind": "normal",
+      "think_cell": "exit",
+      "think_ms": 100,
+      "zeitnot_active": false,
+      "clock_before_ms": 15000,
+      "wait_ms": 100,
+      "allie_warning": [
+        "info string Allie: the Allie sidecar is gone: [Errno 32] Broken pipe (today's engine plays instead)"
+      ]
+    },
+    {
+      "ok": false,
+      "build_seen": "info string build 876074f of 2026-12-26",
+      "seed": 2,
+      "elo": 1400,
+      "clock_ms": 15000,
+      "move": "b2b3",
+      "legal": true,
+      "wall_s": 0.093,
+      "kind": "normal",
+      "think_cell": "exit",
+      "think_ms": 100,
+      "zeitnot_active": false,
+      "clock_before_ms": 15000,
+      "wait_ms": 100,
+      "allie_warning": [
+        "info string Allie: the Allie sidecar is gone: [Errno 32] Broken pipe (today's engine plays instead)"
+      ]
+    }
+  ]
+}

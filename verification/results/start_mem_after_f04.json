@@ -1,0 +1,104 @@
+{
+  "label": "after_b6748ad",
+  "serial": "9ee21517",
+  "engine_zip": "/data/user/0/com.chess.overlay/files/engine/engine.zip",
+  "expect_build": "b6748ad",
+  "at": "2026-12-27T09:10:52+0530",
+  "battery_before_c": 29.1,
+  "mem_avail_before_mb": 2947,
+  "a3_20x_new_brain": {
+    "ok": true,
+    "fail": null,
+    "completed": 20,
+    "restarts": 20,
+    "min_s": 2.4438,
+    "med_s": 2.5279,
+    "mean_s": 2.5297,
+    "max_s": 2.6178,
+    "p95_s": 2.5833,
+    "times_s": [
+      2.4856,
+      2.4438,
+      2.5476,
+      2.4944,
+      2.5167,
+      2.53,
+      2.4642,
+      2.5788,
+      2.5651,
+      2.576,
+      2.5582,
+      2.5137,
+      2.5833,
+      2.5149,
+      2.5258,
+      2.4776,
+      2.5248,
+      2.6178,
+      2.5359,
+      2.54
+    ],
+    "build_seen": "info string build b6748ad of 2026-12-27",
+    "unique_builds": [
+      "info string build b6748ad of 2026-12-27"
+    ]
+  },
+  "mid_game_meminfo": {
+    "ok": true,
+    "build_seen": "info string build b6748ad of 2026-12-27",
+    "mem_avail_mid_mb": 2593,
+    "total_pss_kb": 647598,
+    "total_pss_mb": 632.42,
+    "total_private_dirty_kb": 348820,
+    "by_name_mb": {
+      "libstockfish.so": 79.14,
+      "libsf19_": 298.6,
+      "liballie_sidecar": 254.68
+    },
+    "per_proc": {
+      "libstockfish.so:14246": {
+        "pid": 14246,
+        "name": "libstockfish.so",
+        "args": "libstockfish.so",
+        "total_pss_kb": 81038,
+        "total_pss_mb": 79.14,
+        "private_dirty_kb": 30080,
+        "smaps_pss_kb": 81044,
+        "total_line": "TOTAL    81038    30080    50948"
+      },
+      "libsf19_:14255": {
+        "pid": 14255,
+        "name": "libsf19_",
+        "args": "libsf19_dotprod.so",
+        "total_pss_kb": 160599,
+        "total_pss_mb": 156.83,
+        "private_dirty_kb": 160000,
+        "smaps_pss_kb": 160602,
+        "total_line": "TOTAL   160599   160000       76"
+      },
+      "libsf19_:14259": {
+        "pid": 14259,
+        "name": "libsf19_",
+        "args": "libsf19_dotprod.so",
+        "total_pss_kb": 145168,
+        "total_pss_mb": 141.77,
+        "private_dirty_kb": 144588,
+        "smaps_pss_kb": 145167,
+        "total_line": "TOTAL   145168   144588       56"
+      },
+      "liballie_sidecar:14264": {
+        "pid": 14264,
+        "name": "liballie_sidecar",
+        "args": "liballie_sidecar.so --model /data/user/0/com.chess.overlay/files/allie --threads",
+        "total_pss_kb": 260793,
+        "total_pss_mb": 254.68,
+        "private_dirty_kb": 14152,
+        "smaps_pss_kb": 260797,
+        "total_line": "TOTAL   260793    14152   246632"
+      }
+    }
+  },
+  "leftover_after_mem": [],
+  "battery_after_c": 29.3,
+  "mem_avail_after_mb": 2928
+}
