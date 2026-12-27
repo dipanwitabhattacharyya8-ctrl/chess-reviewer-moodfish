@@ -1,0 +1,257 @@
+{
+  "serial": "9ee21517",
+  "timestamp": "2026-12-27T12:55:54+0530",
+  "error": null,
+  "passed_all": true,
+  "results": [
+    {
+      "name": "static_contracts",
+      "passed": true,
+      "details": [
+        "merged_manifest INTERNET=False ACCESS_NETWORK_STATE=False VIBRATE=False QS_TILE=True",
+        "A1_stopEngineAsync=True",
+        "A1_kill_before_close=True",
+        "A2_async_readUntilToken=True",
+        "A3_bfs_before_kill=True",
+        "A3_kill_tree_skipped_log=True",
+        "A5_retry_clock_adjust=True",
+        "A7_post_bestmove_drain=True",
+        "A10_score_mutual_reset=True",
+        "E_taskset_affinity_log=True",
+        "A1_tracker_calls_stopAsync=True",
+        "A4_repetition_guard=True",
+        "A8_newgame_join=True",
+        "A9_no_moves_ge2_gate=True",
+        "B_main_comment=True",
+        "BUG1558_startpos_clock_guard=True",
+        "BUG1558_stash_on_new_game=True",
+        "BUG1558_arrow_hide_diff4=True",
+        "BUG1558_reject_bad_arrow=True",
+        "UX110_bubble_static_4colors=True",
+        "UX110_no_vibrator=True",
+        "PKG110_79m_npu_default=True",
+        "A6_A5_clock_reader=True"
+      ]
+    },
+    {
+      "name": "repo_no_binaries",
+      "passed": true,
+      "details": [
+        "tracked=266",
+        "forbidden=[]"
+      ]
+    },
+    {
+      "name": "phantom_process_setting",
+      "passed": true,
+      "details": [
+        "settings_enable_monitor_phantom_procs=false",
+        "device_config_sync_disabled=none",
+        "max_phantom_processes=null"
+      ]
+    },
+    {
+      "name": "A6_low_clock_engine",
+      "passed": true,
+      "details": [
+        "engine_commit=b6748ad trial_engine=True",
+        "side=w real=1500ms reported=1200ms dt=131ms bestmove d2d4 ok=True",
+        "side=w real=2000ms reported=1600ms dt=109ms bestmove d2d4 ok=True",
+        "side=w real=2400ms reported=1920ms dt=110ms bestmove g1f3 ok=True",
+        "side=w real=2500ms reported=500ms dt=150ms bestmove d2d4 ok=True",
+        "side=w real=2800ms reported=800ms dt=114ms bestmove d2d3 ok=True",
+        "side=b real=1500ms reported=1200ms dt=111ms bestmove e7e5 ok=True",
+        "side=b real=2000ms reported=1600ms dt=110ms bestmove g8f6 ok=True",
+        "zero_leftover=True rem=0"
+      ]
+    },
+    {
+      "name": "A3_restart_50x_no_orphans",
+      "passed": true,
+      "details": [
+        "engine_commit=b6748ad trial_engine=True",
+        "completed=50/50 min=3.31s med=3.73s max=4.06s"
+      ]
+    },
+    {
+      "name": "A6_low_clock_engine_new_brain",
+      "passed": true,
+      "details": [
+        "engine_commit=b6748ad trial_engine=True",
+        "allie_procs=1 maia_procs=0",
+        "side=w real=1500ms reported=1200ms dt=197ms bestmove b1c3 ok=True",
+        "side=w real=2000ms reported=1600ms dt=79ms bestmove f1c4 ok=True",
+        "side=w real=2400ms reported=1920ms dt=110ms bestmove b1c3 ok=True",
+        "side=w real=2500ms reported=500ms dt=91ms bestmove d2d4 ok=True",
+        "side=w real=2800ms reported=800ms dt=144ms bestmove d2d4 ok=True",
+        "side=b real=1500ms reported=1200ms dt=165ms bestmove e7e5 ok=True",
+        "side=b real=2000ms reported=1600ms dt=196ms bestmove b8c6 ok=True",
+        "zero_leftover=True rem=0"
+      ]
+    },
+    {
+      "name": "A3_restart_20x_no_orphans_new_brain",
+      "passed": true,
+      "details": [
+        "engine_commit=b6748ad trial_engine=True",
+        "completed=20/20 min=3.53s med=3.59s max=3.62s"
+      ]
+    },
+    {
+      "name": "A8_ucinewgame_before_first_go",
+      "passed": true,
+      "details": [
+        "ok_ng=True idx_ucn=47 idx_rok=49 idx_go=52 npu_ok=True no_standin=True new_brain=True"
+      ]
+    },
+    {
+      "name": "A4_repetition_startpos_same_game",
+      "passed": true,
+      "details": [
+        "ok_rep=True",
+        "new_game_count=1",
+        "ucinewgame_count=1",
+        "rep_tag=True",
+        "pos4_ok=True"
+      ]
+    },
+    {
+      "name": "A7_stop_in_flight_and_readyok_drain",
+      "passed": true,
+      "details": [
+        "stop_count=1",
+        "stray_stops=0",
+        "discard_count=1",
+        "missing_drain=0"
+      ]
+    },
+    {
+      "name": "A4b_clock_reset_triggers_new_game",
+      "passed": true,
+      "details": [
+        "ok_cr=True",
+        "reset_tag=True"
+      ]
+    },
+    {
+      "name": "A6b_app_ocr_low_clock",
+      "passed": true,
+      "details": [
+        "clk=0:01.5 wtime=1200 move=e2e4 wait_after_go=0.03s ok=True",
+        "clk=0:02.0 wtime=1600 move=e2e4 wait_after_go=0.03s ok=True",
+        "clk=0:02.8 wtime=800 move=e2e4 wait_after_go=0.03s ok=True"
+      ]
+    },
+    {
+      "name": "A3b_app_kill9_launcher_midsearch",
+      "passed": true,
+      "details": [
+        "ok_go=True",
+        "killed_pid=[30793]",
+        "ok_rec=True",
+        "kill_orphan_logged=False",
+        "retry_logged=True",
+        "engine_procs_after=4",
+        "expected_tree=4"
+      ]
+    },
+    {
+      "name": "A1b_app_sigstop_launcher_watchdog",
+      "passed": true,
+      "details": [
+        "ok_go=True",
+        "stopped_pid=[32035]",
+        "timed_out=True",
+        "kill_root_sigkill=True",
+        "kill_orphan_logged=True",
+        "ok_rec=True",
+        "engine_procs_after=4",
+        "expected_tree=4"
+      ]
+    },
+    {
+      "name": "A1a_stop_overlay_midsearch_no_anr",
+      "passed": true,
+      "details": [
+        "stop_call_s=2.60",
+        "zero_procs=True",
+        "leftover=0",
+        "anr_count=0"
+      ]
+    },
+    {
+      "name": "A2_kill_during_startup_no_hang",
+      "passed": true,
+      "details": [
+        "trial_engine_fallback=True",
+        "killed_startup_pid=[850]",
+        "killed_tree_pids=[850]",
+        "killed_survivors=[]",
+        "error_logged=True",
+        "strike_expected=2 strike_seen=2 rejected_seen=False reject_ok=True",
+        "own_ready=True own_build=876074f want_own=876074f",
+        "own_move=e2e4 move_legal=True",
+        "fallback_procs=4 expected_tree=4",
+        "zero_after_stop=True leftover_after_stop=0"
+      ]
+    },
+    {
+      "name": "A2b_newgame_timeout_kills_and_restarts",
+      "passed": true,
+      "details": [
+        "ok_show=True",
+        "ng_timeout=True",
+        "kill_root=True",
+        "relaunched=True"
+      ]
+    },
+    {
+      "name": "A5_retry_clock_adjusted",
+      "passed": true,
+      "details": [
+        "ok_go=True",
+        "ok_adj=True",
+        "RETRY_CLOCK_ADJUSTED elapsed=1795ms newActual=9205ms newReported=7205ms"
+      ]
+    },
+    {
+      "name": "A5b_retry_skipped_low_clock",
+      "passed": true,
+      "details": [
+        "ok_go=True",
+        "ok_skip=True"
+      ]
+    },
+    {
+      "name": "MG_startpos_1s_running_clocks_kept",
+      "passed": true,
+      "details": [
+        "ok_p4=True",
+        "ok_p6=True move_opp=True position_go=True missed_tap=False",
+        "no_new_game=True",
+        "no_start_move=True"
+      ]
+    },
+    {
+      "name": "MG_startpos_6s_running_clocks_kept",
+      "passed": true,
+      "details": [
+        "ok_p8=True move_opp=True position_go=True missed_tap=False",
+        "saw_ignored=True",
+        "saw_arrow_hidden=True",
+        "no_new_game=True",
+        "no_start_move=True"
+      ]
+    },
+    {
+      "name": "MG_real_new_game_starts_normally",
+      "passed": true,
+      "details": [
+        "ok_show=True",
+        "saw_clock_reset=True",
+        "saw_stashed=True",
+        "saw_ply0=True"
+      ]
+    }
+  ]
+}

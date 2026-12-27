@@ -14,6 +14,7 @@ Safety rules:
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import re
@@ -21,8 +22,15 @@ import shutil
 import subprocess
 import sys
 import time
+import zipfile
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
+
+STARTPOS_WHITE_MOVES = frozenset({
+    "a2a3", "a2a4", "b2b3", "b2b4", "c2c3", "c2c4", "d2d3", "d2d4",
+    "e2e3", "e2e4", "f2f3", "f2f4", "g2g3", "g2g4", "h2h3", "h2h4",
+    "b1a3", "b1c3", "g1f3", "g1h3",
+})
 
 ROOT = Path("/home/amitava/projects/moodfish-v3")
 # A second build beside the usual one (1.6 while 1.5.0 is still tested): APP_REPO and APP_BUILD name its two folders.
@@ -328,6 +336,46 @@ class Device:
             time.sleep(0.35)
         return False, self.engine_pids()
 
+    def _read_build_json(self, zip_bytes: bytes) -> Optional[Dict]:
+        try:
+            with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
+                b = json.loads(zf.read("BUILD.json"))
+            if isinstance(b.get("commit"), str) and isinstance(b.get("at"), int) and isinstance(b.get("native"), str):
+                return b
+        except Exception:
+            pass
+        return None
+
+    def own_engine_build(self) -> Optional[Dict]:
+        p = self.sh("pm", "path", PKG).stdout.strip()
+        if not p:
+            return None
+        own_zip = p.splitlines()[0].removeprefix("package:").rsplit("/", 1)[0] + "/lib/arm64/libmfpy_engine.so"
+        raw = subprocess.run(self.base + ["exec-out", f"cat {own_zip}"], capture_output=True, timeout=30.0).stdout
+        return self._read_build_json(raw)
+
+    def trial_engine_in_use(self) -> Optional[Tuple[str, str]]:
+        """Matches EngineUpdate.inUse(): (device_zip_path, commit) if a usable newer zip sits in files/engine/engine.zip."""
+        own = self.own_engine_build()
+        if own is None:
+            return None
+        chk = self.sh("run-as", PKG, "test", "-f", "files/engine/engine.zip", "&&", "echo", "YES").stdout
+        if "YES" not in chk:
+            return None
+        raw = subprocess.run(
+            self.base + ["exec-out", f"run-as {PKG} cat files/engine/engine.zip"],
+            capture_output=True,
+            timeout=30.0,
+        ).stdout
+        upd = self._read_build_json(raw)
+        if upd and upd["native"] == own["native"] and upd["at"] > own["at"]:
+            return f"/data/user/0/{PKG}/files/engine/engine.zip", upd["commit"]
+        return None
+
+    def engine_strikes(self) -> int:
+        s = self.sh("run-as", PKG, "cat", "files/engine/strikes").stdout.strip()
+        return max(0, int(s)) if s.isdigit() else 0
+
 
 def compute_reported_clock_ms(my_clock_ms: int) -> int:
     if my_clock_ms <= 1:
@@ -480,13 +528,17 @@ def test_engine_low_clock_and_restarts(dev: Device, restarts: int, new_brain: bo
     pkg_dir = os.path.dirname(apk_path)
     native_dir = f"{pkg_dir}/lib/arm64"
     exe = f"{native_dir}/libstockfish.so"
+    own_build = dev.own_engine_build()
+    trial = dev.trial_engine_in_use()
+    expected_commit = trial[1] if trial else (own_build["commit"] if own_build else None)
 
     def spawn_engine():
         import queue
         import threading
         home = f"/data/user/0/{PKG}/files/moodfish_home"
         brain = f"MOODFISH_ALLIE_DIR=/data/user/0/{PKG}/files/allie " if new_brain else ""
-        remote_cmd = f"run-as {PKG} sh -c 'HOME={home} XDG_DATA_HOME={home}/data {brain}exec {exe}'"
+        upd_env = f"MOODFISH_ENGINE_ZIP={trial[0]} " if trial else ""
+        remote_cmd = f"run-as {PKG} sh -c 'HOME={home} XDG_DATA_HOME={home}/data {upd_env}{brain}exec {exe}'"
         p = subprocess.Popen(
             dev.base + ["shell", remote_cmd],
             stdin=subprocess.PIPE,
@@ -551,12 +603,16 @@ def test_engine_low_clock_and_restarts(dev: Device, restarts: int, new_brain: bo
                 pass
 
     # --- A6: low clock (< 3 s) test ---
-    a6_details = []
+    a6_details = [f"engine_commit={expected_commit} trial_engine={trial is not None}"]
     a6_ok = True
     p = spawn_engine()
     try:
         send(p, "uci")
-        ok, _ = read_until(p, "uciok", 60.0)
+        ok, uci_lines = read_until(p, "uciok", 60.0)
+        bline_a6 = next((l for l in uci_lines if l.startswith("info string build ")), "")
+        if expected_commit and f"info string build {expected_commit} " not in bline_a6:
+            a6_ok = False
+            a6_details.append(f"build_mismatch want={expected_commit} got={bline_a6!r}")
         if not ok:
             a6_ok = False
             a6_details.append("uci handshake failed")
@@ -624,12 +680,14 @@ def test_engine_low_clock_and_restarts(dev: Device, restarts: int, new_brain: bo
     # --- A3: 50x restart stress test (clean uci+readyok+quit, checking zero leftovers after every kill and at end) ---
     r_ok = True
     r_times: List[float] = []
-    r_details: List[str] = []
+    r_details: List[str] = [f"engine_commit={expected_commit} trial_engine={trial is not None}"]
     for i in range(1, restarts + 1):
         t0 = time.monotonic()
         rp = spawn_engine()
         send(rp, "uci")
-        ok1, _ = read_until(rp, "uciok", 60.0)
+        ok1, uci_l = read_until(rp, "uciok", 60.0)
+        bline_r = next((l for l in uci_l if l.startswith("info string build ")), "")
+        build_ok = (not expected_commit) or (f"info string build {expected_commit} " in bline_r)
         ok2 = False
         if ok1:
             send(rp, "isready")
@@ -637,9 +695,9 @@ def test_engine_low_clock_and_restarts(dev: Device, restarts: int, new_brain: bo
         stop_proc(rp)
         dt = time.monotonic() - t0
         r_times.append(dt)
-        if not (ok1 and ok2):
+        if not (ok1 and ok2 and build_ok):
             r_ok = False
-            r_details.append(f"iter={i} FAIL uci={ok1} ready={ok2} dt={dt:.2f}s")
+            r_details.append(f"iter={i} FAIL uci={ok1} ready={ok2} build={bline_r!r} want={expected_commit} dt={dt:.2f}s")
             break
         if i % 10 == 0 or i == restarts:
             procs = dev.engine_pids()
@@ -657,6 +715,71 @@ def test_engine_low_clock_and_restarts(dev: Device, restarts: int, new_brain: bo
         r_details.append(f"completed={len(r_times)}/{restarts} min={min(r_times):.2f}s med={sorted(r_times)[len(r_times)//2]:.2f}s max={max(r_times):.2f}s")
     r_res = {"name": f"A3_restart_{restarts}x_no_orphans{tag}", "passed": r_ok, "details": r_details}
     return a6_res, r_res
+
+
+def evaluate_a2_trial(
+    killed_startup: List[int],
+    killed_tree_pids: Set[int],
+    ok_a2_err: bool,
+    chunk_a2: str,
+    strikes_before: int,
+    own_commit: Optional[str],
+    procs_after_ready: List[Tuple[int, str]],
+    expected_tree: int,
+    zero_after_stop: bool,
+    rem_after_stop: List[Tuple[int, str]],
+) -> Dict:
+    """Exact A2 verdict when a trial engine zip was in use for the killed start."""
+    expected_strikes = strikes_before + 1
+    after_pids = {pid for pid, _ in procs_after_ready}
+    survivors = sorted(killed_tree_pids & after_pids)
+    m_tr = re.search(r"ENGINE_UPDATE_TROUBLE what=start strikes=(\d+)", chunk_a2)
+    strike_seen = int(m_tr.group(1)) if m_tr else None
+    rejected_seen = "ENGINE_UPDATE_REJECTED" in chunk_a2
+    reject_ok = rejected_seen == (expected_strikes >= 3)
+    trouble_ok = (strike_seen == expected_strikes) and reject_ok
+
+    tail_after_tr = chunk_a2[m_tr.end():] if m_tr else ""
+    idx_off = tail_after_tr.find("ENGINE_UPDATE on=false")
+    tail_after_off = tail_after_tr[idx_off:] if idx_off >= 0 else ""
+    idx_ready = tail_after_off.find("READY Moodfish initialized") if idx_off >= 0 else -1
+    own_build_m = re.search(r"info string build (\S+)", tail_after_off[:idx_ready] if idx_ready >= 0 else tail_after_off)
+    own_build_ok = (not own_commit) or (own_build_m is not None and own_build_m.group(1) == own_commit)
+    own_ready_ok = idx_off >= 0 and idx_ready >= 0 and own_build_ok
+
+    tail_after_ready = tail_after_off[idx_ready:] if idx_ready >= 0 else ""
+    m_mv = re.search(r"SHOW_MOVE (\S+) plies=0\b", tail_after_ready)
+    move_uci = m_mv.group(1) if m_mv else None
+    move_legal = move_uci in STARTPOS_WHITE_MOVES if move_uci else False
+
+    killed_gone = bool(killed_tree_pids) and not survivors
+    fallback_tree_ok = len(procs_after_ready) == expected_tree and not survivors
+    passed = (
+        bool(killed_startup)
+        and ok_a2_err
+        and killed_gone
+        and trouble_ok
+        and own_ready_ok
+        and move_legal
+        and fallback_tree_ok
+        and zero_after_stop
+    )
+    return {
+        "name": "A2_kill_during_startup_no_hang",
+        "passed": passed,
+        "details": [
+            f"trial_engine_fallback=True",
+            f"killed_startup_pid={killed_startup}",
+            f"killed_tree_pids={sorted(killed_tree_pids)}",
+            f"killed_survivors={survivors}",
+            f"error_logged={ok_a2_err}",
+            f"strike_expected={expected_strikes} strike_seen={strike_seen} rejected_seen={rejected_seen} reject_ok={reject_ok}",
+            f"own_ready={idx_ready >= 0} own_build={own_build_m.group(1) if own_build_m else None} want_own={own_commit}",
+            f"own_move={move_uci} move_legal={move_legal}",
+            f"fallback_procs={len(procs_after_ready)} expected_tree={expected_tree}",
+            f"zero_after_stop={zero_after_stop} leftover_after_stop={len(rem_after_stop)}",
+        ],
+    }
 
 
 def start_move(log: str) -> bool:
@@ -906,33 +1029,65 @@ def test_app_flow(dev: Device) -> List[Dict]:
     })
 
     # --- A2: Kill launcher during startup (initial isready -> readyok) -> immediate EOF error, zero leftovers ---
+    # When a trial engine zip is in use, ChessEngine.startFailedLocked() logs ENGINE_UPDATE_TROUBLE and immediately
+    # starts the app's own engine instead: verify every PID of the killed start is gone, the strike count is exact,
+    # the app's own engine reaches READY and plays a legal move, and closing the overlay leaves 0 engine processes.
     dev.clear_log()
+    strikes_before_a2 = dev.engine_strikes()
+    own_build_a2 = dev.own_engine_build()
+    own_commit_a2 = own_build_a2["commit"] if own_build_a2 else None
     dev.open_url(f"{BASE_URL}?tc=10+0&ts={int(time.time() * 1000)}_a2", 1.5)
     dev.start_overlay(wait_ready=False, reopen_firefox=False)
     t0 = time.monotonic()
     killed_startup = []
+    killed_tree_pids: Set[int] = set()
     while time.monotonic() - t0 < 15.0:
+        tree_now = dev.engine_pids()
         pids = dev.launcher_pids()
         log_now = dev.read_log()
         if pids and ">>> isready" in log_now and "READY Moodfish" not in log_now:
+            killed_tree_pids = {pid for pid, _ in tree_now} | set(pids)
             dev.sh("run-as", PKG, "kill", "-9", str(pids[0]))
             killed_startup = pids
             break
         time.sleep(0.08)
     ok_a2_err, chunk_a2 = dev.wait_for_log("ERROR Moodfish", 0, 20.0)
-    zero_a2, rem_a2 = dev.wait_zero_engine_procs(8.0)
-    dev.stop_overlay()
-    dev.wait_zero_engine_procs(5.0)
-    results.append({
-        "name": "A2_kill_during_startup_no_hang",
-        "passed": bool(killed_startup) and ok_a2_err and zero_a2,
-        "details": [
-            f"killed_startup_pid={killed_startup}",
-            f"error_logged={ok_a2_err}",
-            f"zero_procs={zero_a2}",
-            f"leftover={len(rem_a2)}",
-        ],
-    })
+    trial_in_a2 = bool(re.search(r"ENGINE_UPDATE on=true commit=", chunk_a2))
+    if trial_in_a2:
+        ok_a2_ready, chunk_a2 = dev.wait_for_log("READY Moodfish initialized", 0, 120.0)
+        procs_after_ready = dev.engine_pids()
+        if ok_a2_ready:
+            dev.sh("am", "start", "-n", "org.mozilla.firefox/.App")
+            _, chunk_a2 = dev.wait_for_log("SHOW_MOVE ", 0, 25.0)
+        zero_after_stop, rem_after_stop = False, []
+        dev.stop_overlay()
+        zero_after_stop, rem_after_stop = dev.wait_zero_engine_procs(8.0)
+        results.append(evaluate_a2_trial(
+            killed_startup=killed_startup,
+            killed_tree_pids=killed_tree_pids,
+            ok_a2_err=ok_a2_err,
+            chunk_a2=chunk_a2,
+            strikes_before=strikes_before_a2,
+            own_commit=own_commit_a2,
+            procs_after_ready=procs_after_ready,
+            expected_tree=expected_tree,
+            zero_after_stop=zero_after_stop,
+            rem_after_stop=rem_after_stop,
+        ))
+    else:
+        zero_a2, rem_a2 = dev.wait_zero_engine_procs(8.0)
+        dev.stop_overlay()
+        dev.wait_zero_engine_procs(5.0)
+        results.append({
+            "name": "A2_kill_during_startup_no_hang",
+            "passed": bool(killed_startup) and ok_a2_err and zero_a2,
+            "details": [
+                f"killed_startup_pid={killed_startup}",
+                f"error_logged={ok_a2_err}",
+                f"zero_procs={zero_a2}",
+                f"leftover={len(rem_a2)}",
+            ],
+        })
 
     # --- A2b: SIGSTOP launcher before NEW_GAME -> newGame() 30 s timeout MUST kill tree and restart ---
     dev.clear_log()
