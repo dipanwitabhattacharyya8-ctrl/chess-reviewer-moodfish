@@ -69,6 +69,7 @@ class ScreenBoardTracker(
         private const val OWN_TURN_STILL_MS = 1_500L
         private const val INCREMENT_UNSEEN_MS = 1_000L
         private const val INCREMENT_AGREE_MS = 1_500L
+        private const val UNKNOWN_BOARD_HOLD_MS = 2_000L
         private const val MAX_LOOP_RESTARTS = 3
         private const val STILL_AFTER_MS = 1_200L // a running clock changes the picture more often than this
         private const val BOARD_NOT_FOUND_SCANS = 10
@@ -168,6 +169,8 @@ class ScreenBoardTracker(
     private var lastClockPlies = 0
     /** T3's S4: the board was out of sight or changed before any move was made, so this may be another game. */
     private var emptyGameInterrupted = false
+    /** T3's S5: since when a board has been on the screen that no game explains; 0 when none has. */
+    private var unknownBoardSinceMs = 0L
     /** R8: both clocks as last seen while the board showed the game, also on the opponent's turn. */
     @Volatile
     private var seenClocks: Pair<Long, Long>? = null
@@ -1018,6 +1021,7 @@ class ScreenBoardTracker(
         //      the last game ended, or (with no clocks visible) it stays continuously for 5 s.
         val startOrientation = vision.detectStartingOrientation(detected)
         if (startOrientation != null) {
+            unknownBoardSinceMs = 0L
             val startBoard = buildStartingBoard()
             val prev = currentSnapshot
             if (prev == null || prev.board != startBoard || userIsWhite != startOrientation || !vision.isCalibrated || needsNewGame || gameOver) {
@@ -1219,6 +1223,7 @@ class ScreenBoardTracker(
         forgetStartposLooks()
 
         val prev = currentSnapshot
+        if (prev != null) unknownBoardSinceMs = 0L
         if (prev == null) {
             val sig = colorSignature(detected)
             if (sig != pendingBoardSignature) {
@@ -1271,7 +1276,13 @@ class ScreenBoardTracker(
                 ?: saved?.takeUnless { it.resultLogged }?.let { keptGuard(it, savedSnap!!) }
             if (startFromOpening(frame, detected, bubbleRect, unfinished, clocksNeeded = false)) return
             if (!needsNewGame) {
-                markNeedsNewGame("Mid-game detected without saved move list")
+                // T3's S5: as the overlay starts, the screen may still be changing. Say it only once it has stayed.
+                val nowMs = System.currentTimeMillis()
+                if (unknownBoardSinceMs == 0L) {
+                    unknownBoardSinceMs = nowMs
+                    UciLogger.log("UNKNOWN_BOARD_WAITS")
+                }
+                if (nowMs - unknownBoardSinceMs >= UNKNOWN_BOARD_HOLD_MS) markNeedsNewGame("Mid-game detected without saved move list")
             }
             return
         }
@@ -1856,6 +1867,7 @@ class ScreenBoardTracker(
     private fun onNoBoardDetected() {
         if (boardUnseenSinceMs == 0L) boardUnseenSinceMs = System.currentTimeMillis()
         emptyGameInterrupted = moveList.isEmpty()
+        unknownBoardSinceMs = 0L
         pendingBoardSignature = null
         midGameStartposFirstSeenMs = 0L
         midGameStartposLogged = false
@@ -1908,6 +1920,7 @@ class ScreenBoardTracker(
             midGameStartposFirstSeenMs != 0L -> "startpos_hold"
             startposClocksSince != 0L -> "startpos_clocks"
             arrowWaitsForSteadyBoard -> "arrow_place"
+            unknownBoardSinceMs != 0L && !needsNewGame && snap == null -> "unknown_board"
             else -> null
         }
     }

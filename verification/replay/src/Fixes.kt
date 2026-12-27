@@ -739,6 +739,13 @@ object Fixes {
             pass(1000); waitMove(); pass(2000); markNow()
             running = true; boardGone = true; pass(9000); boardGone = false; pass(3000)
         }, check = { if (newGames() != mark) "a new game was started from the same one" else if (shownMove() == null) "no arrow" else null }),
+        // T3's S5: the first pictures after the overlay starts can show the screen still changing.
+        s("T3S5", "odd-picture-as-the-overlay-starts", blink = true, noBase = LAST, script = {
+            setPosition(listOf("e2e4", "e7e5", "g1f3", "b8c6")); pass(900); newGame(); pass(4000); waitMove()
+        }, check = { if (log().any { it.startsWith("NEEDS_NEW_GAME ") }) "a new game was asked for at the start" else newGameFound() }),
+        s("T3S5b", "unknown-game-that-stays-is-still-said", clock = null, noBase = LAST, script = {
+            setPosition(listOf("e2e4", "e7e5", "g1f3", "b8c6")); pass(5000)
+        }, check = { if (v.get(v.tracker, "needsNewGame") != true) "5 s on an unknown still position nothing says it needs a new game" else null }),
         // F33: the owner starts the next game right after the result was first read, or leaves the page and starts it later.
         s("F33", "quick-rematch", blink = true, noBase = "1.3.0 gets this right; fails on cec18a9's code", script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); running = false; popup = Triple("White won by resignation", "top", 1)

@@ -54,7 +54,8 @@ object Markers {
         "R8" to listOf("NEW_GAME_OTHER_CLOCKS "),
         "R10" to listOf("RESUME_SHOW "),
         "G9" to listOf("RESULT_REOPENED "),
-        "T3S4" to listOf("NEW_GAME_OTHER_START ")
+        "T3S4" to listOf("NEW_GAME_OTHER_START "),
+        "T3S5" to listOf("UNKNOWN_BOARD_WAITS", "STILL_SCREEN_RECHECK why=unknown_board")
     )
 
     /** The fix whose marker matches the line, the longest marker winning (a fix may give F6's recheck its own reason). */
