@@ -31,11 +31,6 @@ class NoticesActivity : AppCompatActivity() {
             setBackgroundColor(getColor(R.color.background))
             setPadding(pad, pad, pad, pad)
         }
-        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
-            val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            v.setPadding(sys.left + pad, sys.top + pad, sys.right + pad, sys.bottom + pad)
-            insets
-        }
 
         val header = TextView(this).apply {
             text = "Open-Source Notices & Licences"
@@ -73,12 +68,22 @@ class NoticesActivity : AppCompatActivity() {
         setContentView(ScrollView(this).apply {
             setBackgroundColor(getColor(R.color.background))
             addView(root)
+            // On the scrolling view itself, so that no text slides under the clock and the icons.
+            ViewCompat.setOnApplyWindowInsetsListener(this) { v, insets ->
+                val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+                v.setPadding(sys.left, sys.top, sys.right, sys.bottom)
+                insets
+            }
         })
     }
 
+    /** The notices are written with Markdown's marks, which only get in the way here. */
+    private fun plain(text: String) = text.replace("**", "").replace("`", "").replace(Regex("(?m)^#+ "), "").replace(Regex("(?m)^---$\\n?"), "")
+
     private fun loadAssetText(path: String): String {
         return try {
-            assets.open(path).bufferedReader().use { it.readText() }
+            val text = assets.open(path).bufferedReader().use { it.readText() }
+            if (path.endsWith(".md")) plain(text) else text
         } catch (e: Exception) {
             "Failed to load $path: ${e.message}"
         }

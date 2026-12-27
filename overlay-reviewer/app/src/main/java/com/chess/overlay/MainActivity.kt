@@ -739,7 +739,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnUpdateEngine.isEnabled = free
         val back = view.previous
         binding.btnGoBack.visibility = if (back == null) View.GONE else View.VISIBLE
-        if (back != null) binding.btnGoBack.text = "Go back to ${Engines.title(back)}"
+        if (back != null) binding.btnGoBack.text = "Go back to ${Engines.title(back)}" + if (back.name == EngineStore.OWN) " (came with the app)" else ""
         binding.btnGoBack.isEnabled = free
         binding.tvStopFirst.visibility = if (running) View.VISIBLE else View.GONE
         line(binding.tvLastUpdate, ScreenText.lastUpdate(view.last))
