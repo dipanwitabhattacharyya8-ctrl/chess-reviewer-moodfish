@@ -205,7 +205,8 @@ On the PC: unit tests, all replay sets, both battery ways, the engine's suite, `
   Done 28 December, still private; `main` untouched.
 - [ ] **A stranger can do it:** a sub-agent that gets only the sentence "Make a new engine file for my Moodfish app, GitHub repo moodfish" and an empty folder ends with a file that installs. If it had to ask or guess, repair the guide and the tool, not the sub-agent.
 - [ ] Backup folder on the PC, `~/Moodfish-app-2.0.0/`: APK, engine file, brain file, signing key, all parts that aren't in git and are needed to build, a git bundle of both repos, `SHA256SUMS`, `RESTORE.md` (a new phone in ten steps; building the app again). **Tested:** build the app from this folder alone in an empty place and compare it with the released one. A copy on the Wyse if there's room; APK, engine file and brain file also in `Download/Moodfish` on both phones. The key stays on the PC and the Wyse. Nothing of this goes to GitHub.
-- [ ] `FROZEN.md` in the app repo, one page: what the app does, sections 4 and 5 by reference, what only a new app could change (section 7), how to build and test it again. `memory/STATE.md` in ten lines.
+- [x] `FROZEN.md` in the app repo, one page: what the app does, sections 4 and 5 by reference, what only a new app could change (section 7), how to build and test it again. `memory/STATE.md` in ten lines.
+  Done 28 December.
 - [ ] Both phones on 2.0.0, clean, `background_phones` back as it was, nothing left running.
 - [ ] Last message to the user, five plain sentences: what is different, how he updates the engine from now on, what to do on a new phone; and one sentence for T3 (the app is frozen, engine files are made with `tools/make_engine_file.py`).
 

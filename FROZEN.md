@@ -31,3 +31,6 @@ the phones, and Android would remove the brain with the old app.
 
 `verification/replay/README.md` explains the replays, `verification/*.py` are the checks with a phone. If the engine inside the
 APK or a native part changes, record it again: `make_engine_file.py --record-app` in `moodfish`.
+
+`no_traces_check.py` says FAIL while an engine file is installed: `book.pyc` and `polyglot.pyc` are the engine's own files. Any other
+hit is a real one.
