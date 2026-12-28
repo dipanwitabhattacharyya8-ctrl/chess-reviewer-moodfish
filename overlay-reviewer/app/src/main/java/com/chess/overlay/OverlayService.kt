@@ -311,12 +311,16 @@ class OverlayService : Service() {
         }
         val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true ||
             getSystemService(PowerManager::class.java)?.isInteractive == false
+        // FP-2: a title is one line, and his phone cuts it after some 17 letters; so the reason stands in the text.
+        val text = (if (locked) "The phone was locked." else "The screen reading has ended.") + " Tap to start it again." +
+            if (gameUnderWay) " If you do it soon, your game goes on." else ""
         val start = Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra(OverlayTileService.EXTRA_START_FROM_TILE, true)
         manager.notify(ENDED_NOTIFICATION, NotificationCompat.Builder(this, ENDED_CHANNEL)
-            .setContentTitle(if (locked) "Moodfish stopped because the phone was locked" else "Moodfish stopped: the screen reading has ended")
-            .setContentText(if (gameUnderWay) "Tap to start it again. If you do it soon, your game goes on." else "Tap to start it again.")
+            .setContentTitle("Moodfish stopped")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
