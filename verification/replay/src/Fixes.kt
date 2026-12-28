@@ -1117,7 +1117,15 @@ object Fixes {
             val main = Thread { v.call(v.tracker, "whatToKeep") }.apply { isDaemon = true; start() }
             repeat(20) { main.join(100); Sim.drain() }
             mark = if (main.isAlive) 1 else 0
-        }, check = { if (mark == 1) "the main thread waits for ever for a text read that it has to finish itself" else null })
+        }, check = { if (mark == 1) "the main thread waits for ever for a text read that it has to finish itself" else null }),
+        s("D5", "no-memory-for-one-text-read", blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(4000)
+            val frame = java.lang.reflect.Proxy.newProxyInstance(v.loader, arrayOf(v.loader.loadClass("com.chess.overlay.ScreenFrame"))) { _, _, _ -> throw OutOfMemoryError("test") }
+            v.set(v.tracker, "resultGate", null)
+            val scan = v.tracker.javaClass.declaredMethods.first { it.name == "triggerScreenResultScan" }.apply { isAccessible = true }
+            try { scan.invoke(v.tracker, frame, null, null, "test") } catch (_: java.lang.reflect.InvocationTargetException) {}
+            pass(1000); running = false; popup = Triple("White won by resignation", "top", 1); shownAt = Sim.now; pass(12_000)
+        }, check = { resultWithin(8000) })
     )
 
     /** The page's status bar shows the minute; let it change now rather than inside the part that must stay still. */
