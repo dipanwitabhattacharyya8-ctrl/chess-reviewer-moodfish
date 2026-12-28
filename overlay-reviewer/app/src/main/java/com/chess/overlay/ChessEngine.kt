@@ -190,6 +190,8 @@ class ChessEngine(
         }
         while (!isShuttingDown) {
             val entry = tries.removeFirstOrNull() ?: break
+            // Lost after this line was made: its first failure was in an earlier turn.
+            if (entry.name in run.lost && tries.any { it.name !in run.lost }) continue
             if (startOneLocked(config, entry)) return true
             currentCoroutineContext().ensureActive()
         }

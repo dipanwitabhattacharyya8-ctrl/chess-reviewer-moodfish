@@ -75,10 +75,14 @@ class Variant(val name: String, classes: File, val filesDir: File, w: Int, h: In
     val highlight: View get() = get(service, "highlightView") as View
     val bubble: View get() = get(service, "bubbleView") as View
 
+    /** The last tick's work; it goes on after [tick] while it waits for a text read. */
+    var lastTick: kotlinx.coroutines.Job? = null
+        private set
+
     fun tick(image: android.media.Image?) {
         var next = image
         android.media.ImageReader.source = java.util.function.Supplier { next.also { next = null } }
-        CoroutineScope(SimDispatcher).launch {
+        lastTick = CoroutineScope(SimDispatcher).launch {
             suspendCoroutineUninterceptedOrReturn<Any?> { c -> capture.invoke(tracker, c) }
         }
         Sim.drain()
