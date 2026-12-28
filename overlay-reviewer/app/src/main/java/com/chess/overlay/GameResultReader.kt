@@ -52,7 +52,11 @@ class GameResultReader(
                             if (box == null || excludeRects.none { Rect.intersects(box, it) }) kept.add(txt)
                         }
                     }
-                    val read = if (kept.isEmpty()) null else parseResultLines(kept, userIsWhite)
+                    // OW-5: on the owner's page the app's own button, where the app first puts it, reaches into the result box
+                    // (Xiaomi, when the page sits a row lower). A line it only touches was read to its end when one of the
+                    // page's own whole sentences is in it, so that one counts; everything else is still never taken from it.
+                    val read = (if (kept.isEmpty()) null else parseResultLines(kept, userIsWhite))
+                        ?: if (withTouched.size > kept.size) ownPageSentenceIn(withTouched) else null
                     lastReadFailed = read == null && withTouched.size > kept.size && parseResultLines(withTouched, userIsWhite) != null
                     cont.resume(read to if (read == null) bareScoreIgnored(kept) else null)
                 }
@@ -234,13 +238,21 @@ class GameResultReader(
                 )
             }
 
+            return ownPageSentence(norm)
+        }
+
+        private fun ownPageSentence(norm: String): DetectedGameResult? {
             for ((words, label, reason) in ownPageSentences) {
                 val phrase = words.find(norm)?.value?.replace(Regex("""\s+"""), " ") ?: continue
-                return if (label == "Draw") buildDraw(phrase, reason) else buildWin(label, phrase, reason)
+                val lbl = if (reason.isNotEmpty()) "$label: $reason" else label
+                return DetectedGameResult(label, false, reason.ifEmpty { if (label == "Draw") "draw" else "result" }, lbl, phrase)
             }
-
             return null
         }
+
+        /** OW-5: only the owner's page's own sentences, each there to its end. */
+        fun ownPageSentenceIn(lines: List<String>): DetectedGameResult? =
+            ownPageSentence(lines.joinToString(" \n ").lowercase().replace('\u2019', '\''))
 
         private fun normLine(l: String) = l.lowercase().replace('\u2019', '\'').replace('\u00bd', '½')
 
