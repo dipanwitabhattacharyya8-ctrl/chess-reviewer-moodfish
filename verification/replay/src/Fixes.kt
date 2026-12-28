@@ -786,6 +786,17 @@ object Fixes {
                 else -> null
             }
         }),
+        // The engine that takes over has no mood to say, so it says nothing: the lost engine's line must not stay on the screen.
+        s("NZ", "mood-of-a-lost-engine", blink = true, noBase = "2.0.0, new code only", prepare = { FakeEngine.install(it, Installed("bbbbbbb", DyingEngine(7, true, 4))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3"); mark = if (v.get(v.call(v.service, "getCurrentStatus")!!, "mood") == null) 1 else 0
+            pass(900); play("b8c6"); pass(8000); line("f1c4", "f8c5"); waitMove(); pass(400)
+        }, check = {
+            when {
+                mark == 1 -> "the first engine's mood was meant to show"
+                playingNow() != "own" -> "the app's own engine was meant to take over: ${playingNow()}"
+                else -> v.get(v.call(v.service, "getCurrentStatus")!!, "mood")?.let { "the mood on the screen is the lost engine's: '$it'" }
+            }
+        }),
         s("H2", "engine-names-another-commit", blink = true, noBase = "2.0.0, new code only", prepare = { FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true), names = "ccccccc"), Installed("aaaaaaa", ThinkingEngine(7, true))) }, script = {
             pass(3000); line("e2e4", "e7e5"); waitMove(); pass(400)
         }, check = { if (playingNow() != "1-aaaaaaa-000000") "an engine that isn't the one meant plays: ${playingNow()} ${engineLog()}" else newGameFound() }),
