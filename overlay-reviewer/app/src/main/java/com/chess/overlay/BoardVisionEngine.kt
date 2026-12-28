@@ -802,7 +802,27 @@ class BoardVisionEngine {
         return (matchE + matchO) * 10f + gridJumps * 5f + hJumps * 5f
     }
 
+    /**
+     * FP-6: the middle of the screen first, a tenth left free above and below and then one row more: every whole board lies
+     * within a row of that. Out to the edges only when what was found there is part of a board that reaches further.
+     */
     private inline fun findBoardBounds(
+        w: Int,
+        h: Int,
+        stride: Int,
+        at: (Int) -> Int,
+        score: (left: Int, top: Int, bw: Int) -> Float,
+        refineTop: (left: Int, approxTop: Int, bw: Int) -> Int,
+        refineLeft: (approxLeft: Int, top: Int, bw: Int) -> Int
+    ): Rect? {
+        var partOnly = false
+        return searchBoard(false, { partOnly = true }, w, h, stride, at, score, refineTop, refineLeft)
+            ?: if (partOnly) searchBoard(true, {}, w, h, stride, at, score, refineTop, refineLeft) else null
+    }
+
+    private inline fun searchBoard(
+        toEdges: Boolean,
+        refuse: () -> Unit,
         w: Int,
         h: Int,
         stride: Int,
@@ -817,8 +837,8 @@ class BoardVisionEngine {
         var bestScore = Float.NEGATIVE_INFINITY
 
         // 1. Fast path: full-width board (left=0, size=w)
-        val yMinFull = (h * 0.10f).toInt()
-        val yMaxFull = (h * 0.90f - w).toInt()
+        val yMinFull = if (toEdges) 0 else max(0, (h * 0.10f - w / 8f).toInt())
+        val yMaxFull = if (toEdges) h - w else min(h - w, (h * 0.90f - w + w / 8f).toInt())
         var top = yMinFull
         while (top <= yMaxFull) {
             val sc = score(0, top, w)
@@ -921,8 +941,8 @@ class BoardVisionEngine {
             }
 
             for ((candLeft, candSize) in candidates) {
-                val yMin = (h * 0.10f).toInt()
-                val yMax = (h * 0.90f - candSize * 0.9f).toInt()
+                val yMin = if (toEdges) 0 else max(0, (h * 0.10f - candSize / 8f).toInt())
+                val yMax = (if (toEdges) h - candSize * 0.9f else h * 0.90f - candSize * 0.9f + candSize / 8f).toInt()
                 var t = yMin
                 while (t <= yMax) {
                     val sc = score(candLeft, t, candSize)
@@ -941,13 +961,36 @@ class BoardVisionEngine {
 
         val refinedTop = refineTop(bestLeft, bestTop, bestSize)
         val refinedLeft = if (bestLeft == 0 && bestSize == w) 0 else refineLeft(bestLeft, refinedTop, bestSize)
+
+        // FP-6: never a frame one row off. A board that goes on above or below is cut off or covered there.
+        val s = bestSize / 8f
+        if (refinedTop > 0 && chequerGoesOn(w, stride, refinedLeft, bestSize, max(0, refinedTop - 3), (refinedTop + 2 * s).toInt() - 3, at)) {
+            refuse()
+            return null
+        }
+        val below = refinedTop + bestSize + 3
+        if (below < h && chequerGoesOn(w, stride, refinedLeft, bestSize, below, (refinedTop + 6 * s).toInt() + 3, at)) {
+            refuse()
+            return null
+        }
         return Rect(refinedLeft, refinedTop, refinedLeft + bestSize, refinedTop + bestSize)
+    }
+
+    /** Whether the row of pixels [outside] the frame looks like the row [inside] it, two squares on, as the chequer would. */
+    private inline fun chequerGoesOn(w: Int, stride: Int, left: Int, bw: Int, outside: Int, inside: Int, at: (Int) -> Int): Boolean {
+        val s = bw / 8f
+        return (0..7).count { c ->
+            floatArrayOf(0.08f, 0.92f).any { ox ->
+                val x = (left + (c + ox) * s).toInt().coerceIn(0, w - 1)
+                colorDist(at(outside * stride + x), at(inside * stride + x)) < 45
+            }
+        } >= 6
     }
 
     private inline fun refineBoardTop(w: Int, h: Int, stride: Int, left: Int, approxTop: Int, bw: Int, at: (Int) -> Int): Int {
         val s = bw / 8f
         val start = max(2, approxTop - 8)
-        val end = min(h - bw - 1, approxTop + 8)
+        val end = min(h - bw, approxTop + 8) // FP-6: a board may end on the screen's last row
         var bestTop = approxTop
         var bestJump = -1
 

@@ -1543,6 +1543,17 @@ object Fixes {
                 play(move); pass(4000); waitMove(); pass(300); play("b1d2"); pass(1500); play("d7d6"); pass(4000); waitMove()
             }, check = { followed() })
         }.toTypedArray(),
+        // FP-6: the page pushed up until the board stands just under the status bar (40 px here), where the time of day is.
+        *listOf(false, true).map { noTopClock ->
+            s("FP6", "pushed-up-under-the-status-bar${if (noTopClock) "-no-clock-above" else ""}", noBase = LAST, script = {
+                oppClockHidden = noTopClock; pass(1000); line("e2e4", "e7e5"); waitMove(); scroll(90 - top); pass(3000)
+                play("g1f3"); pass(1500); play("b8c6"); pass(4000); waitMove()
+            }, check = { followed() ?: log().firstOrNull { it.startsWith("CLOCK_OCR") && it.contains("('14:") }?.let { "the time of day was read as a clock: $it" } })
+        }.toTypedArray(),
+        s("FP6", "pushed-half-out-and-back", noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); val was = top
+            scroll(spec.h - spec.w + 100 - was); pass(6000); scroll(was - top); pass(3000); play("f1c4"); pass(1500); play("g8f6"); pass(4000); waitMove()
+        }, check = { followed() ?: log().firstOrNull { it.startsWith("NEEDS_NEW_GAME") }?.let { "while half out: $it" } }),
         s("S1a", "black-first-move-already-there", white = false, blink = true, noBase = LAST, script = {
             setPosition(listOf("e2e4")); running = true; pass(5000); waitMove(6000); pass(300)
         }, check = { newGameFound() }),

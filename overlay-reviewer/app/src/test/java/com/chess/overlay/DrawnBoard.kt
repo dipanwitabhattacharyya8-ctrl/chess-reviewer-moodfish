@@ -12,7 +12,7 @@ object DrawnBoard {
         val px = b.raw()
         java.util.Arrays.fill(px, 0xFF302E2B.toInt())
         val s = size / 8f
-        for (y in top until minOf(h, top + size)) for (x in left until minOf(w, left + size)) {
+        for (y in maxOf(0, top) until minOf(h, top + size)) for (x in left until minOf(w, left + size)) {
             val c = ((x - left) / s).toInt().coerceIn(0, 7)
             val r = ((y - top) / s).toInt().coerceIn(0, 7)
             var v = if ((r + c) % 2 == 0) light else dark
