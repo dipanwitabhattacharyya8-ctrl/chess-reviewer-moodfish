@@ -1069,7 +1069,7 @@ class ScreenBoardTracker(
                     inMidGame -> null
                     prev != null && prev.board != startBoard && moveList.isNotEmpty() && !gameOver && !gameResigned ->
                         StartposGuard("flipped", userIsWhite, prev.sideToMoveIsWhite, clockInitialMs, clockIncMs, myLastClockMs, oppLastClockMs, lastMyClockElapsedMs)
-                    needsNewGame && lastLostGame?.resultLogged == false && lastLostSnapshot != null && lastLostSnapshot?.board != startBoard ->
+                    needsNewGame && lastLostGame?.resultLogged == false && lastLostGame !== givenUpGame && lastLostSnapshot != null && lastLostSnapshot?.board != startBoard ->
                         lastLostGame!!.let { StartposGuard("needs_new_game", it.userIsWhite, lastLostSnapshot!!.sideToMoveIsWhite, it.clockInitialMs, it.clockIncMs, it.myLastClockMs, it.oppLastClockMs, null) }
                     prev == null && pendingSavedGame?.resultLogged == false && pendingSavedSnapshot != null ->
                         pendingSavedGame!!.let { StartposGuard("saved_game", it.userIsWhite, pendingSavedSnapshot!!.sideToMoveIsWhite, it.clockInitialMs, it.clockIncMs, it.myLastClockMs, it.oppLastClockMs, null) }
@@ -1891,8 +1891,12 @@ class ScreenBoardTracker(
         oppLastClockMs = saved.oppLastClockMs
         needsNewGame = false
         // A game whose end was seen is still over; a move played on takes that back (playedNewMove).
-        gameOver = saved.resultLogged
-        gameOverByText = saved.resultLogged
+        gameOver = saved.over
+        gameOverByText = saved.over
+        if (saved.resultLogged && !saved.over) { // taken back or resigned: it may go on, and its real end takes the place of the one noted
+            resultLoggedForCurrentGame = false
+            resultReopened = true
+        }
         gameEndedOnBoard = false
         gameResigned = false
 
@@ -2410,7 +2414,8 @@ class ScreenBoardTracker(
             clockIncMs = clockIncMs,
             myLastClockMs = myLastClockMs,
             oppLastClockMs = oppLastClockMs,
-            timestampMs = System.currentTimeMillis()
+            timestampMs = System.currentTimeMillis(),
+            over = resultLoggedForCurrentGame && !gameResigned
         )
     }
 

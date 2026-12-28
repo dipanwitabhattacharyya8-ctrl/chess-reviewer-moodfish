@@ -1277,7 +1277,70 @@ object Fixes {
         s("OGK", "engine-lost-between-two-games", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", DyingEngine(7, true, 2, times = 1)), Installed("aaaaaaa", ThinkingEngine(7, true))) }, script = {
             pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(900); running = false
             popup = Triple("White won by resignation", "top", 1); pass(6000); SimProcessBuilder.last.destroyForcibly(); pass(500); newGame(); pass(3000); waitMove()
-        }, check = { if (playingNow() != "1-aaaaaaa-000000") "after two failures within 20 moves ${playingNow()} still plays; ${engineLog()}" else null })
+        }, check = { if (playingNow() != "1-aaaaaaa-000000") "after two failures within 20 moves ${playingNow()} still plays; ${engineLog()}" else null }),
+        // RV: the review of the repairs.
+        // A mate taken back (two plies): his turn again. Then he is away for a while / locks the phone / another board covers it.
+        s("RVA", "mate-taken-back-then-40s-away", noBase = LAST, clock = null, blink = true, script = {
+            pass(1000); for (m in listOf("f2f3", "e7e5", "g2g4", "d8h4")) { play(m); pass(550) }
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("mate not logged")
+            setPosition(moves.dropLast(2)); pass(5000); if (waitMove() == null) error("no arrow after the takeback itself")
+            elsewhere(40_000); pass(5000); waitMove()
+        }, check = { newGameFound() }),
+        s("RVA", "mate-taken-back-then-locked", noBase = LAST, clock = null, blink = true, script = {
+            pass(1000); for (m in listOf("f2f3", "e7e5", "g2g4", "d8h4")) { play(m); pass(550) }
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("mate not logged")
+            setPosition(moves.dropLast(2)); pass(5000); if (waitMove() == null) error("no arrow after the takeback itself")
+            lockPhone(); awayFor(60_000); startAgain(); pass(5000); waitMove()
+        }, check = { newGameFound() }),
+        s("RVA", "mate-taken-back-then-another-board-for-4s", noBase = LAST, clock = null, blink = true, script = {
+            pass(1000); for (m in listOf("f2f3", "e7e5", "g2g4", "d8h4")) { play(m); pass(550) }
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("mate not logged")
+            setPosition(moves.dropLast(2)); pass(5000); if (waitMove() == null) error("no arrow after the takeback itself")
+            val k = moves; setPosition(listOf("d2d4", "d7d5", "c2c4", "e7e6", "b1c3", "g8f6")); pass(4000); setPosition(k); pass(5000); waitMove()
+        }, check = { newGameFound() }),
+        s("RVA", "mate-taken-back-then-another-board-for-9s", noBase = LAST, clock = null, blink = true, script = {
+            pass(1000); for (m in listOf("f2f3", "e7e5", "g2g4", "d8h4")) { play(m); pass(550) }
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("mate not logged")
+            setPosition(moves.dropLast(2)); pass(5000); if (waitMove() == null) error("no arrow after the takeback itself")
+            val k = moves; setPosition(listOf("d2d4", "d7d5", "c2c4", "e7e6", "b1c3", "g8f6")); pass(9000); setPosition(k); pass(5000); waitMove()
+        }, check = { newGameFound() }),
+        s("RVA", "mate-taken-back-then-40s-away-then-a-draw", noBase = LAST, clock = null, blink = true, script = {
+            pass(1000); for (m in listOf("f2f3", "e7e5", "g2g4", "d8h4")) { play(m); pass(550) }
+            setPosition(moves.dropLast(2)); pass(5000); elsewhere(40_000); pass(5000); play("e2e4"); pass(900); play("d7d6"); pass(1500)
+            popup = Triple("Draw by agreement", "top", 1); pass(8000)
+        }, check = { val g = v.gameLog(); if (g.startsWith("Draw/agreement") && !g.contains("|")) null else "Game Log: $g" }),
+        // Moodfish resigned and he plays on; later an ordinary takeback, then away.
+        s("RVB", "resigned-played-on-takeback-then-40s-away", noBase = LAST, blink = true, engine = { seed, quick -> ResigningEngine(seed, quick, 4) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)
+            if (!log().any { it.startsWith("RESIGN_SHOWN ") }) error("Moodfish did not resign")
+            play("f1c4"); pass(900); play("f8c5"); pass(800); waitMove(); pass(400); play("d2d3"); pass(900); play("d7d6"); pass(900); waitMove(); pass(400)
+            running = false; setPosition(moves.dropLast(2)); pass(5000); if (waitMove() == null) error("no arrow after the takeback itself")
+            elsewhere(40_000); pass(5000); waitMove()
+        }, check = { newGameFound() }),
+        // Moodfish resigned, he is away, comes back in the same position and wants to play on.
+        s("RVC", "resigned-then-40s-away", noBase = LAST, blink = true, engine = { seed, quick -> ResigningEngine(seed, quick, 4) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)
+            if (!log().any { it.startsWith("RESIGN_SHOWN ") }) error("Moodfish did not resign")
+            running = false; elsewhere(40_000); pass(5000); waitMove()
+        }, check = { newGameFound() }),
+        // A kept game was given up (another board stood there), then the next game begins with its first clock already running.
+        s("RVD", "given-up-game-then-shorter-new-game", noBase = LAST, clock = 180_000, blink = true, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); running = false; myMs = 85_000; oppMs = 80_000; running = true; play("f1c4"); pass(900); play("f8c5"); pass(900); waitMove(); pass(400)
+            running = false; elsewhere(40_000)
+            clockHidden = true; setPosition(listOf("d2d4", "d7d5", "c2c4", "e7e6", "b1c3", "g8f6")); pass(9000); clockHidden = false
+            setPosition(emptyList()); myMs = 58_000; oppMs = 60_000; running = true; pass(8000)
+        }, check = { newGameFound() }),
+        // The clocks of the finished game stay for 3 s in the next game.
+        s("RVE", "old-clocks-stay-3s-in-the-next-game", noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(20_000); myMs = left(true); running = false; popup = Triple("White won by resignation", "top", 1); pass(8000)
+            val a = myMs; val b = oppMs; newGame(); myMs = a; oppMs = b; pass(3000); myMs = 600_000; oppMs = 600_000; pass(4000); waitMove()
+        }, check = { newGameFound() }),
+        *(0..2).flatMap { th -> listOf(0, 200, 400).map { ms ->
+            Spec("fix-RVF-bot-again-at-once-after-the-arrows-move-theme$th-$ms", 700L + th * 7 + ms, theme = th, fix = "RVF", noBase = LAST, script = {
+                pass(1000); line("e2e4", "e7e5"); waitMove(); play("b1c3"); pass(1500); play("d8g5"); pass(600)
+                val m = waitMove(6000) ?: error("no arrow"); pass(300); play(m); if (ms > 0) pass(ms.toLong()); play("g5h4"); pass(5000); waitMove(6000); pass(300)
+            }, check = { newGameFound() })
+        } }.toTypedArray()
     ) + attack()
 
     /** Answers [answer] the first time it is asked at each ply of [plies], or dies there when [answer] is null. */
