@@ -2243,6 +2243,18 @@ object Fixes {
             if (log().count { it.startsWith("GAME_LOG_ADDED ") } != 2) error("the result was not read")
             line("g1f3", "b8c6"); waitMove(); pass(400)
         }, check = { if (v.get(v.tracker, "gameOver") == true) "the game still counts as over after play went on" else newGameFound() }),
+        // M380: his own time runs out. The game is over then.
+        s("M380", "his-own-time-runs-out", clock = 60_000, blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); myMs = 4_000; running = true; pass(6000); running = false; pass(5000)
+        }, check = { val g = v.gameLog(); if (!g.startsWith("Opponent won/time out") || g.contains("|")) "Game Log: $g" else if (v.get(v.tracker, "gameOver") != true) "the game doesn't count as over" else null }),
+        // M402: an unfinished game, a new one, and that one is lost from sight for a while. The engine is not told to go back.
+        s("M402", "second-game-out-of-sight-is-not-the-first", blink = true, noBase = PLANTED, prepare = { FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)
+            newGame(); pass(7000); line("d2d4", "d7d5", "c2c4", "e7e6"); waitMove(); pass(400); val k = moves; mark = appLines().size
+            setPosition(k + listOf("b1c3", "g8f6", "c1g5")); pass(14000)
+            if (log().none { it.startsWith("NEEDS_NEW_GAME ") }) error("the game was not lost")
+            setPosition(k); pass(3000); line("b1c3", "g8f6"); waitMove(); pass(400)
+        }, check = { newGameFound() ?: appLines().drop(mark).let { if (it.any { l -> l == "app resumed" }) "the engine was told $it" else null } }),
     )
 
     private val PLANTED = "a planted mistake, new code only"
