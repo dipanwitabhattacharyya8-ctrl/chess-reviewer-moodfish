@@ -1121,7 +1121,12 @@ object Fixes {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(70_000); running = false; popup = Triple("White won by resignation", "top", 1); pass(6000)
             if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
             markNow(); popup = null; clockHidden = true; setPosition(moves.take(2)); pass(5000)
-        }, check = { if (newGames() != mark) "looking back at a finished game started a new one" else null })
+        }, check = { if (newGames() != mark) "looking back at a finished game started a new one" else null }),
+        // Opus G, OG-2.
+        s("OGF", "engine-hangs-and-hangs-again-as-it-starts", clock = 120_000, blink = true, noBase = LAST,
+            prepare = { FakeEngine.install(it, Installed("bbbbbbb", DeafEngine(7, true, 4), silentFromStart = 2), Installed("aaaaaaa", ThinkingEngine(7, true))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); play("b8c6"); shownAt = Sim.now; waitMove(300_000)
+        }, check = { if (shownMove() == null || left(true) == 0L) "no arrow before his clock ran out (${(Sim.now - shownAt) / 1000} s, clock ${left(true) / 1000} s): ${engineLog().takeLast(4)}" else null })
     ) + attack()
 
     /** Answers [answer] the first time it is asked at each ply of [plies], or dies there when [answer] is null. */

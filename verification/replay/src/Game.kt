@@ -254,6 +254,7 @@ class Game(val spec: Spec, val classes: File, private val dir: File, private val
         Sim.reset(1_766_000_000_000L + spec.seed * 1000)
         dir.deleteRecursively()
         FakeEngine.installed = emptyMap()
+        FakeEngine.loadMs = 0L
         FakeEngine.script = spec.engine?.invoke(spec.seed, spec.quick) ?: ThinkingEngine(spec.seed, spec.quick)
         assetDir = spec.assets?.invoke(File(dir.parentFile, "assets-${spec.name}")) ?: assets
         spec.prepare?.invoke(dir.also { it.mkdirs() })

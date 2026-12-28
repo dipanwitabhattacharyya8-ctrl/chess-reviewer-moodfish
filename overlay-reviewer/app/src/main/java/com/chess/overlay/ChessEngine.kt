@@ -81,6 +81,8 @@ class ChessEngine(
 
     companion object {
         const val READY_TIMEOUT_MS = 30_000L
+        /** The least a start in the middle of a game gets, however little is on the clock (real starts take 1 to 4 s). */
+        const val MIN_START_MS = 15_000L
         const val NO_CLOCK_MOVETIME_MS = 3000L
         const val MIN_MOVETIME_MS = 2600L // Never send less than 2600 ms
         const val MIN_STUCK_TIMEOUT_MS = 30_000L // Wait at least 30 s (helper restart can take up to 19 s)
@@ -180,7 +182,11 @@ class ChessEngine(
     }
 
     /** Starts the engine whose turn it is, or keeps the one that runs. Whatever fails to start, the next in the line is tried. */
-    private suspend fun startEngineLocked(config: EngineConfig, tries: ArrayDeque<EngineEntry> = ArrayDeque(store.line(run.lost))): Boolean {
+    private suspend fun startEngineLocked(
+        config: EngineConfig,
+        tries: ArrayDeque<EngineEntry> = ArrayDeque(store.line(run.lost)),
+        clock: ClockGoArgs? = null
+    ): Boolean {
         if (isShuttingDown) return false
         if (process != null && process?.isAlive == true && isEngineReady) {
             if (applyConfigLocked(config, READY_TIMEOUT_MS)) {
@@ -193,7 +199,7 @@ class ChessEngine(
             val entry = tries.removeFirstOrNull() ?: break
             // Lost after this line was made: its first failure was in an earlier turn.
             if (entry.name in run.lost && tries.any { it.name !in run.lost }) continue
-            if (startOneLocked(config, entry)) return true
+            if (startOneLocked(config, entry, clock)) return true
             currentCoroutineContext().ensureActive()
         }
         setState(EngineState.NOT_RUNNING)
@@ -207,7 +213,7 @@ class ChessEngine(
             (PreferencesManager.isAiChipEnabled(context) || File(context.filesDir, "enable_ai_chip").exists())
     }
 
-    private suspend fun startOneLocked(config: EngineConfig, entry: EngineEntry): Boolean {
+    private suspend fun startOneLocked(config: EngineConfig, entry: EngineEntry, clock: ClockGoArgs?): Boolean {
         // Guarantee at most one Moodfish process tree
         destroyProcessTreeLocked()
         setState(EngineState.LOADING)
@@ -262,7 +268,10 @@ class ChessEngine(
             var named: String? = null
             at("start: uci")
             writeLineLocked(outWriter, "uci")
-            val uciOk = readUntilTokenLocked(inReader, entry.spec.limits.startS * 1000L, "uciok") { trimmed ->
+            // OG-2: on his clock a start gets half of what is left, so a hung engine leaves time for the next one.
+            val until = clock?.let { startedAtMs + maxOf(MIN_START_MS, (it.myActualClockMs - (startedAtMs - it.readAtMs)) / 2) }
+            fun wait(seconds: Int) = minOf(seconds * 1000L, until?.minus(System.currentTimeMillis()) ?: Long.MAX_VALUE)
+            val uciOk = readUntilTokenLocked(inReader, wait(entry.spec.limits.startS), "uciok") { trimmed ->
                 if (trimmed.startsWith("option name ")) {
                     val after = trimmed.removePrefix("option name ")
                     val typeIdx = after.indexOf(" type ")
@@ -290,7 +299,7 @@ class ChessEngine(
             // First readyok waits for the brain to load
             at("start: loading")
             writeLineLocked(outWriter, "isready")
-            if (!readUntilTokenLocked(inReader, entry.spec.limits.readyS * 1000L, "readyok")) {
+            if (!readUntilTokenLocked(inReader, wait(entry.spec.limits.readyS), "readyok")) {
                 UciLogger.log("ERROR Moodfish initial readyok timed out or EOF")
                 return startFailedLocked()
             }
@@ -618,7 +627,7 @@ class ChessEngine(
                     }
                     setState(EngineState.RESTARTING)
                     if (attempt > 1 && tries.isEmpty()) break
-                    if (!startEngineLocked(config, tries)) {
+                    if (!startEngineLocked(config, tries, clockArgs)) {
                         setState(EngineState.NOT_RUNNING)
                         return@withLock null
                     }
