@@ -121,14 +121,6 @@ class ClockReader {
         return reading
     }
 
-    suspend fun readClocks(
-        frame: ScreenFrame,
-        boardBounds: Rect,
-        bubbleRect: Rect?
-    ): ClockReading {
-        return readStrips(captureStrips(frame, boardBounds, bubbleRect))
-    }
-
     private suspend fun ocrStrip(
         strip: Bitmap,
         excludeRect: Rect?,
