@@ -209,6 +209,24 @@ object Fixes {
     }
     private var seenMoving = 0
 
+    /** NX: the next game with the other colour, White's first move there as soon as the board is. */
+    private fun Game.quickFirstMove() {
+        markNow(); userWhite = !userWhite; newGame(); play("e2e4"); shownAt = Sim.now
+        val end = Sim.now + 40_000 // not waitMove: the arrow of the resigned move may still be there
+        while (Sim.now < end && log().drop(markLog).none { it.startsWith("SHOW_MOVE ") }) tick()
+    }
+
+    private fun Game.arrowWithin(ms: Long): String? {
+        val at = synchronized(v.timedLog) { v.timedLog.toList() }.drop(markLog).firstOrNull { it.second.startsWith("SHOW_MOVE ") }?.let { it.first.toString().toLong() - shownAt }
+        val lost = if (log().drop(markLog).any { it.startsWith("NEEDS_NEW_GAME ") }) " (Needs a new game)" else ""
+        return if (at == null) "no arrow in the new game after 40 s$lost" else if (at > ms) "the first arrow of the new game came only after $at ms$lost" else null
+    }
+
+    private fun Game.finishedGameLeftAlone(): String? {
+        val shown = log().drop(markLog).filter { it.startsWith("SHOW_MOVE ") }; val g = v.gameLog()
+        return if (newGames() != mark || shown.isNotEmpty() || g.contains("|")) "looking at a finished game: ${newGames() - mark} new game(s) for the engine, ${shown.size} arrow(s), games list: $g, told: ${appLines()}" else null
+    }
+
     /** Checks that a result shown at [shownAt] was logged within [ms]. */
     private fun Game.resultWithin(ms: Long): String? {
         val at = synchronized(v.timedLog) { v.timedLog.firstOrNull { it.second.startsWith("GAME_LOG_ADDED ") } }?.let { it.first.toString().toLong() - shownAt }
@@ -1655,6 +1673,56 @@ object Fixes {
             val shown = log().drop(markLog).filter { it.startsWith("SHOW_MOVE ") }; val g = v.gameLog()
             if (newGames() != mark || shown.isNotEmpty() || g.contains("|")) "looking at a finished game: ${newGames() - mark} new game(s) for the engine, ${shown.size} arrow(s), games list: $g, told: ${appLines()}" else null
         }),
+        // NX: what the app does after Moodfish resigned and he resigned on the page too. The NXC games are the same with the other side
+        // resigning, which already worked.
+        s("NXA", "resigned-game-stepped-through-from-its-start", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", ResigningEngine(7, true, 6))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(20_000); myMs = left(true); running = false; popup = Triple("White resigned", "strip", 1); pass(8000)
+            resignedOnce()?.let { error(it) }
+            markNow(); val k = moves; for (n in 0..6) { setPosition(k.take(n)); pass(1500) }; pass(8000)
+        }, check = { finishedGameLeftAlone() }),
+        s("NXB", "resigned-game-again-after-another-page", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", ResigningEngine(7, true, 6))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(2000); myMs = left(true); running = false; popup = Triple("White resigned", "strip", 1); pass(8000)
+            resignedOnce()?.let { error(it) }
+            elsewhere(35_000); popup = Triple("White resigned", "strip", 1); markNow(); pass(8000)
+        }, check = { finishedGameLeftAlone() }),
+        s("NXD", "resigned-then-as-black-against-a-quick-first-move", blink = false, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", ResigningEngine(7, true, 6))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(2000); myMs = left(true); running = false; popup = Triple("White resigned", "strip", 1); pass(8000)
+            resignedOnce()?.let { error(it) }
+            quickFirstMove()
+        }, check = { arrowWithin(5000) }),
+        s("NXE", "resigned-then-as-black-against-a-quick-first-move-no-clock", clock = null, blink = false, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", ResigningEngine(7, true, 6))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(2000); popup = Triple("White resigned", "strip", 1); pass(8000)
+            resignedOnce()?.let { error(it) }
+            quickFirstMove()
+        }, check = { arrowWithin(5000) }),
+        // The page says nothing that is read as a result (a local game).
+        s("NXF", "resigned-nothing-on-the-page-then-as-black-against-a-quick-first-move", blink = false, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", ResigningEngine(7, true, 6))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(4000); myMs = left(true); running = false; pass(4000)
+            resignedOnce()?.let { error(it) }
+            quickFirstMove()
+        }, check = { arrowWithin(5000) }),
+        s("NXG", "resigned-nothing-on-the-page-then-as-black-against-a-quick-first-move-no-clock", clock = null, blink = false, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", ResigningEngine(7, true, 6))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(8000)
+            resignedOnce()?.let { error(it) }
+            quickFirstMove()
+        }, check = { arrowWithin(5000) }),
+        // The page said he lost, but he took that back or it was no result: play goes on, and the real end takes the place of the loss.
+        s("NXH", "resigned-the-page-says-so-too-but-play-goes-on-and-he-wins", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", ResigningEngine(7, true, 6))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(2000); myMs = left(true); running = false; popup = Triple("White resigned", "strip", 1); pass(8000)
+            resignedOnce()?.let { error(it) }
+            popup = null; running = true; play("d2d3"); pass(900); play("d7d6"); pass(5000); waitMove(6000); pass(300); newGameFound()?.let { error(it) }
+            running = false; popup = Triple("Black resigned", "strip", 1); pass(8000)
+        }, check = { val g = v.gameLog(); if (!g.startsWith("Moodfish won/resignation") || g.contains("|")) "Game Log: $g" else if (appLines().lastOrNull { it.startsWith("app result") } != "app result win resignation") "the engine heard ${appLines()}" else null }),
+        s("NXC", "other-side-resigned-then-as-black-against-a-quick-first-move", blink = false, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(2000); myMs = left(true); running = false; popup = Triple("Black resigned", "strip", 1); pass(8000)
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
+            quickFirstMove()
+        }, check = { arrowWithin(5000) }),
+        s("NXC", "other-side-resigned-then-as-black-against-a-quick-first-move-no-clock", clock = null, blink = false, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(2000); popup = Triple("Black resigned", "strip", 1); pass(8000)
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
+            quickFirstMove()
+        }, check = { arrowWithin(5000) }),
         // Opus G, OG-9.
         s("OGI", "glimpse-of-a-start-position-then-30s-away", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true))) }, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); known = moves; val mine = left(true); val his = left(false)
