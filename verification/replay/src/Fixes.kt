@@ -1258,6 +1258,17 @@ object Fixes {
             setPosition(moves.dropLast(2)); pass(5000); if (waitMove() == null) error("no arrow after the takeback itself")
             val k = moves; setPosition(listOf("d2d4", "d7d5", "c2c4", "e7e6", "b1c3", "g8f6")); pass(4000); setPosition(k); pass(5000); waitMove()
         }, check = { newGameFound() }),
+        s("RVA", "mate-taken-back-then-another-board-for-9s", clock = null, blink = true, script = {
+            pass(1000); for (m in listOf("f2f3", "e7e5", "g2g4", "d8h4")) { play(m); pass(550) }
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("mate not logged")
+            setPosition(moves.dropLast(2)); pass(5000); if (waitMove() == null) error("no arrow after the takeback itself")
+            val k = moves; setPosition(listOf("d2d4", "d7d5", "c2c4", "e7e6", "b1c3", "g8f6")); pass(9000); setPosition(k); pass(5000); waitMove()
+        }, check = { newGameFound() }),
+        s("RVA", "mate-taken-back-then-40s-away-then-a-draw", clock = null, blink = true, script = {
+            pass(1000); for (m in listOf("f2f3", "e7e5", "g2g4", "d8h4")) { play(m); pass(550) }
+            setPosition(moves.dropLast(2)); pass(5000); elsewhere(40_000); pass(5000); play("e2e4"); pass(900); play("d7d6"); pass(1500)
+            popup = Triple("Draw by agreement", "top", 1); pass(8000)
+        }, check = { val g = v.gameLog(); if (g.startsWith("Draw/agreement") && !g.contains("|")) null else "Game Log: $g" }),
         // Moodfish resigned and he plays on; later an ordinary takeback, then away.
         s("RVB", "resigned-played-on-takeback-then-40s-away", blink = true, engine = { seed, quick -> ResigningEngine(seed, quick, 4) }, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)

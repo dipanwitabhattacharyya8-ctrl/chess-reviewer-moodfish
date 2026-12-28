@@ -47,7 +47,9 @@ data class SavedGameState(
     val clockIncMs: Long,
     val myLastClockMs: Long?,
     val oppLastClockMs: Long?,
-    val timestampMs: Long
+    val timestampMs: Long,
+    /** The game was over as it was kept: not taken back, looked back at, or only resigned by Moodfish. */
+    val over: Boolean = false
 )
 
 /** The settings, and nothing else: no game, move or result is stored. */
