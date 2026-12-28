@@ -257,8 +257,10 @@ class EngineStore(
             try { writeAtomically(File(dir, "aside"), "$count strikes\n") } catch (_: Exception) {}
             step("put aside")
             val (current, previous) = names()
-            if (current == name) set(previous?.takeIf { it != name } ?: OWN, null)
-            else if (previous == name) set(current, null)
+            try {
+                if (current == name) set(previous?.takeIf { it != name } ?: OWN, null) else if (previous == name) set(current, null)
+            } catch (_: Exception) {   // no space: a game is on, and it goes on; cleanUp makes up for it
+            }
         }
         count
     }
@@ -295,6 +297,9 @@ class EngineStore(
         names()
         listOf("engine.zip", "engine.zip.bad", "strikes").forEach { File(root, it).delete() }
         root.listFiles().orEmpty().filter { it.name.endsWith(".part") || it.name.endsWith(".tmp") }.forEach { it.deleteRecursively() }
+        // The third strike was cut off, or had no space, before the change of engines: one put aside is never the current one.
+        val (current, previous) = names()
+        try { if (isAside(current)) set(previous?.takeIf { it != current } ?: OWN, null) } catch (_: Exception) {}
         // With a damaged `current` nothing says which folders are wanted, so none is deleted then.
         if (!currentFile.exists() || line(currentFile) != null) deleteOthers()
     }

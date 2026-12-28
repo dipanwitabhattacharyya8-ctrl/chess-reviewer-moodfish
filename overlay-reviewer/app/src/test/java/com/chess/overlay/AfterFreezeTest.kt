@@ -2,6 +2,7 @@ package com.chess.overlay
 
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import kotlin.io.path.createTempDirectory
@@ -39,4 +40,27 @@ class AfterFreezeTest {
     fun aDamagedFileIsCalledDamaged() = oneByteChanged { _, outcome ->
         outcome.takeIf { it.sentence == EngineInstaller.UNREADABLE }?.let { "'${it.sentence}' ${it.detail}" }
     }
+
+    /** The third strike, with the app killed ([kill]) between its two changes on disk, or without space for the second. */
+    private fun thirdStrike(kill: Boolean) {
+        val root = createTempDirectory("freeze").toFile().also { dirs.add(it) }
+        val phone = Phone(root) { if (kill && it == "put aside") throw InterruptedException("killed") }
+        val b = Phone.engine("bbbbbbb", 3000)
+        assertTrue(phone.install(Phone.engine("aaaaaaa", 2000)).ok && phone.install(b).ok)
+        val name = phone.store.currentName()
+        repeat(2) { phone.store.strike(name) }
+        if (!kill) File(phone.engines, "next.tmp").mkdirs()
+        try { phone.store.strike(name) } catch (_: InterruptedException) {}
+        val after = Phone(root)
+        assertEquals("aaaaaaa", after.store.inUse().commit)
+        after.store.cleanUp()
+        assertEquals("aaaaaaa", after.store.entry(after.store.currentName())!!.commit)
+        assertTrue("it can be installed again", after.install(b).ok)
+    }
+
+    @Test
+    fun killedBetweenTheTwoHalvesOfTheThirdStrike() = thirdStrike(kill = true)
+
+    @Test
+    fun noSpaceForTheThirdStrike() = thirdStrike(kill = false)
 }
