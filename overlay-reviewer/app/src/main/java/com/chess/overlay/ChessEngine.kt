@@ -167,13 +167,16 @@ class ChessEngine(
         }
     }
 
-    suspend fun startEngine(config: EngineConfig): Boolean = startEngine(config) {}
+    suspend fun startEngine(config: EngineConfig): Boolean = startEngine(config, null)
 
     /** [first] comes before the start: until it is done, no new game, move or setting starts an engine either. */
-    suspend fun startEngine(config: EngineConfig, first: () -> Unit): Boolean = withContext(Dispatchers.IO) {
+    suspend fun startEngine(config: EngineConfig, first: (() -> Unit)?): Boolean = withContext(Dispatchers.IO) {
         isShuttingDown = false
         ioMutex.withLock {
-            first()
+            if (first != null) {
+                setState(EngineState.LOADING) // or the screen says that the engine doesn't answer
+                first()
+            }
             startEngineLocked(config)
         }
     }

@@ -99,9 +99,8 @@ esac; done
         assertEquals(outcome.detail, EngineInstaller.FAILED_TRIAL, outcome.sentence)
     }
 
-    /** The PC's engine file is being tried at the overlay's start when a new game is found. */
-    @Test
-    fun aNewGameWaitsForTheInstallation() {
+    /** The overlay's start with the PC's engine file waiting; [then] runs while that is being tried. */
+    private fun whileInstalling(then: (ScreenBoardTracker) -> Unit) {
         val phone = shellPhone(readySeconds = 3)
         phone.engines.mkdirs()
         File(phone.engines, "in.zip").writeBytes(Phone.engine("aaaaaaa", 2000))
@@ -112,14 +111,28 @@ esac; done
         val tracker = ScreenBoardTracker(android.content.Context(), android.media.projection.MediaProjection(), 544, 1170, 200, {}, {})
         tracker.start()
         try {
-            val until = System.currentTimeMillis() + 20_000
-            while ("start installed" !in events && System.currentTimeMillis() < until) Thread.sleep(50)
-            tracker.javaClass.declaredMethods.first { it.name == "resetGameState" }.apply { isAccessible = true }
-                .invoke(tracker, ChessBoardState.replayMoves(emptyList())!!.board, true, true)
-            while (events.count { it.startsWith("start") } < 2 && System.currentTimeMillis() < until) Thread.sleep(50)
-            assertEquals(listOf("start installed", "end installed", "start installed"), events)
+            waitFor { "start installed" in events }
+            then(tracker)
         } finally {
             tracker.stop()
         }
+    }
+
+    private fun waitFor(what: () -> Boolean) {
+        val until = System.currentTimeMillis() + 20_000
+        while (!what() && System.currentTimeMillis() < until) Thread.sleep(50)
+    }
+
+    @Test
+    fun aNewGameWaitsForTheInstallation() = whileInstalling { tracker ->
+        tracker.javaClass.declaredMethods.first { it.name == "resetGameState" }.apply { isAccessible = true }
+            .invoke(tracker, ChessBoardState.replayMoves(emptyList())!!.board, true, true)
+        waitFor { events.count { it.startsWith("start") } >= 2 }
+        assertEquals(listOf("start installed", "end installed", "start installed"), events)
+    }
+
+    @Test
+    fun anInstallationIsNoProblem() = whileInstalling { tracker ->
+        assertEquals(null, ScreenText.problem(true, true, null, tracker.getCurrentStatus(), false))
     }
 }
