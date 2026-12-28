@@ -1757,8 +1757,10 @@ class ScreenBoardTracker(
         savedSnap: BoardSnapshot,
         detected: DetectedBoard
     ): Boolean {
-        // A position from before a look back counts too: the next look puts its moves back (F4).
-        val exactMatch = (listOf(savedSnap) + saved.lookBack.map { it.second }).any { vision.matchesObservedColors(it.board, detected, saved.userIsWhite) }
+        // A position from before a look back counts too, also with one more move: the next look puts its moves back (F4, F26).
+        val live = saved.lookBack.lastOrNull()?.second
+        val exactMatch = (listOf(savedSnap) + saved.lookBack.map { it.second }).any { vision.matchesObservedColors(it.board, detected, saved.userIsWhite) } ||
+            live != null && vision.inferNextBoardForSingleMove(live.board, detected, saved.userIsWhite, live.sideToMoveIsWhite, live.enPassantTarget) != null
         var resumedMoves = saved.moves.toMutableList()
         var resumeReason = "exact match"
 

@@ -1164,6 +1164,11 @@ object Fixes {
             newGameFound()?.let { error("another app: $it") }
             setPosition(k.take(3)); pass(2000); lockPhone(); awayFor(30_000); setPosition(k); startAgain(); pass(3000); waitMove()
         }, check = { newGameFound() })
+,
+        s("D12", "answered-while-looking-back-and-away", blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); pass(400); val k = moves
+            setPosition(k.take(2)); pass(2000); lockPhone(); awayFor(30_000); setPosition(k); play("f8c5"); startAgain(); pass(3000); waitMove()
+        }, check = { newGameFound() })
 
     )
 
