@@ -1090,7 +1090,8 @@ class ScreenBoardTracker(
                 }
                 startposWaitsSecondLook = false
                 startposLookedTwice = true
-                if (gameOver && resultLoggedForCurrentGame && !needsNewGame && userIsWhite == startOrientation && seenClocks != null &&
+                // NX-3: also after Moodfish resigned and the page said nothing.
+                if ((gameOver || gameResigned) && resultLoggedForCurrentGame && !needsNewGame && userIsWhite == startOrientation && seenClocks != null &&
                     clocksOfTheFinishedGame(clockReader.readStrips(clockReader.captureStrips(frame, boardBounds, bubbleRect)))
                 ) {
                     UciLogger.log("STARTPOS_OF_FINISHED_GAME plies=${moveList.size}")
@@ -1299,7 +1300,15 @@ class ScreenBoardTracker(
             val saved = pendingSavedGame
             val savedSnap = pendingSavedSnapshot
             if (saved != null && savedSnap != null) {
-                val resumed = tryResumeSavedGame(saved, savedSnap, detected)
+                // NX-2: he had looked back when the board went away: the moves taken off come back too, or the live game itself does.
+                val tail = if (saved.resultLogged) emptyList() else lookBackTail.toList()
+                var resumed = tryResumeSavedGame(saved, savedSnap, detected)
+                if (resumed) {
+                    val since = moveList.drop(saved.moves.size)
+                    if (tail.size > since.size && tail.take(since.size).map { it.first } == since) lookBackTail.addAll(tail.drop(since.size))
+                } else if (tail.isNotEmpty()) {
+                    resumed = tryResumeSavedGame(saved.copy(moves = saved.moves + tail.map { it.first }), tail.last().second, detected)
+                }
                 if (resumed) {
                     savedResumeMismatchCount = 0
                     val snapNow = currentSnapshot

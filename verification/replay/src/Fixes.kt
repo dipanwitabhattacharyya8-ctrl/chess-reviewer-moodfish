@@ -1887,6 +1887,25 @@ object Fixes {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(12_000); oppMs = 600_000; pass(3000)
             markNow(); lookBack(5, 2500); pass(4000); play("d2d3"); pass(900); play("d7d6"); pass(4000); waitMove(6000); pass(300)
         }, check = { if (newGames() != mark) "a look back at the first move began a new game" else newGameFound() }),
+        // NX-2: he looked back, then left the page for more than 30 s of changing pictures.
+        s("NXJ", "looked-back-then-away-and-back-at-the-live-game", blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(400); play("d2d3"); pass(2500)
+            val k = moves; setPosition(k.dropLast(3)); pass(5000); elsewhere(40_000); setPosition(k); play("d7d6"); markNow(); pass(20_000)
+        }, check = { if (log().drop(markLog).none { it.startsWith("SHOW_MOVE ") }) "no arrow in 20 s after coming back" else newGameFound() }),
+        s("NXJ", "control-away-and-back-at-the-live-game", blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(400); play("d2d3"); pass(2500)
+            val k = moves; pass(5000); elsewhere(40_000); setPosition(k); play("d7d6"); markNow(); pass(20_000)
+        }, check = { if (log().drop(markLog).none { it.startsWith("SHOW_MOVE ") }) "no arrow in 20 s after coming back" else newGameFound() }),
+        s("NXJ", "looked-back-then-away-and-back-there-then-to-the-live-move", blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(400); play("d2d3"); pass(2500)
+            val k = moves; setPosition(k.dropLast(3)); pass(5000); elsewhere(40_000); pass(5000); setPosition(k); pass(3000); play("d7d6"); markNow(); pass(20_000)
+        }, check = { if (log().drop(markLog).none { it.startsWith("SHOW_MOVE ") }) "no arrow in 20 s after coming back" else newGameFound() }),
+        // NX-3: NXA without a word on the page. Arrows may come here: nothing says that he gave up.
+        s("NXK", "resigned-nothing-on-the-page-stepped-through-from-its-start", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", ResigningEngine(7, true, 6))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(20_000); myMs = left(true); running = false; pass(8000)
+            resignedOnce()?.let { error(it) }
+            markNow(); val k = moves; for (n in 0..6) { setPosition(k.take(n)); pass(1500) }; pass(8000)
+        }, check = { val g = v.gameLog(); if (newGames() != mark || g.contains("|")) "${newGames() - mark} new game(s) for the engine, games list: $g, told: ${appLines()}" else null }),
         // The page said he lost, but he took that back or it was no result: play goes on, and the real end takes the place of the loss.
         s("NXH", "resigned-the-page-says-so-too-but-play-goes-on-and-he-wins", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", ResigningEngine(7, true, 6))) }, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(2000); myMs = left(true); running = false; popup = Triple("White resigned", "strip", 1); pass(8000)
