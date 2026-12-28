@@ -51,9 +51,14 @@ object ScreenText {
 
     data class Notice(val title: String, val text: String)
 
-    /** The overlay's notification. It names no move: it can be read on a locked phone. */
-    fun notice(status: TrackerStatus?, paused: Boolean, moveReady: Boolean): Notice =
-        Notice(doing(status, paused, moveReady), status?.mood?.let { "Mood: $it" } ?: "Tap to open Moodfish.")
+    /**
+     * The overlay's notification. It names no move: it can be read on a locked phone. FP-3: he reads it in the pulled down
+     * shade, which hides the board itself; so in a game a board out of sight is no news.
+     */
+    fun notice(status: TrackerStatus?, paused: Boolean, moveReady: Boolean): Notice {
+        val seen = if (status != null && status.moveCount > 0) status.copy(boardNotFound = false) else status
+        return Notice(doing(seen, paused, moveReady), status?.mood?.let { "Mood: $it" } ?: "Tap to open Moodfish.")
+    }
 
     /** The line about moods; null when the engine has none. [on] is null when it has no such setting. */
     fun moodLine(on: Boolean?, status: TrackerStatus?): String? = when {
