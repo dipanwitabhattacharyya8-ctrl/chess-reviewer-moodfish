@@ -1054,6 +1054,11 @@ object Fixes {
         s("FBB1", "their-bishop-moves-twice-seen-as-black", white = false, noBase = LAST, script = {
             pass(1000); play("e2e4"); pass(500); line("e7e5"); pass(500); play("f1c4"); waitMove(); pass(300); play("a7a6"); play("c4b3"); pass(5000); waitMove(6000); pass(300)
         }, check = { newGameFound() }),
+        // The judge's game: a bot moves the same piece again at once.
+        s("JFB", "bot-moves-the-same-piece-again-at-once", noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); play("b1c3"); pass(1500); play("d8g5"); pass(600); waitMove(6000); pass(300)
+            play("a2a3"); play("g5h4"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
         s("S1a", "black-first-move-already-there", white = false, blink = true, noBase = LAST, script = {
             setPosition(listOf("e2e4")); running = true; pass(5000); waitMove(6000); pass(300)
         }, check = { newGameFound() }),
