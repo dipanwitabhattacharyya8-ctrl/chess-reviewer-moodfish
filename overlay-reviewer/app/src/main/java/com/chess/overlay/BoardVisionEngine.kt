@@ -360,11 +360,12 @@ class BoardVisionEngine {
             val filled = changed.filter { next[it] != null }
             if (changed.size < 2) return@mapNotNull null
             if (changed.size > 2 || filled.size != 1) return@mapNotNull next
-            // One square left and one filled, as a king or rook move also does: the piece that stands there says which.
+            // One square left and one filled, as a king or rook move also does: the piece that stands there says which. Not when
+            // the app never saw that piece (the bubble lay over the king as the game began): any other picture would then win.
             val stands = other?.get(filled[0]) ?: return@mapNotNull null
             val castled = next.getValue(filled[0])
             val (r, c) = squareToRowCol(filled[0], userIsWhite)
-            next.takeIf { castled != stands && classifyPiece(detected.patches[r][c], charArrayOf(stands, castled), stands) == castled }
+            next.takeIf { castled != stands && stands in activeTemplates && classifyPiece(detected.patches[r][c], charArrayOf(stands, castled), stands) == castled }
         }.singleOrNull()
     }
 
