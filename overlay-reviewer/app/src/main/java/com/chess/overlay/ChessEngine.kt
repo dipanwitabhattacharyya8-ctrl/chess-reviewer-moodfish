@@ -222,6 +222,7 @@ class ChessEngine(
         setState(EngineState.LOADING)
         playing = entry
         brain = null
+        statusLine = null // a new engine says its mood only if it has one
         try {
             val launcher = File(context.applicationInfo.nativeLibraryDir, "libstockfish.so")
             if (launcher.exists() && !launcher.canExecute()) launcher.setExecutable(true)
