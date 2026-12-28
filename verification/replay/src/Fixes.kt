@@ -1129,7 +1129,19 @@ object Fixes {
         s("D6", "something-over-the-board-after-a-lock", noBase = LAST, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); lockPhone(); awayFor(30_000)
             val k = moves; blink = true; setPosition(listOf("d2d4", "d7d5", "c2c4", "e7e6", "b1c3", "g8f6")); startAgain(); pass(6000); setPosition(k); pass(3000); waitMove()
-        }, check = { newGameFound() })
+        }, check = { newGameFound() }),
+        s("D7", "finished-game-seen-again-after-a-while", blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); running = false; popup = Triple("White won by resignation", "top", 1); pass(8000)
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
+            boardGone = true; pass(130_000); boardGone = false; pass(6000)
+        }, check = { if (shownMove() != null) "an arrow ${shownMove()} is shown in a finished game" else null }),
+        s("D8", "wrong-result-left-and-played-on", blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "f1c4", "b8c6"); waitMove(); pass(400); running = false; popup = Triple("White won by resignation", "top", 1); pass(8000)
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
+            popup = null; boardGone = true; pass(130_000); boardGone = false; pass(3000); running = true
+            play("d1h5"); pass(900); play("g8f6"); pass(2000); play("h5f7"); pass(3000)
+        }, check = { val g = v.gameLog(); if (g.startsWith("Moodfish won/checkmate") && !g.contains("|")) null else "Game Log: $g" })
+
     )
 
     /** The page's status bar shows the minute; let it change now rather than inside the part that must stay still. */
