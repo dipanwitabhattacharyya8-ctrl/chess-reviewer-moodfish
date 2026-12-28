@@ -1178,7 +1178,11 @@ object Fixes {
         s("D6", "something-over-the-board-after-a-lock", noBase = LAST, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); lockPhone(); awayFor(30_000)
             val k = moves; blink = true; setPosition(listOf("d2d4", "d7d5", "c2c4", "e7e6", "b1c3", "g8f6")); startAgain(); pass(6000); setPosition(k); pass(3000); waitMove()
-        }, check = { newGameFound() })
+        }, check = { newGameFound() }),
+        // Opus G, OG-6.
+        s("OGD1", "next-game-on-a-still-page-after-35s-away", white = false, clock = null, noBase = LAST, script = { awayThenNextGame(35_000) }, check = { newGameFound() }),
+        s("OGD5", "control-same-colour-lobby-only", white = false, clock = null, blink = true, noBase = LAST, script = { awayThenNextGame(35_000); blink = true; pass(8000); waitMove(6000) }, check = { newGameFound() }),
+        s("OGD2", "control-next-game-on-a-still-page-after-5s-away", white = false, clock = null, noBase = LAST, script = { awayThenNextGame(5_000) }, check = { newGameFound() })
     )
 
     /** The page's status bar shows the minute; let it change now rather than inside the part that must stay still. */
@@ -1229,6 +1233,18 @@ object Fixes {
         if (log().none { it.startsWith("TERMINAL_BOARD ") }) error("the mate was not seen")
         if (review) { val k = moves; setPosition(k.take(4)); pass(1000); setPosition(k.take(3)); pass(3000) }
         newGame(); play("c2c4"); pass(20_000); waitMove(6000); pass(300)
+    }
+
+    /** Another page without a board, on which something moves all the time. */
+    private fun Game.elsewhere(ms: Long) { boardGone = true; val end = Sim.now + ms; var n = 0; while (Sim.now < end) { popup = Triple("page ${n++}", "top", n); tick() }; popup = null; boardGone = false }
+
+    /** A finished game, [ms] without a board, then the next game with its first move made; nothing else moves on the page. */
+    private fun Game.awayThenNextGame(ms: Long, backFirst: Boolean = false) {
+        blink = true; pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); popup = Triple("White won by resignation", "top", 1); pass(6000)
+        if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
+        popup = null; elsewhere(ms); boardGone = true; awayFromMinute(20_000)
+        if (backFirst) { boardGone = false; pass(3000) }
+        newGame(); setPosition(listOf("c2c4")); blink = false; boardGone = false; pass(9000); waitMove(3000)
     }
 
     private val LAST = "repaired for the last version, new code only"
