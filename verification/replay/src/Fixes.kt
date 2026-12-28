@@ -386,6 +386,17 @@ object Fixes {
                 setPosition(k); pass(6000)
             }, check = { if (trackerMoves() != moves) "the app has ${trackerMoves()} (${log().filter { it.startsWith("MOVE_CORRECTED") || it.startsWith("NEEDS") || it.startsWith("LOOKBACK_FORWARD") }.map { it.take(60) }})" else null }))
 
+        // ... or he touches a piece while the earlier position is shown: his own or the other side's, held over a square it can
+        // reach or can't, and put back; then he jumps to the game.
+        for (white in listOf(true, false)) for (clock in listOf(600_000L, null)) for (at in listOf(3, 4, 5, 6)) for ((n, d) in listOf("Bc4-e2" to "c4e2", "Bc4-c6" to "c4c6", "Bc5-e7" to "c5e7", "Bc5-d6" to "c5d6", "Bc5-c3" to "c5c3")) {
+            if (at == 3 && n.startsWith("Bc5")) continue
+            add(s("R3G", "drag-$n-at-ply-$at-${if (white) "White" else "Black"}-${if (clock == null) "noclock" else "clock"}", clock = clock, white = white, script = {
+                pass(1000); line("e2e4", "e7e5", "f1c4", "f8c5", "d2d3", "g8f6", "b1c3", "d7d6"); pass(2500); val k = moves
+                for (m in k.size - 1 downTo at) { setPosition(k.take(m)); pass(900) }
+                pass(1000); drag = d; pass(2400); drag = null; pass(900); setPosition(k); pass(6000)
+            }, check = { if (trackerMoves() != moves) "the app has ${trackerMoves()} (${log().filter { it.startsWith("MOVE_") || it.startsWith("NEEDS") }.takeLast(3).map { it.take(60) }})" else null }))
+        }
+
         // FB-7: other squares coloured too.
         val red = 0xFFEB6150.toInt(); val blue = 0xFF5A78C8.toInt(); val faint = 0xFFD8D080.toInt()
         for ((take, back, wrong) in listOf(Triple("g6f8", "e8f8", "e7"), Triple("g6e7", "e8e7", "f8"))) for ((cn, col) in listOf("red" to red, "blue" to blue, "faint" to faint)) for (um in listOf(false, true))
