@@ -1472,6 +1472,7 @@ class ScreenBoardTracker(
 
         // 5. Simultaneous two-move interval
         val twoMoves = vision.inferNextBoardForTwoMoves(prev.board, detected, userIsWhite, prev.sideToMoveIsWhite)
+            ?.takeUnless { heldOnTheWay(it.first, it.second, detected) }
         if (twoMoves != null) {
             if (vision.lastPairWasRecapture) UciLogger.log("MOVE_PAIR_RECAPTURE ${twoMoves.first.uci} ${twoMoves.second.uci} (plies=${moveList.size + 2})")
             unrecognizedTransitionCount = 0
@@ -1588,6 +1589,19 @@ class ScreenBoardTracker(
         } else {
             markNeedsNewGame("Ambiguous board transition (lost move order) ${diffSq.take(12)}")
         }
+    }
+
+    /**
+     * A piece held still over a square on its way, and the reply on the board as soon as it is dropped: the reply and "the
+     * rest of the way" look like a pair of moves. The same picture comes from a reply and a quick second move of that piece.
+     * The page tells them apart, because it marks the last move: the reply here, the piece that went on there. MOVE_CORRECTED
+     * then takes the held move back. On a page that marks nothing the pair stands.
+     */
+    private fun heldOnTheWay(reply: MoveResult, rest: MoveResult, detected: DetectedBoard): Boolean {
+        if (lookBackTail.isNotEmpty() || history.size < 2 || moveList.lastOrNull()?.substring(2, 4) != rest.from) return false
+        val before = history[history.size - 2]
+        return vision.marksRather(reply.from, rest.from, detected, userIsWhite) &&
+            vision.inferNextBoardForTwoMoves(before.board, detected, userIsWhite, before.sideToMoveIsWhite) != null
     }
 
     /** Everything that starts over with a new game. The result is the engine's "new game", to wait for before the first move. */

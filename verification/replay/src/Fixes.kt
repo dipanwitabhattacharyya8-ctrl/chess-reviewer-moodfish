@@ -1023,6 +1023,37 @@ object Fixes {
         s("S13i", "their-piece-held-then-my-quick-reply", noBase = LAST, script = {
             pass(1000); waitMove(); play("e2e4"); pass(1500); drag = "e7e6"; pass(3000); drag = null; play("e7e5"); pass(900); play("g1f3"); pass(3000); play("b8c6"); pass(5000); waitMove(6000); pass(300)
         }, check = { newGameFound() }),
+        // Fable B, FB-1: a piece held over a square on its way and put down further along the same line, and the reply is on the
+        // board at the same look (a premove, a quick bot). R2 puts a held piece right, R1/F3 read two moves in one look: together
+        // they read the reply and "the rest of the way" as two moves, and the game has a move too many.
+        s("FBB1", "held-on-the-way-then-reply-at-once", noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(300); drag = "f1c4"; pass(1500); drag = null; play("f1b5"); play("a7a6"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("FBB1", "held-on-the-way-then-reply-after-200ms", noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(300); drag = "f1c4"; pass(1500); drag = null; play("f1b5"); pass(200); play("a7a6"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("FBB1", "held-on-the-way-then-reply-after-400ms", noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(300); drag = "f1c4"; pass(1500); drag = null; play("f1b5"); pass(400); play("a7a6"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("FBB1", "held-on-the-way-then-reply-at-once-no-clock", clock = null, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(300); drag = "f1c4"; pass(2500); drag = null; play("f1b5"); play("a7a6"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("FBB1", "pawn-held-on-the-third-rank-then-reply-at-once", noBase = LAST, script = {
+            pass(1000); waitMove(); pass(300); drag = "e2e3"; pass(1500); drag = null; play("e2e4"); play("e7e5"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("FBB1", "their-piece-held-on-the-way-then-my-premove", noBase = LAST, script = {
+            pass(1000); waitMove(); play("e2e4"); pass(1500); drag = "e7e6"; pass(1500); drag = null; play("e7e5"); play("g1f3"); pass(3000); play("b8c6"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        // The same pictures from honest games: the piece really stood there, and moved on at once after the reply.
+        s("FBB1", "their-bishop-moves-twice-the-second-time-at-once", noBase = LAST, script = {
+            pass(1000); line("d2d4", "d7d6"); waitMove(); play("g1f3"); pass(1200); play("c8g4"); waitMove(); pass(300); play("h2h3"); play("g4d7"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("FBB1", "my-bishop-moves-twice-the-second-time-as-a-premove", noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(300); play("f1c4"); pass(1500); play("a7a6"); play("c4b5"); pass(1500); play("a6b5"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("FBB1", "their-bishop-moves-twice-seen-as-black", white = false, noBase = LAST, script = {
+            pass(1000); play("e2e4"); pass(500); line("e7e5"); pass(500); play("f1c4"); waitMove(); pass(300); play("a7a6"); play("c4b3"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
         s("S1a", "black-first-move-already-there", white = false, blink = true, noBase = LAST, script = {
             setPosition(listOf("e2e4")); running = true; pass(5000); waitMove(6000); pass(300)
         }, check = { newGameFound() }),
