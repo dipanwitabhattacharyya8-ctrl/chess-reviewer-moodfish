@@ -1216,7 +1216,13 @@ object Fixes {
         }, check = {
             val shown = log().drop(markLog).filter { it.startsWith("SHOW_MOVE ") }; val g = v.gameLog()
             if (newGames() != mark || shown.isNotEmpty() || g.contains("|")) "looking at a finished game: ${newGames() - mark} new game(s) for the engine, ${shown.size} arrow(s), games list: $g, told: ${appLines()}" else null
-        })
+        }),
+        // Opus G, OG-9.
+        s("OGI", "glimpse-of-a-start-position-then-30s-away", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); known = moves; val mine = left(true); val his = left(false)
+            newGame(); pass(7000); mark = newGames(); elsewhere(40_000)
+            setPosition(known); myMs = mine - 42_000; oppMs = his; running = true; pass(3000); waitMove(); pass(400)
+        }, check = { if (mark != 2) "the start position started no new game, so this shows nothing" else if (trackerMoves() != moves) "app has ${trackerMoves()}" else if ("app resumed" !in appLines()) "back in the old game the engine wasn't told that its ucinewgame was none: ${appLines()}" else null })
     )
 
     /** The page's status bar shows the minute; let it change now rather than inside the part that must stay still. */

@@ -122,6 +122,8 @@ class ScreenBoardTracker(
     // (resumed ONLY on exact match or 1 legal move — never guesses history, no ucinewgame).
     private var lastLostGame: SavedGameState? = null
     private var lastLostSnapshot: BoardSnapshot? = null
+    /** The engine was told of a new game after the stashed one, so it has to hear when the stashed one goes on. */
+    private var newGameSinceStash = false
     /** A kept game that didn't come back at once. It may still, but it no longer stands in the way of a new one. */
     private var givenUpGame: SavedGameState? = null
 
@@ -1268,6 +1270,7 @@ class ScreenBoardTracker(
                     lastLostGame = saved
                     lastLostSnapshot = savedSnap
                     givenUpGame = saved
+                    newGameSinceStash = false
                 }
             }
 
@@ -1276,6 +1279,7 @@ class ScreenBoardTracker(
             val lostSnap = lastLostSnapshot
             if (lost != null && lostSnap != null && tryResumeSavedGame(lost, lostSnap, detected)) {
                 UciLogger.log("RESUMED_FROM_STASH plies=${moveList.size} [no ucinewgame]")
+                if (newGameSinceStash) engine.tell(AppContract.RESUMED)
                 lastLostGame = null
                 lastLostSnapshot = null
                 OverlayService.instance?.clearReview()
@@ -1663,6 +1667,7 @@ class ScreenBoardTracker(
         val newGameJob = resetGameState(startBoard, sideToMoveIsWhite = true, newEngineGame = true)
         lastNewGameJob = newGameJob
         sessionNewGameCount++
+        newGameSinceStash = lastLostGame != null
         UciLogger.log("NEW_GAME count=$sessionNewGameCount calibrated userIsWhite=$userIsWhite config=${activeConfig.displayLabel()} mode=${activeConfig.mode}")
         return newGameJob
     }
@@ -1894,6 +1899,7 @@ class ScreenBoardTracker(
         if (currentSnapshot != null && moveList.isNotEmpty() && !gameOver && !gameResigned) {
             lastLostGame = buildSavedState()
             lastLostSnapshot = currentSnapshot
+            newGameSinceStash = false
             UciLogger.log("STASHED_FOR_RECOVERY plies=${moveList.size}")
         }
         evaluationGeneration.incrementAndGet()
