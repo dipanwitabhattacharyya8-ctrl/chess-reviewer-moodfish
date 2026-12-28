@@ -4,7 +4,7 @@ One small mistake at a time was put into a copy of the app, both test suites wer
 
 405 planted, 227 noticed, 178 slipped through. Of those, 71 would hurt a game or an engine update and have a test now; for the others the table says why not. Every new test passes on the app as it is and was seen to fail with its mistake in. In the app itself nothing was changed.
 
-The longest run without a harmful slip is 24: from M256 to M286 every mistake was noticed except those that do no harm. Counting the harmless ones too, no run came near 20: many small mistakes in this code change only a log line, a millisecond or how often something is read, and no test should fail for those.
+The longest run without a harmful slip is 24: from M256 to M286 every mistake was noticed except those that do no harm. Counting the harmless ones too, the longest run is 8: many small mistakes in this code change only a log line, a millisecond or how often something is read, and no test should fail for those.
 
 | Nr | File | Line | Mistake | Noticed | New test |
 |---|---|---|---|---|---|
