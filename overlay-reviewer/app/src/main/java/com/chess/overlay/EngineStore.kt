@@ -272,7 +272,10 @@ class EngineStore(
     /** A new engine is whole in folder [name]: it becomes the current one, the one before stays, the others go. */
     fun commit(name: String) = synchronized(installLock) {
         val current = currentName()
-        val before = if (current == name) previousName() else current.takeIf { it == OWN || (entry(it) != null && !isAside(it)) } ?: OWN
+        fun usable(n: String) = n == OWN || (entry(n) != null && !isAside(n))
+        // A damaged current one never played: the previous one did, and stays then.
+        val before = if (current == name) previousName()
+            else current.takeIf { usable(it) } ?: previousName()?.takeIf { it != name && usable(it) } ?: OWN
         set(name, before)
         deleteOthers()
     }
