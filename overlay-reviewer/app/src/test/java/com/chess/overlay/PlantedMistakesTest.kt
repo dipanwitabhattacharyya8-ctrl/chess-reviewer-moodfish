@@ -158,6 +158,16 @@ class PlantedMistakesTest {
         assertEquals("own", p.store.currentName())
     }
 
+    /** The same engine put together again with other data has the same time in it: that is not older. */
+    @Test
+    fun m169_anEngineOfTheSameTimeIsNotOlder() {
+        val p = phone()
+        p.put("aaaaaaa", 2000, mapOf("data/book" to "one".toByteArray()))
+        val outcome = p.install(Phone.engine("aaaaaaa", 2000, mapOf("data/book" to "two".toByteArray())), EngineInstaller.Way.PC)
+        assertTrue(outcome.sentence, outcome.ok)
+        assertEquals("two", File(p.store.inUse().dir, "data/book").readText())
+    }
+
     // ----- the trial ---------------------------------------------------------------------------------------------
 
     /** The trial against a UCI engine in shell that answers `go` with [go]. */
@@ -198,16 +208,23 @@ class PlantedMistakesTest {
         assertTrue("$result", !result.ok && result.why.contains("no uciok"))
     }
 
-    @Test
-    fun m086_everyHelperThatStaysIsKilled() {
+    /** The trial ends with "stays after quit", and none of the helpers that [start] leaves behind lives on. */
+    private fun helpersAreKilled(start: (pids: File) -> String) {
         val pids = File(tmp(), "pids")
-        val result = trial("echo bestmove e7e5", start = "for i in 1 2 3 4; do sleep 60 & echo ${'$'}! >> ${pids.path}; done")
+        val result = trial("echo bestmove e7e5", start = start(pids))
         assertTrue("$result", !result.ok && result.why.contains("stays after quit"))
         Thread.sleep(200)
         val left = pids.readLines().filter { pid -> try { File("/proc/$pid/stat").readText().substringAfterLast(')').trim()[0] != 'Z' } catch (_: Exception) { false } }
         left.forEach { pid -> ProcessHandle.of(pid.toLong()).ifPresent { it.destroyForcibly() } }
         assertEquals("helpers left", emptyList<String>(), left)
     }
+
+    @Test
+    fun m086_everyHelperThatStaysIsKilled() = helpersAreKilled { "for i in 1 2 3 4; do sleep 60 & echo ${'$'}! >> ${it.path}; done" }
+
+    /** Started without the engine's environment it doesn't carry the trial's mark: only its parent gives it away. */
+    @Test
+    fun m122_aHelperWithAnEnvironmentOfItsOwnIsKilled() = helpersAreKilled { "env -i /bin/sleep 60 & echo ${'$'}! >> ${it.path}" }
 
     // ----- app and engine ----------------------------------------------------------------------------------------
 
@@ -259,6 +276,13 @@ class PlantedMistakesTest {
             {"name": "UCI_LimitStrength", "kind": "switch"}, {"name": "Board Delay", "kind": "number", "min": 0, "max": 9000, "default": 9000}]}""")
         assertEquals(listOf("setoption name UCI_LimitStrength value true", "setoption name UCI_Elo value 900", "setoption name Board Delay value 300"),
             AppContract.setOptions(spec, AppContract.values(spec, emptyMap(), true), names, 900, false, 300))
+    }
+
+    @Test
+    fun m164_theLongestMoodAnEngineMayGiveIsGivenBack() {
+        val longest = "x".repeat(AppContract.MAX_KEEP)
+        assertEquals(AppContract.FromEngine.Keep(longest), AppContract.read("info string app keep $longest"))
+        assertEquals("app restore $longest", AppContract.restoreLine(longest))
     }
 
     // ----- a game kept, and results ---------------------------------------------------------------------------------

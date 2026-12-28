@@ -1567,6 +1567,36 @@ object Fixes {
             val shown = log().drop(markLog).firstOrNull { it.startsWith("SHOW_MOVE ") }
             if (!v.gameLog().startsWith("Opponent won/time out")) "Game Log: ${v.gameLog()}" else if (shown != null || shownMove() != null) "an arrow after the loss on time: $shown" else null
         }),
+        // M112: the overlay is stopped, and its engine must not think on.
+        s("M112", "the-engine-ends-with-the-overlay", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); launched = SimProcessBuilder.last; lockPhone()
+            val end = System.nanoTime() + 5_000_000_000; while (launched!!.isAlive && System.nanoTime() < end) Thread.sleep(20) // its shutdown has a thread of its own
+        }, check = { if (launched!!.isAlive) "the engine still runs after the overlay's end" else null }),
+        // M134: without clocks, a board with one or two moves on it shows for a moment in mid-game. Only after a start position is that a new game.
+        s("M134", "another-opening-glimpsed-without-clocks", clock = null, blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(400); markNow()
+            val k = moves; setPosition(listOf("d2d4", "d7d5")); pass(1200); setPosition(k); pass(2000); line("d2d3", "d7d6"); waitMove(); pass(400)
+        }, check = { keptGame(mark) }),
+        // M149: the board changes at the very last look before the search is sent. Nothing was asked, so nothing may be waited for.
+        s("M149", "board-changes-as-the-search-is-sent", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(900)
+            val e = v.get(v.tracker, "engine")!!; var looks = 0
+            callSuspend(e, "searchMove", listOf("e2e4", "e7e5"), v.get(v.tracker, "activeConfig"), null, 30_000L, { ++looks >= 5 })
+            if (looks != 5) error("the search looked $looks times whether the board changed, this test needs 5")
+            pass(500); play("b8c6"); pass(900); waitMove(); pass(400)
+        }, check = { events().firstOrNull { it.startsWith("ENGINE_ENDED") } ?: newGameFound() }),
+        // M150: the opponent's clock reads 0:00, but the game goes on. What it really ends with takes the place of that win on time.
+        s("M150", "their-clock-misread-as-zero", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(900); val his = left(false); running = false; oppMs = 0
+            var n = 0; while (log().none { it.startsWith("CLOCK_ZERO_TIMEOUT side=OPP") } && n++ < 60) tick()
+            if (n > 60) error("0:00 was not read"); oppMs = his; running = true; pass(600); play("b8c6"); pass(900); waitMove(); pass(400)
+            newGameFound()?.let { error(it) }; running = false; popup = Triple("Black won by resignation", "top", 1); pass(8000)
+        }, check = { val g = v.gameLog(); if (g.startsWith("Opponent won/resignation") && !g.contains("|")) null else "Game Log: $g" }),
+        // M160: words like a result stood there while the clocks ran, so they belong to the page, also when the next game starts.
+        s("M160", "text-of-the-page-then-a-new-game", noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); popup = Triple("White won by resignation", "top", 1); pass(8000)
+            if (log().none { it.startsWith("RESULT_TEXT_ON_PAGE ") }) error("the text was not taken for the page's"); newGame(); pass(8000); waitMove(); pass(400)
+        }, check = { if (v.gameLog().isNotEmpty()) "Game Log: ${v.gameLog()}" else newGameFound() }),
     )
 
     private val PLANTED = "a planted mistake, new code only"
