@@ -438,7 +438,9 @@ class Run:
         if times:
             row["think_max"] = round(max(t for t, _ in times), 1)
             row["think_share"] = round(max(t / limit for t, limit in times), 2)
-        row["new_engine_deaths"] = p.events.text[start:].count("ENGINE_ENDED")
+        # From the last game's end on, not from this one's start: what went wrong between two games counts too.
+        row["new_engine_deaths"] = p.events.text.count("ENGINE_ENDED")
+        row["faults"] = len(re.findall(r"TRACKER_FAULT|CAPTURE_ERROR", p.events.text))
         row["limit_stops"] = p.events.text[start:].count(">>> stop (time limit)")   # the app asked for the move, no fault
         (a.out / f"game{n:04d}.log").write_text(p.events.text[start:], encoding="utf-8")
         p.events.text = ""                                        # hours of games: keep only the running one
@@ -519,6 +521,7 @@ class Run:
         if not rows:
             fails.append("no game was played")
         fails += [f"game {r['game']}: {r['new_engine_deaths']} engine death(s)" for r in rows if r["new_engine_deaths"]]
+        fails += [f"game {r['game']}: {r['faults']} error(s) in the reading of the screen" for r in rows if r.get("faults")]
         fails += [f"game {r['game']}: {r['end']}" for r in rows if r["missed"]]
         fails += [f"game {r['game']}: no result noted" for r in rows if not r["missed"] and not r["result"]]
         fails += [f"game {r['game']}: a think of {r['think_share']:.0%} of the app's limit" for r in rows if r["think_share"] >= 2 / 3]

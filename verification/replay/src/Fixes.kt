@@ -223,7 +223,81 @@ object Fixes {
         else -> arrowOffSquare()
     }
 
-    fun all(): List<Spec> = if (System.getenv("SUSPECTS") != null) suspects() else listOf(
+    /** Review part 2: whole-screen reads while a line that looks like a result stands on the page, and what gets logged. */
+    private fun reviewTwo(): List<Spec> = buildList {
+        val line = "White won by resignation"
+        fun Game.bubbleAt(x: Int, y: Int) { v.bubble.screenX = x; v.bubble.screenY = y }
+        for (how in listOf("no-text", "free", "touched")) for (place in listOf("top")) {
+            add(s("RWA", "reads-$how-clocks-run", noBase = LAST, script = {
+                pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove()
+                if (how != "no-text") popup = Triple(line, place, 1)
+                if (how == "touched") bubbleAt(300, (spec.h * 0.12).toInt() - 10) else bubbleAt(480, 20)
+                pass(2000); val a = v.ocr.fullCalls; val b = v.ocr.calls; pass(60_000)
+                println("RW reads $how clocks run: full=${v.ocr.fullCalls - a} all=${v.ocr.calls - b} in 60 s; log=[${v.gameLog()}] arrow=${shownMove()}")
+            }, check = { if (v.gameLog().isNotEmpty()) "logged ${v.gameLog()}" else null }))
+            add(s("RWA", "reads-$how-finished-page", blink = true, noBase = LAST, script = {
+                pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); running = false
+                if (how != "no-text") popup = Triple(line, place, 1)
+                if (how == "touched") bubbleAt(300, (spec.h * 0.12).toInt() - 10) else bubbleAt(480, 20)
+                pass(2000); val a = v.ocr.fullCalls; pass(60_000); val c = v.ocr.fullCalls
+                blink = false; pass(5000); val d = v.ocr.fullCalls; pass(60_000); val e = v.ocr.fullCalls
+                val before = v.gameLog()
+                bubbleAt(480, 20); blink = true; pass(12_000)
+                println("RW reads $how finished page: moving=${c - a} still=${e - d} in 60 s each; log=[$before] then with the bubble away=[${v.gameLog()}]")
+                for (n in 1..3) { if (how == "touched") bubbleAt(300, (spec.h * 0.12).toInt() - 10); pass(6000); bubbleAt(480, 20); pass(6000) }
+                setPosition(moves.dropLast(1)); pass(6000); setPosition(moves + "b8c6"); pass(8000)
+                println("RW after moving the bubble back and forth and a takeback: log=[${v.gameLog()}]")
+            }, check = { val n = v.gameLog().split("|").count { it.isNotBlank() }; if (n != (if (how == "no-text") 0 else 1)) "logged $n times: ${v.gameLog()}" else null }))
+        }
+        for (a in listOf("Last game: White won by resignation", "Friend 0 - 1 You"))
+            add(s("RWA", "touched-line-alone-${a.length}", noBase = LAST, script = {
+                pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove()
+                popup = Triple(a, "top", 1); bubbleAt(300, (spec.h * 0.12).toInt() - 10); pass(30_000)
+            }, check = { if (v.gameLog().isNotEmpty()) "logged ${v.gameLog()} from '$a' with running clocks" else null }))
+
+        // Android takes the permission back between the yes and the first picture.
+        add(s("RWA", "no-virtual-display", noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); lockPhone(); awayFor(20_000)
+            android.media.projection.MediaProjection.fail = true
+            val threw = try { startAgain(); null } catch (e: Throwable) { e }
+            android.media.projection.MediaProjection.fail = false
+            Sim.drain()
+            fun f(n: String) = v.get(v.tracker, n)
+            println("RWP threw=$threw poll=${f("pollJob")} stats=${f("frameStatsJob")} display=${f("virtualDisplay")} stopSelf=${v.service.javaClass.superclass.declaredFields.map { it.name }}")
+            v.call(v.service, "onDestroy"); Sim.drain()
+            println("RWP after onDestroy: reader=${f("imageReader")} job=${(f("trackerJob") as kotlinx.coroutines.Job).isCancelled}")
+            v.finish(); awayFor(10_000); startAgain(); pass(3000); waitMove()
+        }, check = { if (trackerMoves() != moves || shownMove() == null) "the game did not go on: ${trackerMoves()} arrow ${shownMove()}" else null }))
+
+        // The increment told, move by move, against the true one.
+        val kinds = listOf("plain", "fast", "misread", "lock", "takeback")
+        for (kind in kinds) for (inc in listOf(0, 1, 2, 3, 5, 10)) for (seed in 1..3)
+            add(Spec("fix-RWI-$kind-inc$inc-$seed", 9000L + kinds.indexOf(kind) * 1000 + inc * 10 + seed, clockMs = if (kind == "fast") 60_000 else 300_000, incMs = inc * 1000L, userWhite = seed % 2 == 0,
+                fix = "RWI", noBase = LAST, script = {
+                    blink = true; pass(1000); val r = java.util.Random(spec.seed); var n = 0
+                    while (n < 60 && pos.legalMoves().isNotEmpty()) {
+                        val l = pos.legalMoves()
+                        if (pos.white == userWhite) {
+                            waitMove(9000); pass(if (kind == "fast") 100L + r.nextInt(900) else 200L + r.nextInt(6000))
+                            if (left(true) < 3000) break
+                            play(l[r.nextInt(l.size)])
+                        } else {
+                            pass(if (kind == "fast") 200L + r.nextInt(1200) else 300L + r.nextInt(6000))
+                            if (left(false) < 3000) break
+                            play(l.firstOrNull { pos.play(it).legalMoves().isNotEmpty() && r.nextInt(l.size) == 0 } ?: l[r.nextInt(l.size)])
+                            if (kind == "misread" && (n in 14..18 || r.nextInt(9) == 0)) { myMs += 3000; pass(1600); myMs -= 3000 }
+                        }
+                        n++
+                        if (kind == "lock" && n == 25) { pass(800); lockPhone(); awayFor(20_000); startAgain(); pass(2500) }
+                        if (kind == "takeback" && (n == 21 || n == 22 || n == 40) && moves.size > 6) { pass(900); setPosition(moves.dropLast(2)); pass(1800) }
+                    }
+                }, check = {
+                    val told = FakeEngine.trace.filter { it.contains(" go wtime ") }.map { it.substringAfter("winc ").substringBefore(' ').toInt() / 1000 }
+                    println("RWI $kind $inc $seed ${told.joinToString(",")}"); null
+                }))
+    }
+
+    fun all(): List<Spec> = if (System.getenv("REVIEW2") != null) reviewTwo() else if (System.getenv("SUSPECTS") != null) suspects() else listOf(
         // SC-4: the last line of a stalemate text sits where the status message is while it is first read. With the battery
         // savings on (the normal way) the still screen was then never read again, and the result was lost.
         Spec("fix-SC4-result-touching-the-status-message", 571, w = 610, h = 1328, theme = 1, userWhite = true, clockMs = null, plies = 59,

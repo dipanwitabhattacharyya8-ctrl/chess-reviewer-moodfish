@@ -78,7 +78,7 @@ class Check:
             if hits:
                 found[f] = hits
         left_out = f" ({engines} engine.zip as installed, so not searched)" if engines else ""
-        self.say(not found, f"{when}: no name, move or result in {len(names)} files" + left_out + (f"  {found}" if found else ""))
+        self.say(bool(names) and not found, f"{when}: no name, move or result in {len(names)} files" + left_out + (f"  {found}" if found else ""))
         old = [f for f in names if f.rsplit("/", 1)[-1] in ("active_game.json", "game_log.json", "moodfish_uci.log")]
         self.say(not old, f"{when}: the old game files are gone {old or ''}")
         log = self.dev.logcat_since(self.since)
