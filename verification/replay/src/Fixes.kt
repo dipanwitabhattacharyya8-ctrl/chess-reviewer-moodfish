@@ -2230,6 +2230,19 @@ object Fixes {
             if (log().none { it.startsWith("NEEDS_NEW_GAME ") }) error("the game was not lost")
             lockPhone(); setPosition(k); awayFor(60_000); startAgain(); pass(3000); waitMove(); pass(400); line("f1c4", "f8c5"); waitMove(); pass(400)
         }, check = { newGameFound() }),
+        // M362: Moodfish resigned, he looks at the start position for a while without a clock, and then plays on.
+        s("M362", "resigned-then-a-long-look-at-the-start-then-on", clock = null, blink = true, noBase = PLANTED, engine = { seed, quick -> ResigningEngine(seed, quick, 4) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); val k = moves
+            if (log().none { it.startsWith("RESIGN_SHOWN ") }) error("Moodfish did not resign")
+            setPosition(emptyList()); pass(9000); setPosition(k); pass(3000); play("f1c4"); pass(900); play("f8c5"); pass(900); waitMove(); pass(400)
+        }, check = { if (newGames() != 2) "the start position was not taken for a new game" else newGameFound() }),
+        // M367: a game ends with mate on the board. In the next one a wrong result is read, and play goes on.
+        s("M367", "mate-then-a-game-with-a-wrong-result", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("f2f3", "e7e5", "g2g4", "d8h4"); pass(5000); newGame(); pass(4000); line("e2e4", "e7e5")
+            running = false; popup = Triple("White won by resignation", "top", 1); pass(4000); popup = null; running = true
+            if (log().count { it.startsWith("GAME_LOG_ADDED ") } != 2) error("the result was not read")
+            line("g1f3", "b8c6"); waitMove(); pass(400)
+        }, check = { if (v.get(v.tracker, "gameOver") == true) "the game still counts as over after play went on" else newGameFound() }),
     )
 
     private val PLANTED = "a planted mistake, new code only"
