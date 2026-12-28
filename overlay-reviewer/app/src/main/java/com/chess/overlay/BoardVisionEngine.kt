@@ -553,8 +553,8 @@ class BoardVisionEngine {
 
     /**
      * F3: after exd5 Qxd5, d5 holds a black piece before and after, so the search above never tries it. Try the squares
-     * the second mover held and still holds: the first mover captures there and the second retakes there. Only one pair
-     * may fit; with more, nothing is guessed (as before).
+     * the second mover held and still holds: the first mover captures there and the second retakes there. When more than one
+     * pair fits, [whichRecapture] has to tell them apart; otherwise nothing is guessed.
      */
     private fun inferCaptureAndRecapture(
         prevBoard: Map<String, Char>,
@@ -566,8 +566,7 @@ class BoardVisionEngine {
     ): Triple<MoveResult, MoveResult, Map<String, Char>>? {
         lastPairWasRecapture = false
         val targets = prevBoard.entries.filter { it.value.isUpperCase() != firstMoverIsWhite && it.key !in changedSquares }.map { it.key }
-        var found: Triple<MoveResult, MoveResult, Map<String, Char>>? = null
-        var count = 0
+        val pairs = ArrayList<Triple<MoveResult, MoveResult, Map<String, Char>>>()
         for (from in fromCandidates) {
             val piece = prevBoard[from] ?: continue
             for (to in targets) {
@@ -578,13 +577,32 @@ class BoardVisionEngine {
                 val finalBoard = inferNextBoardForSingleMove(midBoard, detected, userIsWhite, !firstMoverIsWhite) ?: continue
                 val secondMove = ChessBoardState.detectMove(midBoard, finalBoard, !firstMoverIsWhite) ?: continue
                 if (secondMove.to != to) continue
-                count++
-                if (count > 1) return null
-                found = Triple(firstMove, secondMove, finalBoard)
+                pairs.add(Triple(firstMove, secondMove, finalBoard))
             }
         }
+        val found = if (pairs.size > 1) whichRecapture(pairs, prevBoard, detected, userIsWhite) else pairs.firstOrNull()
         if (found != null) lastPairWasRecapture = true
         return found
+    }
+
+    /**
+     * FB-7: two capture squares can look the same in colours (Nxf8 Kxf8 or Nxe7 Kxe7). The page's mark of the last move says
+     * which, or else the piece that now stands there: the one that took back, not the one that stood there before.
+     */
+    private fun whichRecapture(
+        pairs: List<Triple<MoveResult, MoveResult, Map<String, Char>>>,
+        prevBoard: Map<String, Char>,
+        detected: DetectedBoard,
+        userIsWhite: Boolean
+    ): Triple<MoveResult, MoveResult, Map<String, Char>>? {
+        pairs.singleOrNull { p -> pairs.all { it === p || marksRather(p.first.to, it.first.to, detected, userIsWhite) } }?.let { return it }
+        return pairs.singleOrNull { (first, _, finalBoard) ->
+            val stood = prevBoard.getValue(first.to)
+            val took = finalBoard.getValue(first.to)
+            val (r, c) = squareToRowCol(first.to, userIsWhite)
+            // Without templates classifyPiece answers with [stood].
+            took != stood && classifyPiece(detected.patches[r][c], charArrayOf(took, stood), stood) == took
+        }
     }
 
     private fun resolveColorGrid(

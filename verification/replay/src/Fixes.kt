@@ -111,7 +111,19 @@ object Fixes {
 
     private val GRAPH = ByteArray(200_000) { (it * 31 + it / 977).toByte() }
 
+    private fun Game.pairSeen(take: String, back: String): String? {
+        val t = (v.get(v.tracker, "moveList") as List<*>).map { it.toString() }
+        return if (t.takeLast(2) != listOf(take, back)) "$take and $back came in one look: the app has $t (${log().filter { it.startsWith("NEEDS") || it.startsWith("TRANSIENT") || it.startsWith("MOVE_PAIR") }.takeLast(2).map { it.take(120) }})"
+        else if (shownMove() == null) "no arrow after $back" else null
+    }
     private fun appLines(): List<String> = FakeEngine.trace.map { it.substringAfter(' ') }.filter { it.startsWith("app ") }
+    /** FB-5: the loss by Moodfish's resignation stays as the one game in the list, and the engine heard it once. */
+    private fun Game.resignedOnce(): String? {
+        val games = log().filter { it.startsWith("GAME_LOG_ADDED ") || it.startsWith("GAME_LOG_UPDATED ") }
+        val told = appLines().filter { it.startsWith("app result") }
+        return if (games.size == 1 && games[0].contains("endedBy='resignation'") && told == listOf("app result loss resignation")) null
+        else "games list: $games; the engine heard $told"
+    }
     private fun keepsTold(): List<String> = appLines().filter { it.startsWith("app restore") }
     private fun Game.playingNow(): String? = v.get(v.get(v.tracker, "engine")!!, "playing")?.let { v.get(it, "name") as String }
     private fun Game.engineLog(): List<String> = log().filter { l -> listOf("ERROR", "WARN", "LAUNCH", "ENGINE_", "TIMEOUT", "RETRY", "READY", "RESTART").any { l.startsWith(it) } }.takeLast(8)
@@ -1228,6 +1240,115 @@ object Fixes {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); waitMove(); pass(600); markNow(); val k = moves
             for (n in 0..5) { setPosition(k.take(n)); pass(900) }; pass(3000); waitMove(6000); pass(300)
         }, check = { if (newGames() != mark) "looking at the game's start began a new one" else newGameFound() }),
+        // FB-5: the engine's own resignation is written down at once, and the page's text is not read after it.
+        // (In the "strip" under the board: the "Moodfish resigns" label lies over the line "below", and a line under it isn't used.)
+        s("FBB5", "resigns-then-a-draw-is-agreed-without-a-move", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("fab1e5b", ResigningEngine(7, true, 4))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); pass(4000)
+            running = false; popup = Triple("Draw by agreement", "strip", 1); pass(8000)
+        }, check = { if (appLines().lastOrNull { it.startsWith("app result") } != "app result draw agreement") "the page says draw by agreement, the engine heard ${appLines().filter { it.startsWith("app result") }}" else null }),
+        s("FBB5", "resigns-then-the-other-side-resigns-without-a-move", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("fab1e5b", ResigningEngine(7, true, 4))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); pass(4000)
+            running = false; popup = Triple("Black resigned", "strip", 1); pass(8000)
+        }, check = { if (appLines().lastOrNull { it.startsWith("app result") } != "app result win resignation") "the page says Black resigned (he is White), the engine heard ${appLines().filter { it.startsWith("app result") }}" else null }),
+        // The other side of it: with one more move of his the page's result takes the place of the resignation (R9).
+        s("FBB5", "resigns-then-plays-on-and-a-draw-is-agreed", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("fab1e5b", ResigningEngine(7, true, 4))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); pass(2000); play("f1c4"); pass(2500)
+            running = false; popup = Triple("Draw by agreement", "strip", 1); pass(8000)
+        }, check = { if (appLines().lastOrNull { it.startsWith("app result") } != "app result draw agreement") "he played on and the page says draw by agreement, the engine heard ${appLines().filter { it.startsWith("app result") }}" else null }),
+        // FB-5, the ordinary case: he resigns on the page too. One game in the list, and the engine hears it once.
+        s("FBB5", "resigns-then-he-resigns-on-the-page", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("fab1e5b", ResigningEngine(7, true, 4))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); pass(4000)
+            running = false; popup = Triple("White resigned", "strip", 1); pass(30_000)
+        }, check = { resignedOnce() ?: if (log().none { it.startsWith("RESULT_AS_RESIGNED ") }) "the page was not read" else null }),
+        s("FBB5", "resigns-then-the-page-says-only-you-lost", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("fab1e5b", ResigningEngine(7, true, 4))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); pass(4000)
+            running = false; popup = Triple("You lost", "strip", 1); pass(30_000)
+        }, check = { resignedOnce() }),
+        s("FBB5", "resigns-then-nothing-is-read", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("fab1e5b", ResigningEngine(7, true, 4))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); pass(30_000)
+        }, check = { resignedOnce() }),
+        // FB-5 with F33: the draw shows, and the next game is there before a second look.
+        s("FBB5", "resigns-then-a-draw-and-at-once-the-next-game", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("fab1e5b", ResigningEngine(7, true, 4))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); pass(4000)
+            running = false; popup = Triple("Draw by agreement", "strip", 1)
+            var n = 0; while (log().none { it.startsWith("RESULT_SEEN_ONCE ") } && n++ < 40) pass(200)
+            newGame(); pass(8000)
+        }, check = {
+            val games = log().filter { it.startsWith("GAME_LOG_ADDED ") || it.startsWith("GAME_LOG_UPDATED ") }
+            if (games.size != 2 || !games[1].startsWith("GAME_LOG_UPDATED ") || !games[1].contains("result='Draw'")) "games list: $games" else null
+        }),
+        // FB-6: two plies taken back, one played again, then that one taken back and another played within 1.5 s on a still page.
+        *listOf(700L, 2500L).flatMap { gap -> listOf("captures", "plain").map { kind ->
+            s("FBB6", "$kind-two-takebacks-one-forward-then-takeback-and-another-move-after-${gap}ms-still-page", noBase = LAST, script = {
+                val first = if (kind == "captures") listOf("e2e4", "d7d5", "e4d5", "d8d5", "d2d4", "d5a2") else listOf("e2e4", "e7e5", "g1f3", "b8c6")
+                val mine = if (kind == "captures") "a1a2" else "f1c4"; val other = if (kind == "captures") "e7e5" else "g8f6"
+                pass(1000); line(*first.toTypedArray()); waitMove(); pass(300); play(mine); pass(900)
+                setPosition(moves.dropLast(1)); pass(1300) // his move back
+                setPosition(moves.dropLast(1)); pass(2300) // their move back
+                play(first.last()); pass(1500); waitMove(); pass(300) // the same move again, and the arrow for it
+                running = false; pass(400)
+                setPosition(moves.dropLast(1)); pass(gap); play(other); pass(8000)
+            }, check = {
+                val t = (v.get(v.tracker, "moveList") as List<*>).map { it.toString() }
+                if (t.size != moves.size || t.last() != moves.last()) "two takebacks, the same move again, then it is taken back and another played $gap ms later: the app has $t, the page $moves (${log().filter { it.startsWith("UNDO") || it.startsWith("NEEDS") || it.startsWith("TRANSIENT") || it.startsWith("LOOKBACK") || it.startsWith("MOVE_CORRECTED") }.takeLast(4).map { it.take(70) }})"
+                else if (shownMove() == null) "no arrow after the other move" else null
+            })
+        } }.toTypedArray(),
+        // FB-6, the other side of it: a piece caught halfway while he steps back looks like "the last move replaced by another".
+        // It must not be taken for one, or the kept moves are forgotten and the jump back to the game finds nothing.
+        *listOf("mine" to 2, "theirs" to 3).map { (whose, at) ->
+            s("FBB6", "looks-back-and-$whose-bishop-is-seen-halfway", noBase = LAST, script = {
+                pass(1000); line("e2e4", "e7e5", "f1c4", "f8c5", "d2d3", "g8f6", "b1c3"); pass(2500); running = false; markNow(); val k = moves
+                for (n in k.size - 1 downTo at + 1) { setPosition(k.take(n)); pass(2200) }
+                setPosition(k.take(at) + if (whose == "mine") "f1e2" else "f8e7"); pass(700); setPosition(k.take(at)); pass(2200)
+                setPosition(k); pass(6000)
+            }, check = {
+                val t = (v.get(v.tracker, "moveList") as List<*>).map { it.toString() }
+                if (t != moves) "back at the game the app has $t, the page $moves (${log().filter { it.startsWith("MOVE_CORRECTED") || it.startsWith("NEEDS") || it.startsWith("LOOKBACK_FORWARD") }.map { it.take(70) }})" else null
+            })
+        }.toTypedArray(),
+        // FB-7
+        // His capture and the recapture in one look, where two capture squares look the same: Nxf8 Kxf8 or Nxe7 Kxe7 both
+        // empty g6 and e8 and leave a black piece on e7 and on f8.
+        *listOf(true, false).map { clocks ->
+            s("FBB7", "capture-and-recapture-at-once-two-squares-look-the-same${if (clocks) "" else "-no-clock"}", clock = if (clocks) 600_000 else null, blink = clocks, noBase = LAST, script = {
+                pass(1000); line("g1f3", "a7a6", "f3e5", "a6a5", "e5g6", "a5a4"); waitMove(); pass(300); play("g6f8"); play("e8f8"); pass(7000); waitMove()
+            }, check = {
+                val t = (v.get(v.tracker, "moveList") as List<*>).map { it.toString() }
+                if (t.takeLast(2) != listOf("g6f8", "e8f8")) "Nxf8 and Kxf8 came in one look: the app has $t (${log().filter { it.startsWith("NEEDS") || it.startsWith("TRANSIENT") || it.startsWith("MOVE_PAIR") }.takeLast(2).map { it.take(120) }})"
+                else if (shownMove() == null) "no arrow after Kxf8" else null
+            })
+        }.toTypedArray(),
+        // The other side of it: only one square fits (the rook on h8 can't be taken back by the king).
+        s("FBB7", "capture-and-recapture-at-once-one-reading", blink = true, noBase = LAST, script = {
+            pass(1000); line("g1f3", "g8f6", "f3e5", "a7a6", "e5g6", "a6a5"); waitMove(); pass(300); play("g6f8"); play("h8f8"); pass(7000); waitMove()
+        }, check = {
+            val t = (v.get(v.tracker, "moveList") as List<*>).map { it.toString() }
+            if (t.takeLast(2) != listOf("g6f8", "h8f8")) "Nxf8 and Rxf8 came in one look: the app has $t" else if (shownMove() == null) "no arrow after Rxf8" else null
+        }),
+        // FB-7, the other ways of telling: without a marked last move the piece that now stands there says which square.
+        *listOf("g6f8" to "e8f8", "g6e7" to "e8e7").map { (take, back) ->
+            s("FBB7", "unmarked-$take-$back-told-by-the-pieces", blink = true, noBase = LAST, script = {
+                unmarked = true; pass(1000); line("g1f3", "a7a6", "f3e5", "a6a5", "e5g6", "a5a4"); waitMove(); pass(300); play(take); play(back); pass(7000); waitMove()
+            }, check = { pairSeen(take, back) })
+        }.toTypedArray(),
+        // A pawn takes back where a pawn stood: the pictures say nothing, so only the mark can tell Nxc6 dxc6 from Nxe6 dxe6.
+        *listOf("c6", "e6").map { sq ->
+            s("FBB7", "same-kind-on-$sq-told-by-the-mark", blink = true, noBase = LAST, script = {
+                pass(1000); line("g1f3", "c7c6", "a2a3", "e7e6", "f3d4", "a7a6"); waitMove(); pass(300); play("d4$sq"); play("d7$sq"); pass(7000); waitMove()
+            }, check = { pairSeen("d4$sq", "d7$sq") })
+        }.toTypedArray(),
+        s("FBB7", "same-kind-and-no-mark-gives-up-without-a-guess", blink = true, noBase = LAST, script = {
+            unmarked = true; pass(1000); line("g1f3", "c7c6", "a2a3", "e7e6", "f3d4", "a7a6"); waitMove(); pass(300); play("d4c6"); play("d7c6"); pass(9000)
+        }, check = { if (log().any { it.startsWith("MOVE_PAIR") } || log().none { it.startsWith("NEEDS_NEW_GAME") }) "nothing tells the two squares apart, yet: ${log().filter { it.startsWith("MOVE_PAIR") || it.startsWith("NEEDS") }.map { it.take(100) }}" else null }),
+        // The arrow showed one capture and he plays the other.
+        *listOf(false, true).map { unmarkedPage ->
+            s("FBB7", "he-takes-another-piece-than-the-arrow-showed${if (unmarkedPage) "-unmarked" else ""}", blink = true, noBase = LAST, engine = { seed, quick -> IllegalMoveEngine(seed, quick, 6, "g6f8", 99) }, script = {
+                unmarked = unmarkedPage; pass(1000); line("g1f3", "a7a6", "f3e5", "a6a5", "e5g6", "a5a4"); waitMove(); pass(300)
+                if (shownMove() != "g6f8") error("the arrow is ${shownMove()}, not g6f8")
+                play("g6e7"); play("e8e7"); pass(7000)
+            }, check = { val t = (v.get(v.tracker, "moveList") as List<*>).map { it.toString() }; if (t.takeLast(2) != listOf("g6e7", "e8e7")) "Nxe7 and Kxe7 played against the arrow Nxf8: the app has $t" else null })
+        }.toTypedArray(),
         s("S1a", "black-first-move-already-there", white = false, blink = true, noBase = LAST, script = {
             setPosition(listOf("e2e4")); running = true; pass(5000); waitMove(6000); pass(300)
         }, check = { newGameFound() }),

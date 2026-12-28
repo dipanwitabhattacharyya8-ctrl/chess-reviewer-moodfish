@@ -80,6 +80,8 @@ class Game(val spec: Spec, val classes: File, private val dir: File, private val
     var blink = false
     var drag: String? = null
     var dots = listOf<Int>()
+    /** A page that doesn't colour the squares of the last move. */
+    var unmarked = false
     var userWhite = spec.userWhite
     private var lastKey = ""
     private var lastState = ""
@@ -150,7 +152,7 @@ class Game(val spec: Spec, val classes: File, private val dir: File, private val
         for (r in 0..7) for (c in 0..7) {
             val i = if (userWhite) (7 - r) * 8 + c else r * 8 + (7 - c)
             val even = (r + c) % 2 == 0
-            val hl = i in last || i == held
+            val hl = (!unmarked && i in last) || i == held
             val bg = if (even) (if (hl) th.hlLight else th.light) else (if (hl) th.hlDark else th.dark)
             val p = if (i == held) '.' else pos.b[i]
             val dot = i in dots
