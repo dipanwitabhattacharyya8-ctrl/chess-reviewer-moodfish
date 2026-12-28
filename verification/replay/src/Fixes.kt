@@ -1706,6 +1706,11 @@ object Fixes {
             resignedOnce()?.let { error(it) }
             quickFirstMove()
         }, check = { arrowWithin(5000) }),
+        // Moodfish resigned, he doesn't, his clock runs: a look back at the game's first move is no new game, whatever the clocks say.
+        s("NXI", "resigned-not-given-up-and-looked-back-at-the-first-move", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", ResigningEngine(7, true, 6))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(12_000); oppMs = 600_000; pass(3000)
+            markNow(); lookBack(5, 2500); pass(4000); play("d2d3"); pass(900); play("d7d6"); pass(4000); waitMove(6000); pass(300)
+        }, check = { if (newGames() != mark) "a look back at the first move began a new game" else newGameFound() }),
         // The page said he lost, but he took that back or it was no result: play goes on, and the real end takes the place of the loss.
         s("NXH", "resigned-the-page-says-so-too-but-play-goes-on-and-he-wins", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", ResigningEngine(7, true, 6))) }, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(2000); myMs = left(true); running = false; popup = Triple("White resigned", "strip", 1); pass(8000)
