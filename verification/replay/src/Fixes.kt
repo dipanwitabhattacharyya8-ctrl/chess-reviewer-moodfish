@@ -1200,7 +1200,14 @@ object Fixes {
             val other = cfg.javaClass.constructors.first { it.parameterCount == 3 }.newInstance(900, false, emptyMap<String, String>())
             if (callSuspend(e, "startEngine", other) != true) error("no engine after a start with other settings: ${engineLog()}")
             newGame(); pass(8000); waitMove()
-        }, check = { newGameFound() })
+        }, check = { newGameFound() }),
+        s("D9", "glimpse-of-a-new-game-while-the-engine-is-slow", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", DeafEngine(7, true, 4))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); pass(1000); val k = moves; val mine = left(true); val his = left(false)
+            newGame(); pass(1500); setPosition(k); myMs = mine; oppMs = his; running = true; pass(20_000)
+        }, check = {
+            val told = FakeEngine.trace.map { it.substringAfter(' ') }.filter { it.startsWith("app res") || it == "ucinewgame" }
+            if (newGames() < 2) "the start position started no new game, so this shows nothing: $told" else if (told.last() != "app resumed") "the engine was told $told" else null
+        })
     )
 
     /** The page's status bar shows the minute; let it change now rather than inside the part that must stay still. */
