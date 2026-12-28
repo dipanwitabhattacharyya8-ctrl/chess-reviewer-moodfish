@@ -197,6 +197,8 @@ class ScreenBoardTracker(
     /** F2: the start position was seen once and waits for a second matching look before anything is done with it. */
     private var startposWaitsSecondLook = false
     private var startposLookedTwice = false
+    /** A start position that was not yet taken for a new game gave way to another picture; until the game is on the screen again. */
+    private var startposGone = false
     private var startposGuardLogged = false
     private var startposClocksSince = 0L
     private var startposClocksSeen: Pair<Long, Long>? = null
@@ -1230,6 +1232,7 @@ class ScreenBoardTracker(
             }
             return
         }
+        if (startposWaitsSecondLook || midGameStartposFirstSeenMs != 0L) startposGone = true
         midGameStartposFirstSeenMs = 0L
         midGameStartposLogged = false
         forgetStartposLooks()
@@ -1311,6 +1314,7 @@ class ScreenBoardTracker(
         if (vision.matchesObservedColors(prev.board, detected, userIsWhite)) {
             pendingBoardSignature = null
             unrecognizedTransitionCount = 0
+            startposGone = false
             pictureShowsGame = true
             if (!resultLoggedForCurrentGame && moveList.isNotEmpty()) {
                 if (System.currentTimeMillis() - lastResultScanAtMs >= RESULT_SCAN_INTERVAL_MS) {
@@ -1338,6 +1342,15 @@ class ScreenBoardTracker(
             vision.inferNextBoardForSingleMove(prev.board, detected, userIsWhite, moverIsWhite = prev.sideToMoveIsWhite, enPassantTarget = prev.enPassantTarget) == null &&
             vision.inferNextBoardForTwoMoves(prev.board, detected, userIsWhite, prev.sideToMoveIsWhite) == null &&
             startFromOpening(frame, detected, bubbleRect, null, clocksNeeded = findHistoryMatchIndex(detected) != -1)
+        ) return
+
+        // Without clocks a start position has to stand for 5 s before it replaces an unfinished game. When the next game's first
+        // move comes sooner, that opening says it instead, unless the followed game went through this very position.
+        if (startposGone && !hasClock && !gameOver && moveList.isNotEmpty() && findHistoryMatchIndex(detected) == -1 &&
+            lookBackTail.none { vision.matchesObservedColors(it.second.board, detected, userIsWhite) } &&
+            vision.inferNextBoardForSingleMove(prev.board, detected, userIsWhite, moverIsWhite = prev.sideToMoveIsWhite, enPassantTarget = prev.enPassantTarget) == null &&
+            vision.inferNextBoardForTwoMoves(prev.board, detected, userIsWhite, prev.sideToMoveIsWhite) == null &&
+            startFromOpening(frame, detected, bubbleRect, null, clocksNeeded = false)
         ) return
 
         // If a NEW_GAME started over an unfinished non-startpos game and no move has been played yet,

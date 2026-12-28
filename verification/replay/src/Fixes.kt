@@ -1059,6 +1059,41 @@ object Fixes {
             pass(1000); line("e2e4", "e7e5"); waitMove(); play("b1c3"); pass(1500); play("d8g5"); pass(600); waitMove(6000); pass(300)
             play("a2a3"); play("g5h4"); pass(5000); waitMove(6000); pass(300)
         }, check = { newGameFound() }),
+        // Fable B, FB-2: a page without clocks. He leaves a game unfinished ("New game", no result on the page) and plays the
+        // next one as Black again; White's first move, another than last time, is there before the start position has stood
+        // for 5 s (a bot moves at once). The start position was still "held", and R3 doesn't look while a game is unfinished.
+        s("FBB2", "no-clock-unfinished-then-black-again-first-move-after-1500ms", clock = null, white = false, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); waitMove(); pass(600)
+            newGame(); pass(1500); play("d2d4"); pass(5000); waitMove(6000); pass(300); play("d7d5"); pass(900); play("c2c4"); pass(5000); waitMove(6000)
+        }, check = { newGameFound() }),
+        s("FBB2", "no-clock-unfinished-then-black-again-first-move-after-4000ms", clock = null, white = false, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); waitMove(); pass(600)
+            newGame(); pass(4000); play("d2d4"); pass(5000); waitMove(6000); pass(300); play("d7d5"); pass(900); play("c2c4"); pass(5000); waitMove(6000)
+        }, check = { newGameFound() }),
+        s("FBB2", "no-clock-unfinished-then-black-again-first-move-at-once", clock = null, white = false, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); waitMove(); pass(600)
+            newGame(); pass(300); play("d2d4"); pass(5000); waitMove(6000); pass(300); play("d7d5"); pass(900); play("c2c4"); pass(5000); waitMove(6000)
+        }, check = { newGameFound() }),
+        // The border: after 6.5 s the start position has been taken for a new game, and all is well.
+        s("FBB2", "no-clock-unfinished-then-black-again-first-move-after-6500ms", clock = null, white = false, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); waitMove(); pass(600)
+            newGame(); pass(6500); play("d2d4"); pass(5000); waitMove(6000); pass(300); play("d7d5"); pass(900); play("c2c4"); pass(5000); waitMove(6000)
+        }, check = { newGameFound() }),
+        // The same first move as last time: it looks like a look back at move 1, and the arrow comes all the same.
+        s("FBB2", "no-clock-unfinished-then-black-again-same-first-move", clock = null, white = false, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); waitMove(); pass(600)
+            newGame(); pass(1500); play("e2e4"); pass(5000); waitMove(6000); pass(300); play("d7d5"); pass(900); play("e4d5"); pass(5000); waitMove(6000)
+        }, check = { newGameFound() }),
+        // With clocks the new game is known by them.
+        s("FBB2", "clock-unfinished-then-black-again-first-move-after-1500ms", white = false, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); waitMove(); pass(6000)
+            newGame(); pass(1500); play("d2d4"); pass(5000); waitMove(6000); pass(300); play("d7d5"); pass(900); play("c2c4"); pass(5000); waitMove(6000)
+        }, check = { newGameFound() }),
+        // He only looks at the start of his unfinished game and steps forward through its first moves.
+        s("FBB2", "no-clock-unfinished-looked-at-from-its-start", clock = null, white = false, blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); waitMove(); pass(600); markNow(); val k = moves
+            for (n in 0..5) { setPosition(k.take(n)); pass(900) }; pass(3000); waitMove(6000); pass(300)
+        }, check = { if (newGames() != mark) "looking at the game's start began a new one" else newGameFound() }),
         s("S1a", "black-first-move-already-there", white = false, blink = true, noBase = LAST, script = {
             setPosition(listOf("e2e4")); running = true; pass(5000); waitMove(6000); pass(300)
         }, check = { newGameFound() }),
