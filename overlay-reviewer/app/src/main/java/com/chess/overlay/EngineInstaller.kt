@@ -5,6 +5,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
+import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 
@@ -149,6 +150,8 @@ class EngineInstaller(
             }
             val entry = entries.remove(Manifest.FILE) ?: throw Refused(NOT_OURS, "no manifest")
             val manifestBytes = z.getInputStream(entry).use { atMost(it, Manifest.MAX_BYTES) } ?: throw Refused(NOT_OURS, "manifest too large")
+            // The other files have their checksums in here; this one has only the zip's own.
+            if (entry.crc != -1L && CRC32().apply { update(manifestBytes) }.value != entry.crc) throw Refused(DAMAGED, "checksum: ${Manifest.FILE}")
             val m = Manifest.parse(String(manifestBytes, Charsets.UTF_8)) ?: throw Refused(NOT_OURS, "manifest unreadable")
             val engine = m.kind == "engine"
             named(m.name)
