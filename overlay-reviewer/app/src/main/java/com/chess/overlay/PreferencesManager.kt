@@ -31,7 +31,6 @@ data class EngineConfig(
     companion object {
         const val MIN_ELO = 400
         const val MAX_ELO = 3000
-        const val ELO_STEP = 50
         val LEVEL_PRESETS = listOf(400, 500, 600, 900, 1200, 1500, 1800, 2200, 2600, 2800, 3000)
     }
 }

@@ -402,10 +402,6 @@ class ChessEngine(
         }
     }
 
-    private fun canonicalOptionName(name: String): String? {
-        return advertisedOptions.firstOrNull { it.equals(name, ignoreCase = true) }
-    }
-
     /** The level, the user's choices among the engine's own settings, and Board Delay; only what the engine offers. */
     private fun applyConfigOptionsLocked(out: OutputStreamWriter, config: EngineConfig) {
         val entry = playing ?: return

@@ -18,7 +18,6 @@ object MaiaQnnServer {
     private const val CTX_FILE = "maia79_snp_htp_fp16.onnx"
     private const val DEFAULT_EXTRA_OPTS = "rpc_control_latency=100;qnn_context_priority=high;htp_performance_mode=burst"
     private const val SOCK_NAME = "maia_qnn.sock"
-    private const val PONDER_MODEL = "maia3-23m-ponder"
     private const val PONDER_CKPT = "libmaia3_23m_ponder.so"
     private const val PONDER_GRAPH_ASSET = "maia3-23m-ponder-split-nopow.graph"
     private const val PONDER_CTX_FILE = "maia23_ponder_snp_htp_fp16.onnx"
@@ -114,16 +113,6 @@ object MaiaQnnServer {
         ckptOverride = null,
         graphOverride = null,
         cacheName = CTX_FILE,
-        extraOpts = DEFAULT_EXTRA_OPTS
-    )
-
-    fun startPonder(context: Context): String? = startPonderEx(
-        context = context,
-        modelName = PONDER_MODEL,
-        device = DEFAULT_DEVICE,
-        ckptOverride = null,
-        graphOverride = null,
-        cacheName = PONDER_CTX_FILE,
         extraOpts = DEFAULT_EXTRA_OPTS
     )
 
