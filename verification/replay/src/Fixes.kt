@@ -484,6 +484,20 @@ object Fixes {
             while (shownMove() == null && Sim.now < shownAt + 560_000) pass(1000)
             markLog = (left(true) / 1000).toInt()
         }, check = { if (shownMove() == null || markLog < 120) "an engine that hung twice left $markLog s; arrow ${shownMove()}; ${v.timedLog.filter { l -> listOf("TIMEOUT", "RETRY", "LAUNCH", "ENGINE_", "RESTART", "READY").any { l.second.startsWith(it) } }.takeLast(9).map { "${(it.first - shownAt) / 1000}s ${it.second.take(60)}" }}" else if (playingNow() != "1-aaaaaaa-000000") "wrong engine: ${playingNow()}" else null }),
+        // FA-3: an engine that says its `app keep` line before `uciok` as well. After a restart the app must give back what
+        // it held from before the restart, not what the new process said while it started.
+        s("FA-3", "keep-said-before-uciok-is-not-what-comes-back", blink = true, noBase = "2.0.0, new code only", prepare = { FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true), keepBeforeUciok = true)) }, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400)
+            SimProcessBuilder.last.destroyForcibly(); pass(500); line("g1f3", "b8c6"); waitMove(); pass(400)
+        }, check = {
+            when {
+                newGames() != 1 -> "one game was meant to be played, the engine heard ${newGames()}"
+                keepsTold().isEmpty() -> "after its restart the engine was given nothing back"
+                keepsTold() != listOf("app restore game") -> "only 'app restore game' was due, once, after the restart (what the engine kept of the game begun); the engine was told ${keepsTold()}"
+                trackerMoves() != moves -> "the game was lost"
+                else -> null
+            }
+        }),
         s("H4", "engine-says-more-than-the-app-knows", blink = true, noBase = "2.0.0, new code only", prepare = { FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true), alsoSays = "info string app dance 5\ninfo string app\ninfo string app brain perhaps\ninfo string app keep\n")) }, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)
         }, check = { if (playingNow() != "1-bbbbbbb-000000") "the engine was given up: ${engineLog()}" else newGameFound() }),
@@ -520,6 +534,21 @@ object Fixes {
             val seen = v.loader.loadClass("com.chess.overlay.Events").let { c -> (c.getMethod("since", Long::class.java).invoke(c.getField("INSTANCE").get(null), 0L) as List<*>).map { e -> v.get(e!!, "text").toString() } }
             if (told != listOf("ucinewgame", "app result loss checkmate", "ucinewgame")) "the engine was told $told"
             else if (seen.any { it.contains("result loss") || it.contains("keep game") }) "the events hold the result" else null
+        }),
+        // FA-1: an engine file whose engine answers once with a move that isn't legal (the queen jumps over her own pawn).
+        // The square it starts from holds a piece of his, so today's check lets it through.
+        s("FA-1", "engine-plays-an-illegal-move-once", blink = true, noBase = "2.0.0, new code only", prepare = { FakeEngine.install(it, Installed("bbbbbbb", IllegalMoveEngine(7, true, 4, "d1d3")), Installed("aaaaaaa", ThinkingEngine(7, true))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); play("b8c6"); pass(12_000)
+        }, check = {
+            val shown = shownMove()
+            when {
+                FakeEngine.trace.none { it.contains(" go ") } -> "the engine was never asked, so this shows nothing"
+                shown == "d1d3" -> "the arrow shows d1d3, which isn't legal after ${moves.joinToString(" ")}; playing ${playingNow()}; ${engineLog()}"
+                shown == null -> "no arrow 12 s after an illegal answer, though the same engine or the one before could have been asked again: status '${v.get(v.tracker, "lastGameStatus")}'"
+                shown !in pos.legalMoves() -> "the arrow shows $shown, which isn't legal"
+                trackerMoves() != moves -> "the game was lost"
+                else -> null
+            }
         }),
         // F25: looking back at an earlier move must not teach an increment.
         s("F25", "look-back-on-my-turn", blink = true, script = {
@@ -1178,6 +1207,71 @@ object Fixes {
             if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
             markNow(); popup = null; clockHidden = true; setPosition(moves.take(2)); pass(5000)
         }, check = { if (newGames() != mark) "looking back at a finished game started a new one" else null }),
+        // Opus G, OG-2.
+        s("OGF", "engine-hangs-and-hangs-again-as-it-starts", clock = 120_000, blink = true, noBase = LAST,
+            prepare = { FakeEngine.install(it, Installed("bbbbbbb", DeafEngine(7, true, 4), silentFromStart = 2), Installed("aaaaaaa", ThinkingEngine(7, true))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); play("b8c6"); shownAt = Sim.now; waitMove(300_000)
+        }, check = { if (shownMove() == null || left(true) == 0L) "no arrow before his clock ran out (${(Sim.now - shownAt) / 1000} s, clock ${left(true) / 1000} s): ${engineLog().takeLast(4)}" else null }),
+        // Opus G, OG-10.
+        s("OGG", "clock-told-after-a-lock-while-the-engine-loads", clock = 60_000, blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); lockPhone(); awayFor(20_000); FakeEngine.loadMs = 3_000; startAgain(); pass(8000); waitMove()
+            val go = FakeEngine.trace.last { it.contains(" go ") }; val told = Regex("wtime (\\d+)").find(go)!!.groupValues[1].toLong()
+            shownAt = told + 2000 - (left(true) + Sim.now - go.substringBefore(' ').toLong())
+        }, check = { if (shownAt > 1500) "the engine was told ${shownAt} ms more than was on his clock" else null }),
+        // GE-6: he went back to the app's own engine; when that one fails, the one that takes over is the newer one.
+        s("GE6", "the-older-engine-fails-after-going-back", blink = true, noBase = LAST, engine = { seed, quick -> DyingEngine(seed, quick, 4, times = 2) }, prepare = {
+            FakeEngine.install(it, Installed("aaaaaaa", ThinkingEngine(7, true)))
+            File(it, "engine/current").writeText("own\n"); File(it, "engine/previous").writeText("1-aaaaaaa-000000\n")
+        }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); play("b8c6"); pass(8000); waitMove()
+        }, check = {
+            val said = v.get(v.call(v.service, "getCurrentStatus")!!, "standIn")?.toString()
+            when {
+                playingNow() != "1-aaaaaaa-000000" -> "the newer engine doesn't play: ${playingNow()} ${engineLog()}"
+                said == null -> "the screen doesn't say that another engine plays"
+                said.contains("newer") -> "the older engine failed, and the screen says: $said"
+                else -> null
+            }
+        }),
+        // Opus G, OG-3.
+        s("OGK", "engine-lost-between-two-games", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", DyingEngine(7, true, 2, times = 1)), Installed("aaaaaaa", ThinkingEngine(7, true))) }, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(900); running = false
+            popup = Triple("White won by resignation", "top", 1); pass(6000); SimProcessBuilder.last.destroyForcibly(); pass(500); newGame(); pass(3000); waitMove()
+        }, check = { if (playingNow() != "1-aaaaaaa-000000") "after two failures within 20 moves ${playingNow()} still plays; ${engineLog()}" else null })
+    ) + attack()
+
+    /** Answers [answer] the first time it is asked at each ply of [plies], or dies there when [answer] is null. */
+    private class FailsOnceAt(private val plies: Set<Int>, private val answer: String? = null) : EngineScript {
+        private val inner = ThinkingEngine(7, true)
+        private val done = HashSet<Int>()
+        override fun onGo(position: String, go: String): List<Pair<Long, String>> {
+            val n = position.substringAfter("moves ", "").split(" ").count { it.isNotEmpty() }
+            if (n !in plies || !done.add(n)) return inner.onGo(position, go)
+            if (answer != null) return listOf(500L to answer)
+            Sim.at(Sim.now + 500, Runnable { SimProcessBuilder.last?.destroy() })
+            return listOf(1_000_000_000L to "bestmove a2a3")
+        }
+    }
+
+    /** DUET-JOB.md: faults found after bd21754. */
+    private fun attack(): List<Spec> = listOf(
+        s("D1", "engine-fails-again-in-a-later-turn", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", FailsOnceAt(setOf(4, 6))), Installed("aaaaaaa", ThinkingEngine(7, true))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(400)
+        }, check = { if (playingNow() != "1-aaaaaaa-000000") "after its second failure the same engine was started again: ${playingNow()} ${engineLog()}" else newGameFound() }),
+        s("D2", "engine-is-told-something-as-it-dies", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true))) }, script = {
+            var crash: Throwable? = null
+            Thread.setDefaultUncaughtExceptionHandler { _, e -> crash = e }
+            pass(1000); line("f2f3", "e7e5", "g2g4")
+            v.set(v.get(v.tracker, "engine")!!, "writer", java.io.OutputStreamWriter(object : java.io.OutputStream() { override fun write(b: Int) = throw java.io.IOException("Broken pipe") }))
+            play("d8h4"); pass(5000); Thread.setDefaultUncaughtExceptionHandler(null)
+            if (crash != null) error("the app went down: $crash")
+            // The same with the settings of the next game.
+            val e = v.get(v.tracker, "engine")!!; val cfg = v.get(v.tracker, "activeConfig")!!
+            v.set(e, "writer", java.io.OutputStreamWriter(java.io.OutputStream.nullOutputStream()).apply { close() })
+            val other = cfg.javaClass.constructors.first { it.parameterCount == 3 }.newInstance(900, false, emptyMap<String, String>())
+            if (callSuspend(e, "startEngine", other) != true) error("no engine after a start with other settings: ${engineLog()}")
+            newGame(); pass(8000); waitMove()
+        }, check = { newGameFound() }),
         // Duet, 66fa5f9.
         s("D4", "locked-while-the-clocks-are-read", blink = true, noBase = LAST, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(20_000)

@@ -1,0 +1,77 @@
+package com.chess.overlay
+
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.io.File
+import kotlin.io.path.createTempDirectory
+
+/** DUET-JOB.md: faults found after bd21754 that need no game. */
+class AfterFreezeTest {
+    private val dirs = ArrayList<File>()
+    private fun phone() = Phone(createTempDirectory("freeze").toFile().also { dirs.add(it) })
+
+    @After
+    fun end() {
+        dirs.forEach { it.deleteRecursively() }
+    }
+
+    /** Installs a good engine file with each of its bytes changed in turn; [wrong] says what is wrong with what came of it. */
+    private fun oneByteChanged(wrong: (Phone, EngineInstaller.Outcome) -> String?) {
+        val good = Phone.engine("aaaaaaa", 2000)
+        val all = good.indices.mapNotNull { at ->
+            val phone = phone()
+            val outcome = phone.install(good.copyOf().also { it[at] = (it[at].toInt() xor 1).toByte() })
+            wrong(phone, outcome)?.let { "byte $at: $it" }.also { phone.root.deleteRecursively() }
+        }
+        assertEquals("", all.joinToString("\n"))
+    }
+
+    @Test
+    fun aDamagedManifestIsNotBelieved() = oneByteChanged { phone, outcome ->
+        val e = phone.store.inUse()
+        if (!outcome.ok || (e.title == "Moodfish aaaaaaa" && e.at == 2000L && e.commit == "aaaaaaa" && e.news == listOf("news"))) null
+        else "installed as ${e.title}, ${e.at}, ${e.commit}, ${e.news}"
+    }
+
+    /** Else he doesn't learn that a new download helps. */
+    @Test
+    fun aDamagedFileIsCalledDamaged() = oneByteChanged { _, outcome ->
+        outcome.takeIf { it.sentence == EngineInstaller.UNREADABLE }?.let { "'${it.sentence}' ${it.detail}" }
+    }
+
+    // ----- with real processes: shell scripts in place of the engine's launcher ------------------------------------------
+
+    private val events get() = File(dirs[0], "events").let { f -> if (f.exists()) f.readLines() else emptyList() }
+
+    /** A phone whose launcher notes who starts and ends; an installed engine needs [readySeconds] for its first `readyok`. */
+    private fun shellPhone(readySeconds: Int): Phone {
+        val phone = phone()
+        val launcher = File(phone.root, "libstockfish.so")
+        launcher.writeText("""#!/bin/sh
+who=own; [ -n "${'$'}MOODFISH_ENGINE_ZIP" ] && who=installed
+echo "start ${'$'}who" >> ${phone.root}/events
+while read -r line; do case "${'$'}line" in
+  uci) [ ${'$'}who = own ] && echo "info string build own0000 of x" || echo "info string build aaaaaaa of x"; echo uciok ;;
+  isready) [ ${'$'}who = installed ] && [ -z "${'$'}ready" ] && sleep $readySeconds; ready=1; echo readyok ;;
+  go*) echo bestmove e7e5 ;;
+  quit) echo "end ${'$'}who" >> ${phone.root}/events; exit 0 ;;
+esac; done
+""")
+        launcher.setExecutable(true)
+        android.content.Context.phone = android.content.Context.Phone().also {
+            it.filesDir = File(phone.root, "files"); it.app.nativeLibraryDir = phone.root.path
+            it.res = android.content.res.Resources(544, 1170, 200); it.prefs["moodfish_ai_chip"] = false
+        }
+        return phone
+    }
+
+    /** An engine too slow for its own limits would fail at every real start; one with longer limits has to get them here too. */
+    @Test
+    fun theTrialKeepsToTheEnginesOwnLimits() {
+        val phone = shellPhone(readySeconds = 11)
+        val file = phone.give(Phone.engine("aaaaaaa", 2000, appJson = "{\"app\": 1, \"options\": [], \"limits\": {\"ready_s\": 10}}"))
+        val outcome = Engines.installer(android.content.Context()).install(EngineInstaller.Way.BUTTON, file)
+        assertEquals(outcome.detail, EngineInstaller.FAILED_TRIAL, outcome.sentence)
+    }
+}

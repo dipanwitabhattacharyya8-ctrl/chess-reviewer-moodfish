@@ -38,6 +38,17 @@ class ResigningEngine(seed: Long, quick: Boolean, private val plies: Int) : Engi
     }
 }
 
+/** Answers [move], which isn't legal there, the first [times] times it is asked about a position with [plies] moves; otherwise it plays. */
+class IllegalMoveEngine(seed: Long, quick: Boolean, private val plies: Int, private val move: String, private var times: Int = 1) : EngineScript {
+    private val inner = ThinkingEngine(seed, quick)
+    override fun onGo(position: String, go: String): List<Pair<Long, String>> {
+        val n = position.substringAfter("moves ", "").split(" ").count { it.isNotEmpty() }
+        val out = inner.onGo(position, go)
+        if (n != plies || times-- <= 0) return out
+        return out.dropLast(1) + (out.last().first to "bestmove $move")
+    }
+}
+
 /** In positions with [plies] moves it answers nothing at all, not even a "stop". */
 class DeafEngine(seed: Long, quick: Boolean, private val plies: Int) : EngineScript {
     private val inner = ThinkingEngine(seed, quick)
@@ -71,11 +82,17 @@ class DyingEngine(seed: Long, quick: Boolean, private val plies: Int, private va
 }
 
 /** An engine file on the replay's phone: what it names as its commit, how it plays, and what it says besides. */
-class Installed(val commit: String, val script: EngineScript, val names: String = commit, val alsoSays: String = "")
+class Installed(val commit: String, val script: EngineScript, val names: String = commit, val alsoSays: String = "",
+    /** From this start on (1 = the first) it never says a word: it hangs as it starts. */
+    val silentFromStart: Int = Int.MAX_VALUE,
+    /** It says an `app keep` line, as it is at its start, before `uciok` too (LAST-APP.md section 5 allows that moment). */
+    val keepBeforeUciok: Boolean = false) { var starts = 0 }
 
 class FakeEngine(env: Map<String, String> = emptyMap()) : Process() {
     companion object {
         lateinit var script: EngineScript
+        /** How long an engine loads before its first `readyok`. */
+        var loadMs = 0L
         val trace = mutableListOf<String>()
         /** The engines in files/engine, for the tests of the store; see [install]. They speak "app 1", the app's own doesn't. */
         var installed: Map<String, Installed> = emptyMap()
@@ -104,6 +121,8 @@ class FakeEngine(env: Map<String, String> = emptyMap()) : Process() {
 
     /** null: the app's own engine. */
     private val me: Installed? = env["MOODFISH_UPDATE_DIR"]?.let { dir -> installed.values.first { dir.contains("-${it.commit}-") } }
+    private val silent = me != null && ++me.starts >= me.silentFromStart
+    private var loaded = false
     private val play: EngineScript get() = me?.script ?: script
     /** What this engine remembers of the sitting, and gives the app to keep. */
     private var memory = ""
@@ -154,9 +173,11 @@ class FakeEngine(env: Map<String, String> = emptyMap()) : Process() {
 
     private fun command(c: String) {
         trace.add("${Sim.now} $c")
+        if (silent) { if (c == "quit") end(); return }
+        if (c == "isready" && !loaded) { loaded = true; if (loadMs > 0) { Sim.at(Sim.now + loadMs, Runnable { if (!ended) command(c) }); return } }
         if (me != null) {
             when {
-                c == "uci" -> { say("info string build ${me.names} of 2026-12-28\n" + OPTIONS); return }
+                c == "uci" -> { say("info string build ${me.names} of 2026-12-28\n" + (if (me.keepBeforeUciok) "info string app keep fresh\n" else "") + OPTIONS); return }
                 c == "ucinewgame" -> memory += " game"
                 c == "app resumed" -> memory = memory.removeSuffix(" game")
                 c.startsWith("app result ") -> memory += " " + c.split(" ")[2]

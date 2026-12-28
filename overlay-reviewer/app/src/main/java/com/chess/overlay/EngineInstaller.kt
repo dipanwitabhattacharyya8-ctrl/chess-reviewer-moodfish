@@ -5,6 +5,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
+import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 
@@ -90,6 +91,8 @@ class EngineInstaller(
             Outcome(false, e.sentence, e.detail)
         } catch (e: java.util.zip.ZipException) {
             Outcome(false, DAMAGED, e.toString())
+        } catch (e: java.io.EOFException) { // what a damaged part of a zip gives as often
+            Outcome(false, DAMAGED, e.toString())
         } catch (e: Exception) {
             Outcome(false, if (freeSpace(store.root) < SPARE) NO_SPACE else UNREADABLE, e.toString())
         } finally {
@@ -149,6 +152,8 @@ class EngineInstaller(
             }
             val entry = entries.remove(Manifest.FILE) ?: throw Refused(NOT_OURS, "no manifest")
             val manifestBytes = z.getInputStream(entry).use { atMost(it, Manifest.MAX_BYTES) } ?: throw Refused(NOT_OURS, "manifest too large")
+            // The other files have their checksums in here; this one has only the zip's own.
+            if (entry.crc != -1L && CRC32().apply { update(manifestBytes) }.value != entry.crc) throw Refused(DAMAGED, "checksum: ${Manifest.FILE}")
             val m = Manifest.parse(String(manifestBytes, Charsets.UTF_8)) ?: throw Refused(NOT_OURS, "manifest unreadable")
             val engine = m.kind == "engine"
             named(m.name)
@@ -224,8 +229,6 @@ class EngineInstaller(
             // A trial that fails must not take away the engine from before.
             val keep = whole && (id == current || id == store.previousName())
             if (whole) {
-                File(folder, "strikes").delete()
-                File(folder, "aside").delete()
                 target.deleteRecursively()
             } else {
                 folder.deleteRecursively()
@@ -240,6 +243,9 @@ class EngineInstaller(
                 throw Refused(FAILED_TRIAL, result.why)
             }
             step("tried")
+            // A folder that was kept gets a new chance, but only once it has passed: a refused one keeps its strikes.
+            File(folder, "strikes").delete()
+            File(folder, "aside").delete()
             store.commit(id)
             return Outcome(true, "${installed.title} is installed and plays from the next start.")
         }

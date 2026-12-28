@@ -39,7 +39,7 @@ data class Manifest(
                 }
                 val news = o.opt("news") as? JSONArray
                 Manifest(
-                    kind, (o.opt("format") as? Number)?.toInt() ?: 1, (o.opt("app") as? Number)?.toInt() ?: 1,
+                    kind, version(o.opt("format")), version(o.opt("app")),
                     o.opt("commit") as? String ?: "", (o.opt("at") as? Number)?.toLong() ?: 0L, o.opt("name") as? String ?: "",
                     (0 until (news?.length() ?: 0)).mapNotNull { news!!.get(it) as? String },
                     (o.opt("brain") as? String)?.takeIf { it.isNotEmpty() }, o.opt("id") as? String, files
@@ -50,6 +50,10 @@ data class Manifest(
         } catch (_: StackOverflowError) {
             null
         }
+
+        /** Missing is 1; a whole number an Int holds is itself; anything else counts as newer than this app. */
+        private fun version(v: Any?): Int = if (v == null) 1
+            else (v as? Number)?.toDouble()?.takeIf { it % 1.0 == 0.0 && it >= Int.MIN_VALUE && it <= Int.MAX_VALUE }?.toInt() ?: Int.MAX_VALUE
 
         fun read(file: File): Manifest? = try {
             if (file.length() > MAX_BYTES) null else parse(file.readText())
@@ -272,7 +276,10 @@ class EngineStore(
     /** A new engine is whole in folder [name]: it becomes the current one, the one before stays, the others go. */
     fun commit(name: String) = synchronized(installLock) {
         val current = currentName()
-        val before = if (current == name) previousName() else current.takeIf { it == OWN || (entry(it) != null && !isAside(it)) } ?: OWN
+        fun usable(n: String) = n == OWN || (entry(n) != null && !isAside(n))
+        // A damaged current one never played: the previous one did, and stays then.
+        val before = if (current == name) previousName()
+            else current.takeIf { usable(it) } ?: previousName()?.takeIf { it != name && usable(it) } ?: OWN
         set(name, before)
         deleteOthers()
     }

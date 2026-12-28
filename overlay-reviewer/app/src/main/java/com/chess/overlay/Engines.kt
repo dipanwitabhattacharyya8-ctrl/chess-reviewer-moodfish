@@ -68,7 +68,8 @@ object Engines {
         return EngineInstaller(store(app), trial = { entry ->
             // At a level: with full power the new brain isn't even started, and a broken one would pass.
             val config = PreferencesManager.getPendingConfig(app).copy(fullPower = false)
-            EngineTrial().run(
+            val limits = entry.spec.limits   // the same as at a real start
+            EngineTrial(EngineTrial.Timing(startMs = limits.startS * 1000L, readyMs = limits.readyS * 1000L)).run(
                 launch(app, entry), entry.commit,
                 options = { offered -> options(app, entry, config, offered) },
                 // An engine from before APP.json never says whether the brain plays.

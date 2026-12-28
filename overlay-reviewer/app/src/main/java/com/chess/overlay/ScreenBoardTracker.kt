@@ -2524,7 +2524,8 @@ class ScreenBoardTracker(
                     userIsWhite = userIsWhite,
                     myClockMs = myMs,
                     oppClockMs = oppMs,
-                    incMs = clockIncMs
+                    incMs = clockIncMs,
+                    readAtMs = reading.capturedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis() // OG-10
                 )
                 clockArgs = args
                 timeoutMs = maxOf(ChessEngine.MIN_STUCK_TIMEOUT_MS, myMs + CLOCK_TIMEOUT_GRACE_MS)
