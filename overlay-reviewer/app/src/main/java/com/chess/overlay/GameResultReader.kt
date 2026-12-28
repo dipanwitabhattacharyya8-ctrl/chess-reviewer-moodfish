@@ -234,11 +234,15 @@ class GameResultReader(
                 )
             }
 
+            return ownPageSentence(norm)
+        }
+
+        private fun ownPageSentence(norm: String): DetectedGameResult? {
             for ((words, label, reason) in ownPageSentences) {
                 val phrase = words.find(norm)?.value?.replace(Regex("""\s+"""), " ") ?: continue
-                return if (label == "Draw") buildDraw(phrase, reason) else buildWin(label, phrase, reason)
+                val lbl = if (reason.isNotEmpty()) "$label: $reason" else label
+                return DetectedGameResult(label, false, reason.ifEmpty { if (label == "Draw") "draw" else "result" }, lbl, phrase)
             }
-
             return null
         }
 

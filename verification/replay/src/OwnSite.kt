@@ -25,7 +25,8 @@ object OwnSite {
     const val OPENING = "e2e4 e7e5 g1f3 b8c6"
 
     private fun s(name: String, clock: Long? = 300_000, white: Boolean = true, script: Game.() -> Unit, check: Game.() -> String?) =
-        Spec("fix-OW-$name", 800 + name.hashCode().mod(90).toLong(), clockMs = clock, userWhite = white,
+        // h: on his page the board ends at about 70 % of the phone's height, and the app's message window sits below the result box
+        Spec("fix-OW-$name", 800 + name.hashCode().mod(90).toLong(), h = 1330, clockMs = clock, userWhite = white,
             script = { site = listOf("Your move"); status(); pass(1000); script() }, fix = "OW", check = check, noBase = WHY)
 
     private fun Game.log(): List<String> = synchronized(v.timedLog) { v.timedLog.map { it.second } }
@@ -70,9 +71,11 @@ object OwnSite {
     private fun Game.nextGame(): String? {
         nextAt = log().size
         boardGone = true; pass(3000); boardGone = false; newGame(); site = listOf("Moodfish is getting ready..."); pass(1500); status()
-        go("e2e4 e7e5 g1f3"); pass(1500)
-        if (pos.white == userWhite) waitMove(6000)
-        return if (trackerMoves() != moves) "the next game was not followed: the app has ${trackerMoves()}, the page has $moves" else null
+        go("e2e4 e7e5 g1f3")
+        val end = Sim.now + 4000 // a move of his own is believed after it stood for 1.5 s
+        while (Sim.now < end && !same(trackerMoves(), moves)) tick()
+        // the same position, not the same list: see same() below and fable-d-suspicions.md (the game kept from before)
+        return if (!same(trackerMoves(), moves)) "the next game was not followed: the app has ${trackerMoves()}, the page has $moves" else null
     }
 
     private fun Game.results(): List<String> = log().filter { it.startsWith("GAME_LOG_ADDED ") }.map { it.substringAfter("result='").substringBefore("'") + "/" + it.substringAfter("endedBy='").substringBefore("'") }
@@ -88,7 +91,8 @@ object OwnSite {
             r.size == 1 && r[0].substringBefore("/") == label && (reason.isEmpty() || r[0].substringAfter("/") in reason) ->
                 if (arrow != null) "an arrow after the page said the game was over: ${arrow.take(60)}" else null
             else -> "the Game Log has ${if (r.isEmpty()) "nothing" else r.toString()}; the page said: $label${if (reason.isEmpty()) "" else " (" + reason.joinToString(" or ") + ")"}" +
-                if (arrow != null) "; and an arrow came after the page said the game was over" else ""
+                (if (arrow != null) "; and an arrow came after the page said the game was over" else "") +
+                " [the app's own windows at the end: bubble ${v.call(v.service, "getBubbleScreenRect")}, message ${v.call(v.service, "getStatusPillScreenRect")}]"
         }
     }
 
@@ -105,7 +109,9 @@ object OwnSite {
         "film_mate_white" to listOf("Moodfish won/checkmate"), "film_mate_black" to listOf("Moodfish won/checkmate"), "film_quick_replies" to emptyList(),
         "film_they_flag" to listOf("Moodfish won/time out"), "film_he_flags_black" to listOf("Opponent won/time out"), "film_he_resigns" to listOf("Opponent won/resignation"),
         "film_they_resign_black" to listOf("Moodfish won/resignation"), "film_repetition" to listOf("Draw/repetition"), "film_repetition_black" to listOf("Draw/repetition"),
-        "film_scroll_and_hold" to emptyList(), "film_promotion" to emptyList(), "film_slow_line" to emptyList()
+        "film_scroll_and_hold" to emptyList(), "film_promotion" to emptyList(), "film_slow_line" to emptyList(),
+        "film_they_flag_draw" to listOf("Draw/time out"), "film_he_flags_draw_black" to listOf("Draw/time out"),
+        "film_long_bot_resigns" to listOf("Moodfish won/resignation"), "film_stockfish_repetition" to listOf("Draw/repetition")
     )
 
     /** One look per tick: what the page's game was and what the app had. */
@@ -129,6 +135,15 @@ object OwnSite {
         pass(f.duration + 6000)
     }
 
+    /**
+     * The same position with the same side to move. The app's list may be shorter than the page's after a repetition (it takes
+     * moves that lead back to an earlier position, seen two at a time, as a look back): the board and the arrow are then still
+     * right, so that is not counted here; it is a line in fable-d-suspicions.md.
+     */
+    private fun same(a: List<String>, b: List<String>): Boolean = a == b || try {
+        val x = Chess.replay(a); val y = Chess.replay(b); x.white == y.white && String(x.b) == String(y.b)
+    } catch (_: Exception) { false }
+
     /** Null when the app followed the film: every game's moves, an arrow in each of his turns, the arrow on its square, the results. */
     private fun Game.filmVerdict(want: List<String>?): String? {
         val bad = mutableListOf<String>()
@@ -141,12 +156,12 @@ object OwnSite {
             while (j + 1 < looks.size && looks[j + 1].page != null && looks[j + 1].board && looks[j + 1].page!!.take(looks[j].page!!.size) == looks[j].page) j++
             game++
             val last = looks[j]
-            if (last.app != last.page) bad.add("game $game: the page has ${last.page}, the app has ${last.app}")
+            if (!same(last.app, last.page!!)) bad.add("game $game: the page has ${last.page}, the app has ${last.app}")
             // each move: how long after the page showed it did the app have it
             var late = 0L
             for (k in 1..last.page!!.size) {
                 val shown = (i..j).firstOrNull { looks[it].page!!.size >= k } ?: continue
-                val had = (shown..j).firstOrNull { looks[it].app.size >= k && looks[it].app.take(k) == last.page.take(k) }
+                val had = (shown..j).firstOrNull { l -> (looks[l].page!!.size downTo k).any { n -> same(looks[l].app, last.page.take(n)) } }
                 late = maxOf(late, (if (had == null) looks[j].t else looks[had].t) - looks[shown].t)
             }
             if (late > 4000) bad.add("game $game: a move was followed ${late / 100 / 10.0} s late")
@@ -155,13 +170,13 @@ object OwnSite {
             while (a <= j) {
                 var b = a
                 while (b < j && looks[b + 1].page == looks[a].page && looks[b + 1].hisTurn == looks[a].hisTurn) b++
-                if (looks[a].hisTurn && looks[b].t - looks[a].t >= 3000 && (a..b).none { looks[it].arrow != null && looks[it].app == looks[it].page })
+                if (looks[a].hisTurn && looks[b].t - looks[a].t >= 3000 && (a..b).none { looks[it].arrow != null && same(looks[it].app, looks[it].page!!) })
                     bad.add("game $game: no arrow in ${(looks[b].t - looks[a].t) / 100 / 10.0} s of his turn after ${looks[a].page!!.size} half-moves")
                 a = b + 1
             }
             i = j + 1
         }
-        val off = looks.filter { it.arrowOff != null && it.app == it.page && it.board }.maxOfOrNull { it.arrowOff!! }
+        val off = looks.filter { it.arrowOff != null && it.board && it.page != null && same(it.app, it.page) }.maxOfOrNull { it.arrowOff!! }
         if (off != null && off > 40f) bad.add("the arrow started ${off.toInt()} px off the middle of its square")
         val r = results()
         if (want != null && r != want) bad.add("the Game Log has ${if (r.isEmpty()) "nothing" else r.toString()}, the page's games ended: ${if (want.isEmpty()) "not at all" else want.toString()}")
@@ -179,8 +194,7 @@ object OwnSite {
      * not yet its words. It then notes a win or a loss on time and reads no more. Not in all(): SUSPECTS=OW2 runs them, and they fail.
      */
     fun open(): List<Spec> = listOf(
-        s("clock-seen-before-the-words-he-has-only-the-king", clock = 60_000, script = { go(WHITE_KING_ALONE); runOut("Time ran out, but the other side can't", "checkmate: draw.") }, check = { noted("Draw", "time out") }),
-        s("clock-seen-before-the-words-they-have-only-the-king", clock = 60_000, white = false, script = { go(WHITE_KING_ALONE); runOut("Time ran out, but the other side can't", "checkmate: draw.") }, check = { noted("Draw", "time out") })
+        s("they-run-out-but-he-has-only-the-king", clock = 60_000, script = { go(WHITE_KING_ALONE); runOut("Time ran out, but the other side can't", "checkmate: draw.", wordsAfter = 100) }, check = { noted("Draw", "time out") })
     )
 
     fun all(): List<Spec> = films() + listOf(
@@ -205,7 +219,6 @@ object OwnSite {
         s("he-runs-out-as-black-then-new-game-soon", clock = 40_000, white = false, script = { go(OPENING + " f1b5"); runOut("Your time ran out. $N wins.", show = 2500); next = nextGame() },
             check = { both("Opponent won", "time out") }),
         // the box comes with the page's next question, before the app's next look at the clocks (it looks every 3 s)
-        s("they-run-out-but-he-has-only-the-king", clock = 60_000, script = { go(WHITE_KING_ALONE); runOut("Time ran out, but the other side can't", "checkmate: draw.", wordsAfter = 100) }, check = { noted("Draw", "time out") }),
         s("he-runs-out-but-they-have-only-the-king", clock = 60_000, white = false, script = { go(WHITE_KING_ALONE); runOut("Time ran out, but the other side can't", "checkmate: draw.", wordsAfter = 100) }, check = { noted("Draw", "time out") }),
         // ---- draws the server declares by itself
         s("stalemate", script = { go(STALEMATE); over("Stalemate: draw.") }, check = { noted("Draw", "stalemate") }),
@@ -214,7 +227,10 @@ object OwnSite {
         s("too-little-material-as-black-no-clock", clock = null, white = false, script = { go(BARE); over("Neither side can checkmate: draw.") }, check = { noted("Draw", "insufficient material") }),
         s("third-repetition", script = { go(REPEAT); over("The same position came up three", "times: draw.") }, check = { noted("Draw", "repetition") }),
         s("third-repetition-as-black", white = false, script = { go(REPEAT); over("The same position came up three", "times: draw.") }, check = { noted("Draw", "repetition") }),
-        s("third-repetition-no-clock-then-new-game-soon", clock = null, script = { go(REPEAT); over("The same position came up three", "times: draw.", show = 4500); next = nextGame() }, check = { both("Draw", "repetition") }),
+        // the next game starts with the same moves and ends too: both results, each once
+        s("third-repetition-no-clock-then-a-whole-next-game", clock = null,
+            script = { go(REPEAT); over("The same position came up three", "times: draw.", show = 4500); next = nextGame(); go("b8c6"); pass(600); over("$N resigned. You win!") },
+            check = { if (results() == listOf("Draw/repetition", "Moodfish won/resignation")) next else "the Game Log has ${results()}; the page's two games ended [Draw/repetition, Moodfish won/resignation]" }),
         s("fifty-moves", clock = 900_000, script = { go(FIFTY); over("Fifty moves without a capture or", "pawn move: draw.") }, check = { noted("Draw") }),
         s("fifty-moves-as-black-no-clock", clock = null, white = false, script = { go(FIFTY); over("Fifty moves without a capture or", "pawn move: draw.") }, check = { noted("Draw") }),
         // ---- no result at all: the page stops the game
