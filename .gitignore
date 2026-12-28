@@ -28,3 +28,4 @@ keystore.properties
 
 # Replay recordings (pictures of the phone's screen)
 recordings/
+__pycache__/
