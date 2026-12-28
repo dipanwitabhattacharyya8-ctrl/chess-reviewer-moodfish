@@ -224,8 +224,6 @@ class EngineInstaller(
             // A trial that fails must not take away the engine from before.
             val keep = whole && (id == current || id == store.previousName())
             if (whole) {
-                File(folder, "strikes").delete()
-                File(folder, "aside").delete()
                 target.deleteRecursively()
             } else {
                 folder.deleteRecursively()
@@ -240,6 +238,9 @@ class EngineInstaller(
                 throw Refused(FAILED_TRIAL, result.why)
             }
             step("tried")
+            // A folder that was kept gets a new chance, but only once it has passed: a refused one keeps its strikes.
+            File(folder, "strikes").delete()
+            File(folder, "aside").delete()
             store.commit(id)
             return Outcome(true, "${installed.title} is installed and plays from the next start.")
         }
