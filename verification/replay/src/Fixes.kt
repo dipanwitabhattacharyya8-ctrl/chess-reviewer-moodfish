@@ -21,6 +21,7 @@ object Fixes {
 
     private fun Game.trackerMoves(): List<String> = (v.get(v.tracker, "moveList") as List<*>).map { it.toString() }
     private fun Game.log(): List<String> = synchronized(v.timedLog) { v.timedLog.map { it.second } }
+    private fun Game.events(): List<String> = v.loader.loadClass("com.chess.overlay.Events").let { c -> (c.getMethod("since", Long::class.java).invoke(c.getField("INSTANCE").get(null), 0L) as List<*>).map { e -> v.get(e!!, "text").toString() } }
     private fun Game.newGames(): Int = FakeEngine.trace.count { it.endsWith(" ucinewgame") }
 
     /** Where the arrow starts, against the middle of the square it should start from, at the board's place now. */
@@ -933,6 +934,42 @@ object Fixes {
             var t = 0L; while (t < 620_000 && log().drop(n).none { it.startsWith("TIMEOUT/EOF") }) { pass(1000); t += 1000 }
             markLog = (t / 1000).toInt()
         }, check = { if (markLog > 235) "a hung engine was noticed after $markLog s, clock then: ${left(true) / 1000} s; last: ${log().takeLast(2)}" else null }),
+        // An engine that still thinks at the time limit is told to stop, and its move counts.
+        s("S7b", "slow-engine-answers-the-stop", blink = true, noBase = LAST, engine = { seed, quick -> HangingEngine(seed, quick, 4) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); play("b8c6"); shownAt = Sim.now
+            while (shownMove() == null && Sim.now < shownAt + 300_000) pass(1000)
+            mark = if (shownMove() == null) 0 else 1
+            pass(400); play("f1c4"); pass(900); play("f8c5"); waitMove(); pass(400)
+        }, check = {
+            when {
+                mark == 0 -> "no arrow 300 s after the engine began to think: ${engineLog()}"
+                log().none { it.startsWith(">>> stop (time limit)") } -> "no stop at the time limit: ${engineLog()}"
+                events().any { it.startsWith("ENGINE_ENDED") } || log().any { it.startsWith("TIMEOUT/EOF") } -> "the engine was given up: ${engineLog()}"
+                else -> newGameFound()
+            }
+        }),
+        // Deaf to the stop too, once: restarted as before, and the next engine's move is shown.
+        s("S7c", "engine-deaf-to-the-stop", blink = true, noBase = LAST,
+            engine = { seed, quick -> object : EngineScript {
+                private val inner = ThinkingEngine(seed, quick)
+                private var fired = false
+                override fun onGo(position: String, go: String): List<Pair<Long, String>> {
+                    val n = position.substringAfter("moves ", "").split(" ").count { it.isNotEmpty() }
+                    if (!fired && n == 4) { fired = true; return listOf(86_400_000L to "info string still thinking") }
+                    return inner.onGo(position, go)
+                }
+            } }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); play("b8c6"); shownAt = Sim.now
+            while (shownMove() == null && Sim.now < shownAt + 300_000) pass(1000)
+            markLog = ((Sim.now - shownAt) / 1000).toInt()
+        }, check = {
+            when {
+                log().none { it.startsWith("TIMEOUT/EOF") } || events().none { it.startsWith("ENGINE_ENDED what=hung") } -> "the hang was not noticed: ${engineLog()}"
+                markLog > 250 -> "the arrow came only after $markLog s"
+                shownMove() == null -> "no arrow after the restart: ${engineLog()}"
+                else -> null
+            }
+        }),
         // R4: the phone locks in mid-game, and Android ends the overlay.
         s("R4a", "locked-in-mid-game", noBase = "repaired for 2.0.0, new code only", script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); lockPhone(); awayFor(60_000); startAgain(); pass(3000); waitMove(); pass(400)
