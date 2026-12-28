@@ -5,7 +5,7 @@
 
 Plays two short games on a copy of the local test page with two made-up players on it, the first with the debug mode off,
 the second with it on; kills the engine once, so that a fault file is written; then stops the overlay. After each step it
-searches every file of the app (but the weights) and Android's log since the start for the names and for moves.
+searches every file of the app (but the weights, graphs, `.onnx` files and `files/levels_check/`) and Android's log since the start for the names and for moves.
 An installed engine's engine.zip holds moves of its own (its opening books, python-chess). It is left out only while it is
 byte for byte the one its manifest.json lists; test_no_traces_check.py tries that without a phone.
 """
