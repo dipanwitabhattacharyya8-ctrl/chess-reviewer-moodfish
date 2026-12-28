@@ -23,7 +23,7 @@ python3 verification/replay/run_replay.py --unit        # the app's unit tests, 
 python3 verification/replay/run_replay.py --self-test   # record a drawn game with the app's recorder, play it back
 ```
 
-Needs Python 3, git, a JDK 17+ and any Gradle 8.x folder (its `lib/` holds the Kotlin compiler). It downloads nothing.
+Needs Python 3, git, a JDK 17+ and a Gradle 8.x folder with Kotlin 2 (its `lib/` holds `kotlin-compiler-embeddable-2*.jar`). It downloads nothing.
 Set `GRADLE_HOME` if it does not find one.
 
 What is real here: all of the app's own code. What is a stand-in: Android's classes, ML Kit (drawn text carries its own
