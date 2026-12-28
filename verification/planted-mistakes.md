@@ -2,7 +2,9 @@
 
 One small mistake at a time was put into a copy of the app, both test suites were run (`--unit`, then `--what fixes`, or the other way round for `ChessEngine.kt` and `ScreenBoardTracker.kt`; the second only when the first noticed nothing), and the copy was thrown away. Started from `t3/together` at `d12c176`; the line numbers up to M334 are that commit's. From M335 on they are those of `t3/together` at `02d6e23`, which was merged in here on 29 December. A failure counts only if it comes back when the same test class runs alone twice more: `EngineInstallerTest.killedAtAnyMoment...` compares files that carry the clock's time, so on a busy computer it fails now and then by itself.
 
-So far 315 planted, 181 noticed, 134 slipped through. Of those, 63 would hurt a game or an engine update and have a test now; for the others the table says why not. Every new test passes on the app as it is and was seen to fail with its mistake in. In the app itself nothing was changed.
+405 planted, 227 noticed, 178 slipped through. Of those, 71 would hurt a game or an engine update and have a test now; for the others the table says why not. Every new test passes on the app as it is and was seen to fail with its mistake in. In the app itself nothing was changed.
+
+The longest run without a harmful slip is 24: from M256 to M286 every mistake was noticed except those that do no harm. Counting the harmless ones too, no run came near 20: many small mistakes in this code change only a log line, a millisecond or how often something is read, and no test should fail for those.
 
 | Nr | File | Line | Mistake | Noticed | New test |
 |---|---|---|---|---|---|
@@ -300,7 +302,7 @@ So far 315 planted, 181 noticed, 134 slipped through. Of those, 63 would hurt a 
 | M310 | `EngineStore.kt` | 291 | `…&& it.name != current && it.name != previous }.forEach {`: != becomes == | yes: `AfterFreezeTest.noSpaceForTheThirdStrike` |  |
 | M311 | `ChessEngine.kt` | 625 | `…sEngineReady \|\| process?.isAlive != true) {`: != becomes == | yes: `fix-H1-engine-dies-twice` |  |
 | M312 | `ScreenBoardTracker.kt` | 1788 | `…, advanceSnapshot(before, move, !before.sideToMoveIsWhite, board)…`: a `!` is missing | yes: `fix-S1c-rematch-as-black-first-move-after-300ms` |  |
-| M313 | `ScreenBoardTracker.kt` | 732 | `pictureWaitsForScan = false`: false turned round | **no** | ? |
+| M313 | `ScreenBoardTracker.kt` | 732 | `pictureWaitsForScan = false`: false turned round | **no** | none: does no harm. A still page is looked at once more |
 | M314 | `ScreenBoardTracker.kt` | 2190 | `…Ms) && goesOn(opp, g.oppLastMs)) \|\| (goesOn(my, g.oppLastMs) && goes…`: \|\| becomes && | yes: `fix-F24-glimpse-at-five-minutes` |  |
 | M315 | `EngineStore.kt` | 56 | `…uble()?.takeIf { it % 1.0 == 0.0 && it >= Int.MIN_VALUE && it <= Int…`: && becomes \|\| | yes: `EngineFileFindingsTest.gf2_gf4_anUnreadableAppOrFormatIsRefusedAsTooNew` |  |
 | M316 | `EngineTrial.kt` | 120 | `if (needsBrain(offered) && brain != AppContract.BrainState.…`: && becomes \|\| | yes: `EngineTrialTest.aHelperThatStaysAfterQuitFailsAndIsKilled` |  |
@@ -321,3 +323,93 @@ So far 315 planted, 181 noticed, 134 slipped through. Of those, 63 would hurt a 
 | M332 | `EngineInstaller.kt` | 160 | `if (m.format > 1 \|\| m.app > AppContract.VERSION…`: > off by one | yes: `AfterFreezeTest.noSpaceForTheThirdStrike` |  |
 | M333 | `ChessEngine.kt` | 1126 | `…r.listFiles { f -> f.isDirectory && f.name.all { it.isDigit() } } ?:…`: && becomes \|\| | **no** | none: no effect. The phone has no such files, and one is passed over right after |
 | M334 | `ScreenBoardTracker.kt` | 1710 | `…n.math.abs(clk.myClockMs - init) >= 5_000L`: >= off by one | **no** | none: no effect. A thousandth of a second |
+| M335 | `ScreenBoardTracker.kt` | 1985 | `…veList.isNotEmpty() && !gameOver && !gameResigned) {`: && becomes \|\| | yes: `fix-RVH-given-up-game-then-black-with-the-first-move-made` |  |
+| M336 | `EngineInstaller.kt` | 209 | `if (way != Way.PC && (older \|\| way == Way.SHARED)) {`: && becomes \|\| | yes: `AfterFreezeTest.noSpaceForTheThirdStrike` |  |
+| M337 | `ScreenBoardTracker.kt` | 836 | `…Read(clk, ofCheckedFrame = worth != null)`: != becomes == | **no** | none: does no harm. The clocks are read more often than needed |
+| M338 | `ChessEngine.kt` | 792 | `deferred.cancel()`: skipped | **no** | none: does no harm. The engine is closed at a stop, and the wait for its line ends with it |
+| M339 | `ChessEngine.kt` | 1095 | `.let { if (it.size > 1 && it[0].endsWith("/linker64")…`: > off by one | **no** | none: no effect. A list of one has no second name to show, and the state for adb says `?` |
+| M340 | `ScreenBoardTracker.kt` | 1642 | `clockGapTainted = true`: skipped | **no** | none: does no harm. Only when the other side's piece is held on this same screen, and only the learnt increment could be off for a turn |
+| M341 | `EngineTrial.kt` | 87 | `else if (System.nanoTime() < end) continue`: < off by one | **no** | none: no effect. A nanosecond |
+| M343 | `EngineInstaller.kt` | 97 | `…false, if (freeSpace(store.root) < SPARE) NO_SPACE else UNREADABLE,…`: < off by one | **no** | none: no effect. A byte of free space |
+| M344 | `GameResultReader.kt` | 42 | `if (!cont.isActive) return@addOnSucce…`: a `!` is missing | yes: `fix-SC4-result-touching-the-status-message` |  |
+| M345 | `ScreenBoardTracker.kt` | 827 | `…opy != null && found == null && !resultReader.lastReadFailed) res…`: a `!` is missing | yes: `fix-M182-text-read-fails-as-the-result-appears` |  |
+| M347 | `ChessEngine.kt` | 639 | `started = true`: skipped | **no** | none: does no harm. The next branch takes the same time off; only a move with under 3 s left is still asked for |
+| M348 | `EngineStore.kt` | 115 | `if (!tmp.renameTo(file)) throw java.i…`: a `!` is missing | yes: `AfterFreezeTest.noSpaceForTheThirdStrike` |  |
+| M349 | `AppContract.kt` | 190 | `if (!fullPower) set("UCI_Elo", elo.to…`: a `!` is missing | yes: `AppContractTest.setOptionLinesForWhatTheEngineListsInItsSpelling` |  |
+| M350 | `KeptGame.kt` | 23 | `return kept != null`: != becomes == | yes: `KeptGameTest.isHandedOutOnceAndOnlyForAQuarterOfAnHour` |  |
+| M351 | `GameResultReader.kt` | 51 | `withTouched.add(txt)`: skipped | yes: `fix-SC4-result-touching-the-status-message` |  |
+| M352 | `ScreenBoardTracker.kt` | 2662 | `resignationNotOnPage = true`: true turned round | yes: `fix-FBB5-resigns-then-he-resigns-on-the-page` |  |
+| M353 | `ChessEngine.kt` | 126 | `private var isShuttingDown = false`: false turned round | **no** | none: no effect. Every start sets it before it is asked |
+| M354 | `EngineInstaller.kt` | 308 | `if (dir.exists() && !dir.renameTo(old)) throw IOExcep…`: a `!` is missing | yes: `EngineInstallerTest.aBrainFile` |  |
+| M355 | `EngineInstaller.kt` | 173 | `if (of.first < 0 \|\| of.first > cap) throw Refused(NOT_OURS, "si…`: > off by one | **no** | none: no effect. No file is exactly as large as the limit |
+| M356 | `ChessEngine.kt` | 1103 | `…(): Boolean = process?.isAlive == true`: true turned round | **no** | none: does no harm. Only the state for adb would say it wrong |
+| M357 | `ChessEngine.kt` | 869 | `if (!isShuttingDown && !shouldAbort()) {`: a `!` is missing | **no** | none: does no harm. The same check comes again at the top of the next try |
+| M358 | `EngineStore.kt` | 214 | `…&& (it.brain == null \|\| it.brain == brain) }`: == becomes != | yes: `EngineStoreTest.anEngineWhoseBrainIsGoneIsSkipped` |  |
+| M359 | `EngineStore.kt` | 32 | `if ((kind != "engine" && kind != "brain") \|\| listed == nu…`: && becomes \|\| | yes: `AfterFreezeTest.noSpaceForTheThirdStrike` |  |
+| M360 | `EngineStore.kt` | 273 | `if (name != OWN && isFolderName(name)) File(…`: != becomes == | yes: `EngineStoreTest.strikesClear` |  |
+| M361 | `ScreenBoardTracker.kt` | 1997 | `pendingSavedGame = null`: skipped | **no** | none: no effect. A game that is followed has cleared it before |
+| M362 | `ScreenBoardTracker.kt` | 1253 | `…ard && moveList.isNotEmpty() && !gameEndedOnBoard) {`: a `!` is missing | **no** | fix test `M362` |
+| M363 | `AppContract.kt` | 284 | `if (prefs["moodfish_new_brain"] == false) kept["Brain"] = "Classic"`: == becomes != | yes: `AppContractTest.theSettingsOf16` |  |
+| M364 | `ScreenBoardTracker.kt` | 365 | `while (loopRestarts.size > MAX_LOOP_RESTARTS + 1) loopResta…`: > off by one | yes: `fix-R11b-error-again-and-again-in-the-reading-loop` |  |
+| M365 | `AppContract.kt` | 155 | `….kind == Kind.SWITCH -> if (mine == "true" \|\| mine == "false") mine…`: == becomes != | yes: `AppContractTest.aKeptValueThatIsGoneBecomesTheDefaultAndNumbersAreHeld` |  |
+| M366 | `ScreenBoardTracker.kt` | 1141 | `midGameStartposLogged = false`: false turned round | **no** | none: no effect. Only a line in the app's log |
+| M367 | `ScreenBoardTracker.kt` | 1739 | `gameEndedOnBoard = false`: skipped | **no** | fix test `M367` |
+| M368 | `EngineStore.kt` | 256 | `…= OWN \|\| !isFolderName(name) \|\| !dir.isDirectory) return 0`: a `!` is missing | yes: `AfterFreezeTest.noSpaceForTheThirdStrike` |  |
+| M370 | `EngineInstaller.kt` | 179 | `if (engine && m.brain != null && m.brain != store.brainId()) thro…`: && becomes \|\| | yes: `EngineInstallerTest.aBrainFile` |  |
+| M371 | `EngineStore.kt` | 55 | `…un version(v: Any?): Int = if (v == null) 1`: == becomes != | yes: `EngineFileFindingsTest.gf2_gf4_anUnreadableAppOrFormatIsRefusedAsTooNew` |  |
+| M372 | `AppContract.kt` | 91 | `…able(s: String) = s.isNotBlank() && s.length <= 200 && s.none { it <…`: && becomes \|\| | **no** | `PlantedMistakesTest.m372` |
+| M373 | `EngineStore.kt` | 127 | `…le.readText().trim().takeIf { it == OWN \|\| isFolderName(it) }`: == becomes != | yes: `EngineStoreTest.damagedFilesFallBackToOwn` |  |
+| M374 | `GameResultReader.kt` | 167 | `…n at(from, to).ifEmpty { at(from - 1, to + 1) }`: - turned round | yes: `OwnWebsiteResultTest.aWinOnTimeIsNotAResignation` |  |
+| M375 | `EngineTrial.kt` | 171 | `while (up != null && up > 1 && steps++ < 32) {`: > off by one | **no** | none: no effect. Process 1 is never the engine's, one step more finds nothing |
+| M376 | `ChessEngine.kt` | 912 | `resigned = true`: skipped | yes: `fix-F2-after-resignation` |  |
+| M377 | `ScreenBoardTracker.kt` | 2159 | `…eIf { !it.isRecycled && it.width == screenWidth && it.height == scre…`: == becomes != | **no** | none: does no harm. Each picture takes new memory instead of the old |
+| M378 | `AppContract.kt` | 263 | `…KEEP && it.none { c -> c == '\n' \|\| c == '\r' } }?.let { "app restor…`: \|\| becomes && | yes: `AppContractTest.theAppsLines` |  |
+| M379 | `ChessEngine.kt` | 850 | `if (res != null && !shouldAbort() && wouldDrawWrongA…`: a `!` is missing | yes: `fix-FA-1-engine-plays-an-illegal-move-once` |  |
+| M380 | `ScreenBoardTracker.kt` | 843 | `gameOver = true`: true turned round | **no** | fix test `M380` |
+| M381 | `EngineInstaller.kt` | 204 | `…EngineStore.OWN && m.files.keys == setOf("engine.zip") && m.commit…`: == becomes != | yes: `PlantedMistakesTest.m322_theAppsOwnEngineAsAFileIsAlreadyThere` |  |
+| M383 | `ChessEngine.kt` | 918 | `mateIn = null`: skipped | **no** | none: does no harm. The score isn't used to choose or show a move |
+| M384 | `ScreenBoardTracker.kt` | 2555 | `…myZero = reading.myClockMs == 0L && reading.myRawText.contains("0:00…`: && becomes \|\| | yes: `fix-F5-after-short-game` |  |
+| M385 | `GameResultReader.kt` | 248 | `…alse, reason.ifEmpty { if (label == "Draw") "draw" else "result" },…`: == becomes != | yes: `OwnWebsiteResultTest.theSitesOwnDrawsAreResults` |  |
+| M386 | `ScreenBoardTracker.kt` | 1111 | `…&& lastLostGame !== givenUpGame && lastLostSnapshot != null && last…`: && becomes \|\| | yes: `fix-RVD-given-up-game-then-shorter-new-game` |  |
+| M387 | `ScreenBoardTracker.kt` | 2329 | `….abs(myCurr - oppCurr) <= 1_000L && isStandardStartingClockMs(myCurr…`: && becomes \|\| | **no** | fix test `M387` |
+| M388 | `EngineTrial.kt` | 115 | `if (best !in LEGAL) throw Failed("the move…`: a `!` is missing | yes: `EngineTrialTest.aHelperThatStaysAfterQuitFailsAndIsKilled` |  |
+| M390 | `AppContract.kt` | 156 | `…-> if (o.choices.any { it.value == mine }) mine else o.default`: == becomes != | yes: `AppContractTest.aKeptValueThatIsGoneBecomesTheDefaultAndNumbersAreHeld` |  |
+| M391 | `ChessEngine.kt` | 916 | `if (cpIdx != -1 && cpIdx + 1 < parts.size) {`: + turned round | **no** | none: no effect. The number always stands behind `cp` |
+| M392 | `GameResultReader.kt` | 33 | `recycleAfter: Boolean = true`: true turned round | **no** | none: no effect. The one caller always says which |
+| M393 | `EngineTrial.kt` | 200 | `seen.addAll(processes(p, mark))`: skipped | **no** | none: does no harm. The same look is taken again right after |
+| M394 | `AppContract.kt` | 222 | `…("info string app ").takeIf { it != line.trim() } ?: return null`: != becomes == | yes: `AppContractTest.theEnginesAppLines` |  |
+| M395 | `ScreenBoardTracker.kt` | 2528 | `moveRejected = false`: skipped | **no** | none: does no harm. The next move resets it too, and so does his tap on the bubble |
+| M396 | `ScreenBoardTracker.kt` | 288 | `if (started && lastGameStatus == "Loading Moodf…`: && becomes \|\| | **no** | none: does no harm. Only one line of text while the engine loads |
+| M397 | `ScreenBoardTracker.kt` | 1345 | `lastLostSnapshot = null`: skipped | **no** | none: no effect. Without the game the position is never looked at |
+| M398 | `ScreenBoardTracker.kt` | 901 | `…Ms != null && seen.oppMs != null && first.oppMs != seen.oppMs))`: && becomes \|\| | yes: `fix-F8-play-goes-on` |  |
+| M399 | `ScreenBoardTracker.kt` | 1867 | `if (!direct.sawTransparent) return Pa…`: a `!` is missing | **no** | none: does no harm. Every picture is read twice, which only costs time |
+| M401 | `ScreenBoardTracker.kt` | 1539 | `while (moveList.size > remaining) {`: > off by one | yes: `fix-F4-look-back` |  |
+| M402 | `ScreenBoardTracker.kt` | 1988 | `newGameSinceStash = false`: skipped | **no** | fix test `M402` |
+| M403 | `ChessEngine.kt` | 1054 | `if (!proc.waitFor(400, TimeUnit.MILLI…`: a `!` is missing | **no** | fix test `M403` |
+| M404 | `ScreenBoardTracker.kt` | 690 | `gameOver = true`: true turned round | yes: `fix-NXE-resigned-then-as-black-against-a-quick-first-move-no-clock` |  |
+| M405 | `ScreenBoardTracker.kt` | 1113 | `…& pendingSavedGame?.resultLogged == false && pendingSavedSnapshot !=…`: == becomes != | **no** | fix test `M405` |
+| M406 | `ScreenBoardTracker.kt` | 2226 | `return !barelyBegun && !(kotlin.math.abs(my - opp) <= 1…`: && becomes \|\| | **no** | none: does no harm. After a very short game the next one is noticed a second or two later |
+| M407 | `ChessEngine.kt` | 415 | `if (brain?.state != said.state) Events.add("BRAIN ${…`: != becomes == | **no** | none: does no harm. Only the list of events for the phone checks |
+| M408 | `ScreenBoardTracker.kt` | 2557 | `if (reading.bothFound && myZero && !oppZero && (reading.oppClockMs…`: && becomes \|\| | yes: `fix-F1-page-scrolls` |  |
+| M409 | `ScreenBoardTracker.kt` | 2395 | `…sideToMoveIsWhite != userIsWhite \|\| lookBackTail.isNotEmpty() \|\| gam…`: \|\| becomes && | **no** | none: no effect. An arrow for this very position is only there on his turn |
+| M410 | `ScreenBoardTracker.kt` | 1094 | `…& resultLoggedForCurrentGame && !needsNewGame && userIsWhite == s…`: a `!` is missing | yes: `fix-OGR-finished-game-stepped-through-from-its-start` |  |
+| M411 | `ScreenBoardTracker.kt` | 950 | `if (!scanMutex.tryLock()) {`: a `!` is missing | yes: `fix-SC4-result-touching-the-status-message` |  |
+| M412 | `ChessEngine.kt` | 768 | `if (!stopSentForCurrentGo) {`: a `!` is missing | yes: `fix-FB3-engine-hangs-once` |  |
+| M413 | `ScreenBoardTracker.kt` | 1219 | `midGameStartposLogged = false`: skipped | **no** | none: no effect. Only a line in the app's log |
+| M414 | `AppContract.kt` | 155 | `…CH -> if (mine == "true" \|\| mine == "false") mine else o.default`: == becomes != | yes: `AppContractTest.setOptionLinesForWhatTheEngineListsInItsSpelling` |  |
+| M415 | `EngineInstaller.kt` | 160 | `if (m.format > 1 \|\| m.app > AppContract.VERSION) throw Refus…`: > off by one | yes: `AfterFreezeTest.noSpaceForTheThirdStrike` |  |
+| M417 | `ScreenBoardTracker.kt` | 1631 | `if (moveList.isNotEmpty() && history.size >= 2 &&`: && becomes \|\| | yes: `fix-FBB6-looks-back-and-mine-bishop-is-seen-halfway` |  |
+| M418 | `EngineStore.kt` | 233 | `…us, OWN).distinct().filter { it !in lost }`: a `!` is missing | yes: `AfterFreezeTest.noSpaceForTheThirdStrike` |  |
+| M419 | `EngineTrial.kt` | 104 | `}) { it == "uciok" }`: == becomes != | yes: `EngineTrialTest.aGoodEnginePasses` |  |
+| M420 | `ScreenBoardTracker.kt` | 908 | `if (first.ranOn == 0) lastResultScanAtMs = nowMs -…`: == becomes != | **no** | none: does no harm. The second look at a result comes up to 2 s later |
+| M422 | `GameResultReader.kt` | 60 | `lastReadFailed = read == null && withTouched.size > kept.size &&…`: && becomes \|\| | **no** | none: does no harm. The text is read more often than needed |
+| M423 | `ScreenBoardTracker.kt` | 2021 | `boardNotFound = true`: skipped | **no** | fix test `M423` |
+| M425 | `EngineInstaller.kt` | 203 | `…(File(it, Manifest.FILE))?.files == m.files }`: == becomes != | yes: `AfterFreezeTest.noSpaceForTheThirdStrike` |  |
+| M426 | `ChessEngine.kt` | 934 | `…bestMove == "(none)" \|\| bestMove == "0000" \|\| bestMove == null) {`: == becomes != | yes: `fix-F1-page-scrolls` |  |
+| M427 | `ScreenBoardTracker.kt` | 2338 | `…otlin.math.abs(myCurr - oppCurr) <= 1_000L && isStandardStartingCloc…`: <= off by one | **no** | none: no effect. A thousandth of a second |
+| M428 | `GameResultReader.kt` | 65 | `lastReadFailed = true`: true turned round | yes: `fix-M182-text-read-fails-as-the-result-appears` |  |
+| M429 | `ScreenBoardTracker.kt` | 1614 | `engine.requestStop()`: skipped | **no** | none: no effect. The same picture is looked at again at once, and its move ends the old search |
+| M430 | `ChessEngine.kt` | 786 | `stopSentForCurrentGo = false`: false turned round | **no** | none: no effect. The next question to the engine sets it again |
+| M432 | `EngineInstaller.kt` | 326 | `if (n < 0) break`: < off by one | **no** | none: no effect. A read never gives 0 bytes here |
+| M433 | `ChessEngine.kt` | 393 | `if (slow.isEmpty() \|\| slow.size == freqs.size) return null`: == becomes != | **no** | none: does no harm. The engine then isn't kept off the fastest core, so the phone gets warmer; no game changes |
+| M434 | `ChessEngine.kt` | 499 | `if (ok) pendingReadyDrain = false`: false turned round | **no** | none: does no harm. One more `isready` before the next move |
