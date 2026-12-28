@@ -269,6 +269,7 @@ class ChessEngine(
             val uciOpts = mutableSetOf<String>()
             var named: String? = null
             at("start: uci")
+            val kept = keep // FA-3: what was kept before this start, whatever the engine says while it starts
             writeLineLocked(outWriter, "uci")
             // OG-2: on his clock a start gets half of what is left, so a hung engine leaves time for the next one.
             val until = clock?.let { startedAtMs + maxOf(MIN_START_MS, (it.myActualClockMs - (startedAtMs - it.readAtMs)) / 2) }
@@ -282,6 +283,7 @@ class ChessEngine(
                 }
                 if (trimmed.startsWith("info string build ")) named = trimmed.removePrefix("info string build ").substringBefore(' ')
             }
+            kept?.let { keep = it }
             if (!uciOk) {
                 UciLogger.log("ERROR Moodfish uci handshake timed out or EOF")
                 return startFailedLocked()
@@ -296,7 +298,7 @@ class ChessEngine(
 
             // Set advertised options ONLY (never touch Skill Level!)
             applyConfigOptionsLocked(outWriter, config)
-            if (entry.spec.speaksApp) AppContract.restoreLine(keep)?.let { writeLineLocked(outWriter, it) }
+            if (entry.spec.speaksApp) AppContract.restoreLine(kept)?.let { writeLineLocked(outWriter, it) }
 
             // First readyok waits for the brain to load
             at("start: loading")

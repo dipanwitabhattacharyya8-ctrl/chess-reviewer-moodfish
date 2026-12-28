@@ -84,7 +84,9 @@ class DyingEngine(seed: Long, quick: Boolean, private val plies: Int, private va
 /** An engine file on the replay's phone: what it names as its commit, how it plays, and what it says besides. */
 class Installed(val commit: String, val script: EngineScript, val names: String = commit, val alsoSays: String = "",
     /** From this start on (1 = the first) it never says a word: it hangs as it starts. */
-    val silentFromStart: Int = Int.MAX_VALUE) { var starts = 0 }
+    val silentFromStart: Int = Int.MAX_VALUE,
+    /** It says an `app keep` line, as it is at its start, before `uciok` too (LAST-APP.md section 5 allows that moment). */
+    val keepBeforeUciok: Boolean = false) { var starts = 0 }
 
 class FakeEngine(env: Map<String, String> = emptyMap()) : Process() {
     companion object {
@@ -175,7 +177,7 @@ class FakeEngine(env: Map<String, String> = emptyMap()) : Process() {
         if (c == "isready" && !loaded) { loaded = true; if (loadMs > 0) { Sim.at(Sim.now + loadMs, Runnable { if (!ended) command(c) }); return } }
         if (me != null) {
             when {
-                c == "uci" -> { say("info string build ${me.names} of 2026-12-28\n" + OPTIONS); return }
+                c == "uci" -> { say("info string build ${me.names} of 2026-12-28\n" + (if (me.keepBeforeUciok) "info string app keep fresh\n" else "") + OPTIONS); return }
                 c == "ucinewgame" -> memory += " game"
                 c == "app resumed" -> memory = memory.removeSuffix(" game")
                 c.startsWith("app result ") -> memory += " " + c.split(" ")[2]

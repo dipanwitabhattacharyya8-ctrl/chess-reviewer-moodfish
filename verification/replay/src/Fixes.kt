@@ -484,6 +484,20 @@ object Fixes {
             while (shownMove() == null && Sim.now < shownAt + 560_000) pass(1000)
             markLog = (left(true) / 1000).toInt()
         }, check = { if (shownMove() == null || markLog < 120) "an engine that hung twice left $markLog s; arrow ${shownMove()}; ${v.timedLog.filter { l -> listOf("TIMEOUT", "RETRY", "LAUNCH", "ENGINE_", "RESTART", "READY").any { l.second.startsWith(it) } }.takeLast(9).map { "${(it.first - shownAt) / 1000}s ${it.second.take(60)}" }}" else if (playingNow() != "1-aaaaaaa-000000") "wrong engine: ${playingNow()}" else null }),
+        // FA-3: an engine that says its `app keep` line before `uciok` as well. After a restart the app must give back what
+        // it held from before the restart, not what the new process said while it started.
+        s("FA-3", "keep-said-before-uciok-is-not-what-comes-back", blink = true, noBase = "2.0.0, new code only", prepare = { FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true), keepBeforeUciok = true)) }, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400)
+            SimProcessBuilder.last.destroyForcibly(); pass(500); line("g1f3", "b8c6"); waitMove(); pass(400)
+        }, check = {
+            when {
+                newGames() != 1 -> "one game was meant to be played, the engine heard ${newGames()}"
+                keepsTold().isEmpty() -> "after its restart the engine was given nothing back"
+                keepsTold() != listOf("app restore game") -> "only 'app restore game' was due, once, after the restart (what the engine kept of the game begun); the engine was told ${keepsTold()}"
+                trackerMoves() != moves -> "the game was lost"
+                else -> null
+            }
+        }),
         s("H4", "engine-says-more-than-the-app-knows", blink = true, noBase = "2.0.0, new code only", prepare = { FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true), alsoSays = "info string app dance 5\ninfo string app\ninfo string app brain perhaps\ninfo string app keep\n")) }, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)
         }, check = { if (playingNow() != "1-bbbbbbb-000000") "the engine was given up: ${engineLog()}" else newGameFound() }),
