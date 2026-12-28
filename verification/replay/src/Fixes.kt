@@ -1347,7 +1347,7 @@ object Fixes {
                 val m = waitMove(6000) ?: error("no arrow"); pass(300); play(m); if (ms > 0) pass(ms.toLong()); play("g5h4"); pass(5000); waitMove(6000); pass(300)
             }, check = { newGameFound() })
         } }.toTypedArray()
-    ) + attack()
+    ) + attack() + planted()
 
     /** Answers [answer] the first time it is asked at each ply of [plies], or dies there when [answer] is null. */
     private class FailsOnceAt(private val plies: Set<Int>, private val answer: String? = null) : EngineScript {
@@ -1484,6 +1484,38 @@ object Fixes {
             pass(1000); running = false; popup = Triple("White won by resignation", "top", 1); shownAt = Sim.now; pass(12_000)
         }, check = { resultWithin(8000) })
     )
+
+    /** 42 plies of one game. */
+    private val LONG = ("e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 d7d6 c2c3 e8g8 h2h3 c6a5 b3c2 c7c5 " +
+        "d2d4 d8c7 b1d2 c5d4 c3d4 a5c6 d2b3 a6a5 c1e3 a5a4 b3d2 c8d7 a1c1 c7b7 d2f1 f8e8 f1g3 h7h6 d4d5 c6b4 c2b1 d7c8").split(" ").toTypedArray()
+
+    /** Each catches a mistake that was planted into the app and that no test noticed: verification/planted-mistakes.md. */
+    private fun planted(): List<Spec> = listOf(
+        // M009: an engine that failed now and then over weeks must not be put aside, so 20 good moves in a row clear its strikes.
+        s("M009", "good-moves-clear-the-strikes", blink = true, noBase = PLANTED, prepare = {
+            FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true))); File(it, "engine/1-bbbbbbb-000000/strikes").writeText("2")
+        }, script = { pass(1000); line(*LONG); waitMove(); pass(400) }, check = {
+            if (playingNow() != "1-bbbbbbb-000000") "another engine plays: ${engineLog()}"
+            else if (File(v.filesDir, "engine/1-bbbbbbb-000000/strikes").exists()) "its strikes are still there after 21 good moves" else null
+        }),
+        // M019: the engine has to be asked whether it is ready before every new search.
+        s("M019", "isready-between-two-searches", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(400)
+        }, check = {
+            val said = FakeEngine.trace.map { it.substringAfter(' ').substringBefore(' ') }.filter { it == "go" || it == "isready" }
+            if (said.count { it == "go" } < 4) "only $said" else if (said.zipWithNext().any { it == "go" to "go" }) "two searches without an isready between them: $said" else null
+        }),
+        // M020: twice the board is out of sight for a move of his and the reply. How long each thought isn't known then.
+        s("M020", "no-increment-from-turns-out-of-sight", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)
+            for ((mine, his) in listOf("f1c4" to "f8c5", "d2d3" to "d7d6", "c2c3" to "a7a6")) {
+                boardGone = true; pass(3000); play(mine); pass(4000); play(his); pass(500); boardGone = false; pass(1500); waitMove(); pass(400)
+            }
+            play("b1d2"); pass(900); play("h7h6"); pass(900); waitMove(); pass(400)
+        }, check = { falseIncrement() ?: newGameFound() }),
+    )
+
+    private val PLANTED = "a planted mistake, new code only"
 
     /** The page's status bar shows the minute; let it change now rather than inside the part that must stay still. */
     private fun Game.awayFromMinute(needMs: Long) { val toNext = 60_000 - Sim.now % 60_000; if (toNext < needMs) pass(toNext + 1500) }
