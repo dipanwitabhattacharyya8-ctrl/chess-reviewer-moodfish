@@ -60,6 +60,10 @@ object AppExits {
             ApplicationExitInfo.REASON_SIGNALED -> "killed_by_signal"
             ApplicationExitInfo.REASON_EXIT_SELF -> "exited_itself"
             ApplicationExitInfo.REASON_DEPENDENCY_DIED -> "dependency_died"
+            // Android 17's memory limiter: a reason of its own from 17 QPR2 (17, newer than what the app is built with), before
+            // that "other" with the limiter's name.
+            17 -> "memory_limit"
+            ApplicationExitInfo.REASON_OTHER -> if (e.description?.contains("MemoryLimiter") == true) "memory_limit" else return null
             else -> return null // closed by the user, updated, permissions changed
         }
         val step = e.processStateSummary?.toString(Charsets.UTF_8).orEmpty()
