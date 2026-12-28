@@ -1198,6 +1198,36 @@ object Fixes {
             val games = log().filter { it.startsWith("GAME_LOG_ADDED ") || it.startsWith("GAME_LOG_UPDATED ") }
             if (games.size != 2 || !games[1].startsWith("GAME_LOG_UPDATED ") || !games[1].contains("result='Draw'")) "games list: $games" else null
         }),
+        // FB-6: two plies taken back, one played again, then that one taken back and another played within 1.5 s on a still page.
+        *listOf(700L, 2500L).flatMap { gap -> listOf("captures", "plain").map { kind ->
+            s("FBB6", "$kind-two-takebacks-one-forward-then-takeback-and-another-move-after-${gap}ms-still-page", noBase = LAST, script = {
+                val first = if (kind == "captures") listOf("e2e4", "d7d5", "e4d5", "d8d5", "d2d4", "d5a2") else listOf("e2e4", "e7e5", "g1f3", "b8c6")
+                val mine = if (kind == "captures") "a1a2" else "f1c4"; val other = if (kind == "captures") "e7e5" else "g8f6"
+                pass(1000); line(*first.toTypedArray()); waitMove(); pass(300); play(mine); pass(900)
+                setPosition(moves.dropLast(1)); pass(1300) // his move back
+                setPosition(moves.dropLast(1)); pass(2300) // their move back
+                play(first.last()); pass(1500); waitMove(); pass(300) // the same move again, and the arrow for it
+                running = false; pass(400)
+                setPosition(moves.dropLast(1)); pass(gap); play(other); pass(8000)
+            }, check = {
+                val t = (v.get(v.tracker, "moveList") as List<*>).map { it.toString() }
+                if (t.size != moves.size || t.last() != moves.last()) "two takebacks, the same move again, then it is taken back and another played $gap ms later: the app has $t, the page $moves (${log().filter { it.startsWith("UNDO") || it.startsWith("NEEDS") || it.startsWith("TRANSIENT") || it.startsWith("LOOKBACK") || it.startsWith("MOVE_CORRECTED") }.takeLast(4).map { it.take(70) }})"
+                else if (shownMove() == null) "no arrow after the other move" else null
+            })
+        } }.toTypedArray(),
+        // FB-6, the other side of it: a piece caught halfway while he steps back looks like "the last move replaced by another".
+        // It must not be taken for one, or the kept moves are forgotten and the jump back to the game finds nothing.
+        *listOf("mine" to 2, "theirs" to 3).map { (whose, at) ->
+            s("FBB6", "looks-back-and-$whose-bishop-is-seen-halfway", noBase = LAST, script = {
+                pass(1000); line("e2e4", "e7e5", "f1c4", "f8c5", "d2d3", "g8f6", "b1c3"); pass(2500); running = false; markNow(); val k = moves
+                for (n in k.size - 1 downTo at + 1) { setPosition(k.take(n)); pass(2200) }
+                setPosition(k.take(at) + if (whose == "mine") "f1e2" else "f8e7"); pass(700); setPosition(k.take(at)); pass(2200)
+                setPosition(k); pass(6000)
+            }, check = {
+                val t = (v.get(v.tracker, "moveList") as List<*>).map { it.toString() }
+                if (t != moves) "back at the game the app has $t, the page $moves (${log().filter { it.startsWith("MOVE_CORRECTED") || it.startsWith("NEEDS") || it.startsWith("LOOKBACK_FORWARD") }.map { it.take(70) }})" else null
+            })
+        }.toTypedArray(),
         s("S1a", "black-first-move-already-there", white = false, blink = true, noBase = LAST, script = {
             setPosition(listOf("e2e4")); running = true; pass(5000); waitMove(6000); pass(300)
         }, check = { newGameFound() }),
