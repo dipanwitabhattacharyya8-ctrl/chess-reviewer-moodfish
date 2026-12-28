@@ -2064,7 +2064,7 @@ object Fixes {
     ) + OwnSite.all()
 
     /** 42 plies of one game. */
-    private val LONG = ("e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 d7d6 c2c3 e8g8 h2h3 c6a5 b3c2 c7c5 " +
+    private val PLANTED_LINE = ("e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 d7d6 c2c3 e8g8 h2h3 c6a5 b3c2 c7c5 " +
         "d2d4 d8c7 b1d2 c5d4 c3d4 a5c6 d2b3 a6a5 c1e3 a5a4 b3d2 c8d7 a1c1 c7b7 d2f1 f8e8 f1g3 h7h6 d4d5 c6b4 c2b1 d7c8").split(" ").toTypedArray()
 
     /** Each catches a mistake that was planted into the app and that no test noticed: verification/planted-mistakes.md. */
@@ -2072,7 +2072,7 @@ object Fixes {
         // M009: an engine that failed now and then over weeks must not be put aside, so 20 good moves in a row clear its strikes.
         s("M009", "good-moves-clear-the-strikes", blink = true, noBase = PLANTED, prepare = {
             FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true))); File(it, "engine/1-bbbbbbb-000000/strikes").writeText("2")
-        }, script = { pass(1000); line(*LONG); waitMove(); pass(400) }, check = {
+        }, script = { pass(1000); line(*PLANTED_LINE); waitMove(); pass(400) }, check = {
             if (playingNow() != "1-bbbbbbb-000000") "another engine plays: ${engineLog()}"
             else if (File(v.filesDir, "engine/1-bbbbbbb-000000/strikes").exists()) "its strikes are still there after 21 good moves" else null
         }),
