@@ -33,4 +33,10 @@ class AfterFreezeTest {
         if (!outcome.ok || (e.title == "Moodfish aaaaaaa" && e.at == 2000L && e.commit == "aaaaaaa" && e.news == listOf("news"))) null
         else "installed as ${e.title}, ${e.at}, ${e.commit}, ${e.news}"
     }
+
+    /** Else he doesn't learn that a new download helps. */
+    @Test
+    fun aDamagedFileIsCalledDamaged() = oneByteChanged { _, outcome ->
+        outcome.takeIf { it.sentence == EngineInstaller.UNREADABLE }?.let { "'${it.sentence}' ${it.detail}" }
+    }
 }

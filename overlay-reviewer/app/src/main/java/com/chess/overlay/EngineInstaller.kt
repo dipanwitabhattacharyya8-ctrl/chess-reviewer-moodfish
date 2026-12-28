@@ -91,6 +91,8 @@ class EngineInstaller(
             Outcome(false, e.sentence, e.detail)
         } catch (e: java.util.zip.ZipException) {
             Outcome(false, DAMAGED, e.toString())
+        } catch (e: java.io.EOFException) { // what a damaged part of a zip gives as often
+            Outcome(false, DAMAGED, e.toString())
         } catch (e: Exception) {
             Outcome(false, if (freeSpace(store.root) < SPARE) NO_SPACE else UNREADABLE, e.toString())
         } finally {
