@@ -122,6 +122,10 @@ class ScreenBoardTracker(
     // (resumed ONLY on exact match or 1 legal move — never guesses history, no ucinewgame).
     private var lastLostGame: SavedGameState? = null
     private var lastLostSnapshot: BoardSnapshot? = null
+    /** The engine was told of a new game after the stashed one, so it has to hear when the stashed one goes on. */
+    private var newGameSinceStash = false
+    /** A kept game that didn't come back at once. It may still, but it no longer stands in the way of a new one. */
+    private var givenUpGame: SavedGameState? = null
 
     @Volatile
     private var userIsWhite = true
@@ -193,6 +197,8 @@ class ScreenBoardTracker(
     /** F2: the start position was seen once and waits for a second matching look before anything is done with it. */
     private var startposWaitsSecondLook = false
     private var startposLookedTwice = false
+    /** A start position that was not yet taken for a new game gave way to another picture; until the game is on the screen again. */
+    private var startposGone = false
     private var startposGuardLogged = false
     private var startposClocksSince = 0L
     private var startposClocksSeen: Pair<Long, Long>? = null
@@ -602,6 +608,8 @@ class ScreenBoardTracker(
 
     /** R4: what the next start goes on with when Android ends this overlay. Call it before [stop]. */
     fun whatToKeep(): KeptGame.Kept = runBlocking {
+        // A look at the board may be waiting for a text read, whose answer comes through this very (main) thread.
+        pollJob?.cancel()
         scanMutex.withLock {
             val now = System.currentTimeMillis()
             val position = currentSnapshot
@@ -719,12 +727,10 @@ class ScreenBoardTracker(
         lastResultScanAtMs = System.currentTimeMillis()
         val worth = if (pendingResult != null) null else askResultGate(frame, bubbleRect, arrowMask)
         if (worth != null && !worth.readText && !worth.readClocks) return
-        resultScanInFlight = true
 
         val copy = if (worth != null && !worth.readText) null else try {
             frame.copy()
         } catch (_: Exception) {
-            resultScanInFlight = false
             return
         }
         // F29: F8 compares the clocks of the two pictures a result is read from, so they are cut out even when C1 needs no look
@@ -739,6 +745,8 @@ class ScreenBoardTracker(
         val gameMoves = moveList.size
         val clockActive = hasClock
 
+        // Only now: cutting the pictures can run out of memory, and then nothing would ever take this back.
+        resultScanInFlight = true
         trackerScope.launch {
             try {
                 // F6 with C2+C3: the copy may be kept for a second look on a still screen, so it is freed below, not by the reader.
@@ -852,6 +860,7 @@ class ScreenBoardTracker(
             return false
         }
         pendingResult = null
+        if (clk?.bothFound == true) seenClocks = clk.myClockMs!! to clk.oppClockMs!!
         return true
     }
 
@@ -1032,6 +1041,12 @@ class ScreenBoardTracker(
                 }
                 startposWaitsSecondLook = false
                 startposLookedTwice = true
+                if (gameOver && resultLoggedForCurrentGame && !needsNewGame && userIsWhite == startOrientation && seenClocks != null &&
+                    clocksOfTheFinishedGame(clockReader.readStrips(clockReader.captureStrips(frame, boardBounds, bubbleRect)))
+                ) {
+                    UciLogger.log("STARTPOS_OF_FINISHED_GAME plies=${moveList.size}")
+                    return
+                }
                 val oldGuard = prev != null && prev.board != startBoard && moveList.isNotEmpty() &&
                     vision.isCalibrated && userIsWhite == startOrientation && !needsNewGame && !gameOver && !gameResigned
                 // F2: 1.3.0 skipped this guard after a restart, when the board was never calibrated. A game that ended
@@ -1217,6 +1232,7 @@ class ScreenBoardTracker(
             }
             return
         }
+        if (startposWaitsSecondLook || midGameStartposFirstSeenMs != 0L) startposGone = true
         midGameStartposFirstSeenMs = 0L
         midGameStartposLogged = false
         forgetStartposLooks()
@@ -1252,6 +1268,13 @@ class ScreenBoardTracker(
                 savedResumeMismatchCount = 0
                 pendingSavedGame = null
                 pendingSavedSnapshot = null
+                // Something may only cover the board or stand before it: the game can still come back, like any lost one.
+                if (!saved.resultLogged) {
+                    lastLostGame = saved
+                    lastLostSnapshot = savedSnap
+                    givenUpGame = saved
+                    newGameSinceStash = false
+                }
             }
 
             // If a long popup/drag temporarily showed Needs a new game, auto-resume ONLY on exact match or 1 legal move
@@ -1259,6 +1282,7 @@ class ScreenBoardTracker(
             val lostSnap = lastLostSnapshot
             if (lost != null && lostSnap != null && tryResumeSavedGame(lost, lostSnap, detected)) {
                 UciLogger.log("RESUMED_FROM_STASH plies=${moveList.size} [no ucinewgame]")
+                if (newGameSinceStash) engine.tell(AppContract.RESUMED)
                 lastLostGame = null
                 lastLostSnapshot = null
                 OverlayService.instance?.clearReview()
@@ -1271,7 +1295,7 @@ class ScreenBoardTracker(
             }
 
             // R3: a game that had already begun when it was first looked at.
-            val unfinished = lost?.takeUnless { it.resultLogged }?.let { keptGuard(it, lostSnap!!) }
+            val unfinished = lost?.takeUnless { it.resultLogged || it === givenUpGame }?.let { keptGuard(it, lostSnap!!) }
                 ?: saved?.takeUnless { it.resultLogged }?.let { keptGuard(it, savedSnap!!) }
             if (startFromOpening(frame, detected, bubbleRect, unfinished, clocksNeeded = false)) return
             if (!needsNewGame) {
@@ -1290,6 +1314,7 @@ class ScreenBoardTracker(
         if (vision.matchesObservedColors(prev.board, detected, userIsWhite)) {
             pendingBoardSignature = null
             unrecognizedTransitionCount = 0
+            startposGone = false
             pictureShowsGame = true
             if (!resultLoggedForCurrentGame && moveList.isNotEmpty()) {
                 if (System.currentTimeMillis() - lastResultScanAtMs >= RESULT_SCAN_INTERVAL_MS) {
@@ -1317,6 +1342,15 @@ class ScreenBoardTracker(
             vision.inferNextBoardForSingleMove(prev.board, detected, userIsWhite, moverIsWhite = prev.sideToMoveIsWhite, enPassantTarget = prev.enPassantTarget) == null &&
             vision.inferNextBoardForTwoMoves(prev.board, detected, userIsWhite, prev.sideToMoveIsWhite) == null &&
             startFromOpening(frame, detected, bubbleRect, null, clocksNeeded = findHistoryMatchIndex(detected) != -1)
+        ) return
+
+        // Without clocks a start position has to stand for 5 s before it replaces an unfinished game. When the next game's first
+        // move comes sooner, that opening says it instead, unless the followed game went through this very position.
+        if (startposGone && !hasClock && !gameOver && moveList.isNotEmpty() && findHistoryMatchIndex(detected) == -1 &&
+            lookBackTail.none { vision.matchesObservedColors(it.second.board, detected, userIsWhite) } &&
+            vision.inferNextBoardForSingleMove(prev.board, detected, userIsWhite, moverIsWhite = prev.sideToMoveIsWhite, enPassantTarget = prev.enPassantTarget) == null &&
+            vision.inferNextBoardForTwoMoves(prev.board, detected, userIsWhite, prev.sideToMoveIsWhite) == null &&
+            startFromOpening(frame, detected, bubbleRect, null, clocksNeeded = false)
         ) return
 
         // If a NEW_GAME started over an unfinished non-startpos game and no move has been played yet,
@@ -1361,7 +1395,7 @@ class ScreenBoardTracker(
                 for ((uci, snap) in back) recordMoveAndSnapshot(uci, snap)
                 OverlayService.instance?.clearReview()
                 val snapNow = currentSnapshot!!
-                if (!checkAndHandleTerminal(snapNow)) {
+                if (!checkAndHandleTerminal(snapNow) && !gameOver) {
                     if (snapNow.sideToMoveIsWhite == userIsWhite) {
                         val strips = clockReader.captureStrips(frame, boardBounds, bubbleRect)
                         evaluateCurrentTurnAsync(snapNow, moveList.toList(), activeConfig, strips)
@@ -1472,6 +1506,7 @@ class ScreenBoardTracker(
 
         // 5. Simultaneous two-move interval
         val twoMoves = vision.inferNextBoardForTwoMoves(prev.board, detected, userIsWhite, prev.sideToMoveIsWhite)
+            ?.takeUnless { heldOnTheWay(it.first, it.second, detected) }
         if (twoMoves != null) {
             if (vision.lastPairWasRecapture) UciLogger.log("MOVE_PAIR_RECAPTURE ${twoMoves.first.uci} ${twoMoves.second.uci} (plies=${moveList.size + 2})")
             unrecognizedTransitionCount = 0
@@ -1545,6 +1580,16 @@ class ScreenBoardTracker(
                 history.removeLast()
                 moveList.removeAt(moveList.lastIndex)
                 currentSnapshot = before
+                if (gameEndedOnBoard) {
+                    // The held piece gave mate or stalemate there: the game never ended. As after a takeback (G9).
+                    gameOver = false
+                    gameEndedOnBoard = false
+                    if (resultLoggedForCurrentGame) {
+                        resultLoggedForCurrentGame = false
+                        resultReopened = true
+                        UciLogger.log("RESULT_REOPENED plies=${moveList.size}")
+                    }
+                }
                 unrecognizedTransitionCount = 0
                 pendingBoardSignature = sig // two looks already agree on this board
                 return processBoard(frame, detected, bubbleRect, arrowMask)
@@ -1590,6 +1635,19 @@ class ScreenBoardTracker(
         }
     }
 
+    /**
+     * A piece held still over a square on its way, and the reply on the board as soon as it is dropped: the reply and "the
+     * rest of the way" look like a pair of moves. The same picture comes from a reply and a quick second move of that piece.
+     * The page tells them apart, because it marks the last move: the reply here, the piece that went on there. MOVE_CORRECTED
+     * then takes the held move back. On a page that marks nothing the pair stands.
+     */
+    private fun heldOnTheWay(reply: MoveResult, rest: MoveResult, detected: DetectedBoard): Boolean {
+        if (lookBackTail.isNotEmpty() || history.size < 2 || moveList.lastOrNull()?.substring(2, 4) != rest.from) return false
+        val before = history[history.size - 2]
+        return vision.marksRather(reply.from, rest.from, detected, userIsWhite) &&
+            vision.inferNextBoardForTwoMoves(before.board, detected, userIsWhite, before.sideToMoveIsWhite) != null
+    }
+
     /** Everything that starts over with a new game. The result is the engine's "new game", to wait for before the first move. */
     private fun beginGame(detected: DetectedBoard, white: Boolean): Job? {
         val startBoard = buildStartingBoard()
@@ -1622,6 +1680,7 @@ class ScreenBoardTracker(
         val newGameJob = resetGameState(startBoard, sideToMoveIsWhite = true, newEngineGame = true)
         lastNewGameJob = newGameJob
         sessionNewGameCount++
+        newGameSinceStash = lastLostGame != null
         UciLogger.log("NEW_GAME count=$sessionNewGameCount calibrated userIsWhite=$userIsWhite config=${activeConfig.displayLabel()} mode=${activeConfig.mode}")
         return newGameJob
     }
@@ -1705,7 +1764,7 @@ class ScreenBoardTracker(
     ): Boolean {
         val opening = findOpening(detected) ?: return false
         val clk = clockReader.readStrips(clockReader.captureStrips(frame, boardBounds, bubbleRect))
-        if (!clocksFitAnOpening(clk) || (clocksNeeded && !clk.bothFound)) return false
+        if (!clocksFitAnOpening(clk) || (clocksNeeded && (!clk.bothFound || clocksOfTheFinishedGame(clk)))) return false
         if (unfinished != null && !barelyBegun(unfinished) &&
             (!clk.bothFound || !clocksOfAnotherGame(clk.myClockMs!!, clk.oppClockMs!!, unfinished, opening.userIsWhite))
         ) return false
@@ -1818,7 +1877,9 @@ class ScreenBoardTracker(
         myLastClockMs = saved.myLastClockMs
         oppLastClockMs = saved.oppLastClockMs
         needsNewGame = false
-        gameOver = false
+        // A game whose end was seen is still over; a move played on takes that back (playedNewMove).
+        gameOver = saved.resultLogged
+        gameOverByText = saved.resultLogged
         gameEndedOnBoard = false
         gameResigned = false
 
@@ -1831,11 +1892,13 @@ class ScreenBoardTracker(
         pendingSavedGame = null
         pendingSavedSnapshot = null
 
+        if (!exactMatch) playedNewMove() // the move played on is there already
+
         gameActiveAtMs = System.currentTimeMillis()
         mostPlies = maxOf(mostPlies, moveList.size)
         // Per spec: NEVER send ucinewgame when resuming the same game after a crash!
         UciLogger.log("RESUMED_GAME reason=[$resumeReason] plies=${moveList.size} config=${activeConfig.displayLabel()} mode=${activeConfig.mode} [no ucinewgame]")
-        lastGameStatus = "Resumed game (${moveList.size} plies)"
+        lastGameStatus = if (gameOver) "Game over" else "Resumed game (${moveList.size} plies)"
         emitStatus()
         return true
     }
@@ -1849,6 +1912,7 @@ class ScreenBoardTracker(
         if (currentSnapshot != null && moveList.isNotEmpty() && !gameOver && !gameResigned) {
             lastLostGame = buildSavedState()
             lastLostSnapshot = currentSnapshot
+            newGameSinceStash = false
             UciLogger.log("STASHED_FOR_RECOVERY plies=${moveList.size}")
         }
         evaluationGeneration.incrementAndGet()
@@ -1928,6 +1992,7 @@ class ScreenBoardTracker(
             startposClocksSince != 0L -> "startpos_clocks"
             arrowWaitsForSteadyBoard -> "arrow_place"
             unknownBoardSinceMs != 0L && !needsNewGame && snap == null -> "unknown_board"
+            savedResumeMismatchCount > 0 && pendingSavedGame != null && snap == null && consecutiveNoBoardScans == 0 -> "saved_game" // ends at the fifth look
             else -> null
         }
     }
@@ -2073,6 +2138,20 @@ class ScreenBoardTracker(
         val oppLastMs: Long?,
         val myLastElapsedMs: Long?
     )
+
+    /**
+     * The finished game's own clocks, standing still: he only steps through it. A new game has its clocks at the start, so
+     * clocks that could be at a start say nothing.
+     */
+    private fun clocksOfTheFinishedGame(clk: ClockReading): Boolean {
+        val (myLast, oppLast) = seenClocks ?: return false
+        val my = clk.myClockMs ?: return false
+        val opp = clk.oppClockMs ?: return false
+        if (kotlin.math.abs(my - myLast) > 1_000L || kotlin.math.abs(opp - oppLast) > 1_000L) return false
+        val init = clockInitialMs
+        val barelyBegun = init != null && minOf(myLast, oppLast) >= init - 3_000L
+        return !barelyBegun && !(kotlin.math.abs(my - opp) <= 1_000L && isStandardStartingClockMs(my))
+    }
 
     /** F24: both clocks were last read within 3 s of the start. */
     private fun barelyBegun(g: StartposGuard): Boolean =
@@ -2309,7 +2388,8 @@ class ScreenBoardTracker(
             moves = moveList.toList(),
             userIsWhite = userIsWhite,
             activeConfig = activeConfig,
-            resultLogged = resultLoggedForCurrentGame,
+            // A finished game that is only looked back at has had its result (G9 opened it again in case it is played on).
+            resultLogged = resultLoggedForCurrentGame || (resultReopened && lookBackTail.isNotEmpty()),
             hasClock = hasClock,
             clockInitialMs = clockInitialMs,
             clockIncMs = clockIncMs,

@@ -36,6 +36,7 @@ class BoardVisionEngine {
         private const val PATCH_N = 20
         private const val PATCH_LEN = PATCH_N * PATCH_N
         private const val DEFAULT_LUMA_THRESHOLD = 138f
+        private const val MARKED_SQUARE_DIFF = 40 // the usual marks differ by 75 to 140 from a plain square
         private const val OCC_FG_THRESHOLD = 0.10f
         private const val PIXEL_FG_DIFF_THRESHOLD = 36
         private const val PIXEL_SILHOUETTE_DIFF_THRESHOLD = 32
@@ -533,6 +534,16 @@ class BoardVisionEngine {
             }
         }
         return inferCaptureAndRecapture(prevBoard, detected, userIsWhite, firstMoverIsWhite, changedSquares, fromCandidates)
+    }
+
+    /** Whether the page marks the square [sq] and not [other], as it does with the squares of the last move. Both have to be readable. */
+    fun marksRather(sq: String, other: String, detected: DetectedBoard, userIsWhite: Boolean): Boolean {
+        fun mark(square: String): Int? {
+            val (r, c) = squareToRowCol(square, userIsWhite)
+            if (detected.squareColors[r][c] == SquareColor.OCCLUDED) return null
+            return colorDist(detected.squareBgs[r][c], if ((r + c) % 2 == 0) detected.medianEvenBg else detected.medianOddBg)
+        }
+        return (mark(sq) ?: return false) - (mark(other) ?: return false) >= MARKED_SQUARE_DIFF
     }
 
     /** F3: true when the last pair found by [inferNextBoardForTwoMoves] was a capture and a recapture on one square. */

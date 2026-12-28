@@ -1023,6 +1023,77 @@ object Fixes {
         s("S13i", "their-piece-held-then-my-quick-reply", noBase = LAST, script = {
             pass(1000); waitMove(); play("e2e4"); pass(1500); drag = "e7e6"; pass(3000); drag = null; play("e7e5"); pass(900); play("g1f3"); pass(3000); play("b8c6"); pass(5000); waitMove(6000); pass(300)
         }, check = { newGameFound() }),
+        // Fable B, FB-1: a piece held over a square on its way and put down further along the same line, and the reply is on the
+        // board at the same look (a premove, a quick bot). R2 puts a held piece right, R1/F3 read two moves in one look: together
+        // they read the reply and "the rest of the way" as two moves, and the game has a move too many.
+        s("FBB1", "held-on-the-way-then-reply-at-once", noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(300); drag = "f1c4"; pass(1500); drag = null; play("f1b5"); play("a7a6"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("FBB1", "held-on-the-way-then-reply-after-200ms", noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(300); drag = "f1c4"; pass(1500); drag = null; play("f1b5"); pass(200); play("a7a6"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("FBB1", "held-on-the-way-then-reply-after-400ms", noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(300); drag = "f1c4"; pass(1500); drag = null; play("f1b5"); pass(400); play("a7a6"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("FBB1", "held-on-the-way-then-reply-at-once-no-clock", clock = null, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(300); drag = "f1c4"; pass(2500); drag = null; play("f1b5"); play("a7a6"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("FBB1", "pawn-held-on-the-third-rank-then-reply-at-once", noBase = LAST, script = {
+            pass(1000); waitMove(); pass(300); drag = "e2e3"; pass(1500); drag = null; play("e2e4"); play("e7e5"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("FBB1", "their-piece-held-on-the-way-then-my-premove", noBase = LAST, script = {
+            pass(1000); waitMove(); play("e2e4"); pass(1500); drag = "e7e6"; pass(1500); drag = null; play("e7e5"); play("g1f3"); pass(3000); play("b8c6"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        // The same pictures from honest games: the piece really stood there, and moved on at once after the reply.
+        s("FBB1", "their-bishop-moves-twice-the-second-time-at-once", noBase = LAST, script = {
+            pass(1000); line("d2d4", "d7d6"); waitMove(); play("g1f3"); pass(1200); play("c8g4"); waitMove(); pass(300); play("h2h3"); play("g4d7"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("FBB1", "my-bishop-moves-twice-the-second-time-as-a-premove", noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(300); play("f1c4"); pass(1500); play("a7a6"); play("c4b5"); pass(1500); play("a6b5"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        s("FBB1", "their-bishop-moves-twice-seen-as-black", white = false, noBase = LAST, script = {
+            pass(1000); play("e2e4"); pass(500); line("e7e5"); pass(500); play("f1c4"); waitMove(); pass(300); play("a7a6"); play("c4b3"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        // The judge's game: a bot moves the same piece again at once.
+        s("JFB", "bot-moves-the-same-piece-again-at-once", noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); play("b1c3"); pass(1500); play("d8g5"); pass(600); waitMove(6000); pass(300)
+            play("a2a3"); play("g5h4"); pass(5000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        // Fable B, FB-2: a page without clocks. He leaves a game unfinished ("New game", no result on the page) and plays the
+        // next one as Black again; White's first move, another than last time, is there before the start position has stood
+        // for 5 s (a bot moves at once). The start position was still "held", and R3 doesn't look while a game is unfinished.
+        s("FBB2", "no-clock-unfinished-then-black-again-first-move-after-1500ms", clock = null, white = false, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); waitMove(); pass(600)
+            newGame(); pass(1500); play("d2d4"); pass(5000); waitMove(6000); pass(300); play("d7d5"); pass(900); play("c2c4"); pass(5000); waitMove(6000)
+        }, check = { newGameFound() }),
+        s("FBB2", "no-clock-unfinished-then-black-again-first-move-after-4000ms", clock = null, white = false, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); waitMove(); pass(600)
+            newGame(); pass(4000); play("d2d4"); pass(5000); waitMove(6000); pass(300); play("d7d5"); pass(900); play("c2c4"); pass(5000); waitMove(6000)
+        }, check = { newGameFound() }),
+        s("FBB2", "no-clock-unfinished-then-black-again-first-move-at-once", clock = null, white = false, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); waitMove(); pass(600)
+            newGame(); pass(300); play("d2d4"); pass(5000); waitMove(6000); pass(300); play("d7d5"); pass(900); play("c2c4"); pass(5000); waitMove(6000)
+        }, check = { newGameFound() }),
+        // The border: after 6.5 s the start position has been taken for a new game, and all is well.
+        s("FBB2", "no-clock-unfinished-then-black-again-first-move-after-6500ms", clock = null, white = false, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); waitMove(); pass(600)
+            newGame(); pass(6500); play("d2d4"); pass(5000); waitMove(6000); pass(300); play("d7d5"); pass(900); play("c2c4"); pass(5000); waitMove(6000)
+        }, check = { newGameFound() }),
+        // The same first move as last time: it looks like a look back at move 1, and the arrow comes all the same.
+        s("FBB2", "no-clock-unfinished-then-black-again-same-first-move", clock = null, white = false, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); waitMove(); pass(600)
+            newGame(); pass(1500); play("e2e4"); pass(5000); waitMove(6000); pass(300); play("d7d5"); pass(900); play("e4d5"); pass(5000); waitMove(6000)
+        }, check = { newGameFound() }),
+        // With clocks the new game is known by them.
+        s("FBB2", "clock-unfinished-then-black-again-first-move-after-1500ms", white = false, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); waitMove(); pass(6000)
+            newGame(); pass(1500); play("d2d4"); pass(5000); waitMove(6000); pass(300); play("d7d5"); pass(900); play("c2c4"); pass(5000); waitMove(6000)
+        }, check = { newGameFound() }),
+        // He only looks at the start of his unfinished game and steps forward through its first moves.
+        s("FBB2", "no-clock-unfinished-looked-at-from-its-start", clock = null, white = false, blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); waitMove(); pass(600); markNow(); val k = moves
+            for (n in 0..5) { setPosition(k.take(n)); pass(900) }; pass(3000); waitMove(6000); pass(300)
+        }, check = { if (newGames() != mark) "looking at the game's start began a new one" else newGameFound() }),
         s("S1a", "black-first-move-already-there", white = false, blink = true, noBase = LAST, script = {
             setPosition(listOf("e2e4")); running = true; pass(5000); waitMove(6000); pass(300)
         }, check = { newGameFound() }),
@@ -1106,7 +1177,109 @@ object Fixes {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(70_000); running = false; popup = Triple("White won by resignation", "top", 1); pass(6000)
             if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
             markNow(); popup = null; clockHidden = true; setPosition(moves.take(2)); pass(5000)
-        }, check = { if (newGames() != mark) "looking back at a finished game started a new one" else null })
+        }, check = { if (newGames() != mark) "looking back at a finished game started a new one" else null }),
+        // Duet, 66fa5f9.
+        s("D4", "locked-while-the-clocks-are-read", blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(20_000)
+            v.ocr.delayMs = 5000; setPosition(emptyList()); while ((v.get(v.tracker, "scanMutex") as kotlinx.coroutines.sync.Mutex).isLocked.not() && ticks < 900) tick()
+            if (ticks >= 900) error("no clock read under way")
+            v.set(v.tracker, "pollJob", v.lastTick)
+            // The app's main thread asks what to keep; the text reader's answer would have to come through that same thread.
+            val main = Thread { v.call(v.tracker, "whatToKeep") }.apply { isDaemon = true; start() }
+            repeat(20) { main.join(100); Sim.drain() }
+            mark = if (main.isAlive) 1 else 0
+        }, check = { if (mark == 1) "the main thread waits for ever for a text read that it has to finish itself" else null }),
+        // Opus G, OG-4.
+        s("OGA", "capture-ended-while-the-clocks-are-read", noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5"); running = false; pass(1000); newGame(); pass(1200)
+            if (log().none { it.startsWith("STARTPOS_IGNORED_CLOCKS ") }) error("the start position isn't being waited on")
+            shownAt = endedByAndroidWhileReading()
+        }, check = { if (shownAt < 0) "Android ended the capture while the clocks were being read: 10 s later onDestroy still holds the main thread" else null }),
+        // Opus G, OG-1.
+        s("OGB", "held-over-a-mating-square", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true))) }, script = {
+            pass(1000); line("e2e4", "f7f6", "d2d4", "g7g5"); waitMove(); pass(400)
+            drag = "d1h5"; pass(1500); drag = null; play("d1g4"); pass(1500); known = listOf("${v.get(v.tracker, "gameOver")}")
+            play("d7d5"); pass(1000); waitMove(); pass(400); play("g4f3"); pass(900); play("e7e5"); pass(900); waitMove(); pass(400)
+            running = false; popup = Triple("Black won by resignation", "top", 1); pass(8000)
+        }, check = {
+            val g = v.gameLog(); val told = appLines().filter { it.startsWith("app result") }
+            if (trackerMoves() != moves) "app has ${trackerMoves()}" else if (known != listOf("false") || !g.startsWith("Opponent won/resignation") || g.contains("|") || told.lastOrNull() != "app result loss resignation")
+                "a queen held over a mating square and dropped elsewhere: game over=$known, Game Log: $g, engine told: $told" else null
+        }),
+        // Opus G, OG-5.
+        s("OGC1", "control-mate-then-next-game-as-black", white = false, clock = null, blink = true, noBase = LAST, script = { mateThenNextGame(false) }, check = { newGameFound() }),
+        s("OGC2", "mate-looked-back-at-then-next-game-as-black", white = false, clock = null, blink = true, noBase = LAST, script = { mateThenNextGame(true) }, check = { newGameFound() }),
+        s("OGC4", "control-the-same-with-clocks", white = false, blink = true, noBase = LAST, script = { mateThenNextGame(true) }, check = { newGameFound() }),
+        s("OGC3", "mate-looked-back-at-then-next-game-other-colour", clock = null, blink = true, noBase = LAST, script = {
+            pass(1000); line("f2f3", "e7e5", "g2g4", "d8h4"); pass(3000); setPosition(moves.take(3)); pass(1000); setPosition(moves.take(2)); pass(3000)
+            userWhite = false; newGame(); play("d2d4"); pass(20_000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        // Duet, 066bff2.
+        s("D6", "something-over-the-board-after-a-lock", noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); lockPhone(); awayFor(30_000)
+            val k = moves; blink = true; setPosition(listOf("d2d4", "d7d5", "c2c4", "e7e6", "b1c3", "g8f6")); startAgain(); pass(6000); setPosition(k); pass(3000); waitMove()
+        }, check = { newGameFound() }),
+        // Opus G, OG-6.
+        s("OGD1", "next-game-on-a-still-page-after-35s-away", white = false, clock = null, noBase = LAST, script = { awayThenNextGame(35_000) }, check = { newGameFound() }),
+        s("OGD5", "control-same-colour-lobby-only", white = false, clock = null, blink = true, noBase = LAST, script = { awayThenNextGame(35_000); blink = true; pass(8000); waitMove(6000) }, check = { newGameFound() }),
+        s("OGD2", "control-next-game-on-a-still-page-after-5s-away", white = false, clock = null, noBase = LAST, script = { awayThenNextGame(5_000) }, check = { newGameFound() }),
+        // Duet, 6b19ece.
+        s("D7", "finished-game-seen-again-after-a-while", blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); running = false; popup = Triple("White won by resignation", "top", 1); pass(8000)
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
+            boardGone = true; pass(130_000); boardGone = false; pass(6000)
+        }, check = { if (shownMove() != null) "an arrow ${shownMove()} is shown in a finished game" else null }),
+        s("D8", "wrong-result-left-and-played-on", blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "f1c4", "b8c6"); waitMove(); pass(400); running = false; popup = Triple("White won by resignation", "top", 1); pass(8000)
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
+            popup = null; boardGone = true; pass(130_000); boardGone = false; pass(3000); running = true
+            play("d1h5"); pass(900); play("g8f6"); pass(2000); play("h5f7"); pass(3000)
+        }, check = { val g = v.gameLog(); if (g.startsWith("Moodfish won/checkmate") && !g.contains("|")) null else "Game Log: $g" }),
+        // Opus G, OG-7.
+        s("OGD3", "back-to-the-finished-game-then-the-next-one", white = false, clock = null, noBase = LAST, script = { awayThenNextGame(35_000, backFirst = true) }, check = { newGameFound() }),
+        s("OGD4", "finished-game-again-after-another-page", noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); running = false; popup = Triple("White won by resignation", "top", 1); pass(6000)
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
+            elsewhere(35_000); markLog = log().size; pass(3000); waitMove(5000)
+        }, check = { log().drop(markLog).firstOrNull { it.startsWith("SHOW_MOVE ") }?.let { "an arrow in a finished game: $it, status over=${v.get(v.tracker, "gameOver")}" } }),
+        s("OGD6", "wrong-result-and-played-on-while-away", blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3"); running = false; popup = Triple("White won by resignation", "top", 1); pass(6000)
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
+            elsewhere(35_000); play("b8c6"); pass(5000); waitMove(6000); pass(300); newGameFound()?.let { error(it) }
+            running = false; popup = Triple("Black won by resignation", "top", 1); pass(8000)
+        }, check = { val g = v.gameLog(); if (g.startsWith("Opponent won/resignation") && !g.contains("|")) null else "Game Log: $g" }),
+        // Opus G, OG-8.
+        s("OGR", "finished-game-stepped-through-from-its-start", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(20_000); myMs = left(true); running = false; popup = Triple("White won by resignation", "top", 1); pass(6000)
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
+            markNow(); val k = moves; for (n in 0..6) { setPosition(k.take(n)); pass(1500) }; pass(6000)
+        }, check = {
+            val shown = log().drop(markLog).filter { it.startsWith("SHOW_MOVE ") }; val g = v.gameLog()
+            if (newGames() != mark || shown.isNotEmpty() || g.contains("|")) "looking at a finished game: ${newGames() - mark} new game(s) for the engine, ${shown.size} arrow(s), games list: $g, told: ${appLines()}" else null
+        }),
+        // Opus G, OG-9.
+        s("OGI", "glimpse-of-a-start-position-then-30s-away", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); known = moves; val mine = left(true); val his = left(false)
+            newGame(); pass(7000); mark = newGames(); elsewhere(40_000)
+            setPosition(known); myMs = mine - 42_000; oppMs = his; running = true; pass(3000); waitMove(); pass(400)
+        }, check = { if (mark != 2) "the start position started no new game, so this shows nothing" else if (trackerMoves() != moves) "app has ${trackerMoves()}" else if ("app resumed" !in appLines()) "back in the old game the engine wasn't told that its ucinewgame was none: ${appLines()}" else null }),
+        // Duet, 6585a54.
+        s("D9", "glimpse-of-a-new-game-while-the-engine-is-slow", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", DeafEngine(7, true, 4))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); pass(1000); val k = moves; val mine = left(true); val his = left(false)
+            newGame(); pass(1500); setPosition(k); myMs = mine; oppMs = his; running = true; pass(20_000)
+        }, check = {
+            val told = FakeEngine.trace.map { it.substringAfter(' ') }.filter { it.startsWith("app res") || it == "ucinewgame" }
+            if (newGames() < 2) "the start position started no new game, so this shows nothing: $told" else if (told.last() != "app resumed") "the engine was told $told" else null
+        }),
+        // Duet, d9ccf5d.
+        s("D5", "no-memory-for-one-text-read", blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(4000)
+            val frame = java.lang.reflect.Proxy.newProxyInstance(v.loader, arrayOf(v.loader.loadClass("com.chess.overlay.ScreenFrame"))) { _, _, _ -> throw OutOfMemoryError("test") }
+            v.set(v.tracker, "resultGate", null)
+            val scan = v.tracker.javaClass.declaredMethods.first { it.name == "triggerScreenResultScan" }.apply { isAccessible = true }
+            try { scan.invoke(v.tracker, frame, null, null, "test") } catch (_: java.lang.reflect.InvocationTargetException) {}
+            pass(1000); running = false; popup = Triple("White won by resignation", "top", 1); shownAt = Sim.now; pass(12_000)
+        }, check = { resultWithin(8000) })
     )
 
     /** The page's status bar shows the minute; let it change now rather than inside the part that must stay still. */
@@ -1114,6 +1287,62 @@ object Fixes {
 
     private fun Game.behindOnStillPage(): String? =
         if (trackerMoves() != moves) "8 s after the answer on a still page the app has ${trackerMoves()}, the page has $moves; old arrow still drawn: ${v.call(v.service, "getArrowMask") != null} (${shownMove()})" else null
+
+    /**
+     * The reading loop is in the middle of reading the clocks when Android ends the capture. The text reader answers on the
+     * main thread, which is in onDestroy then; everything else runs on. How long onDestroy took; -1 when it never came back.
+     */
+    private fun Game.endedByAndroidWhileReading(): Long {
+        var mainBusy = false
+        val waiting = java.util.concurrent.ConcurrentLinkedQueue<Runnable>()
+        val posted = java.util.concurrent.ConcurrentHashMap<Runnable, Runnable>()
+        android.os.Looper.queue = object : android.os.Looper.Queue {
+            override fun post(r: Runnable, delayMs: Long) {
+                val gate = Runnable { posted.remove(r); if (mainBusy) waiting.add(r) else r.run() }
+                posted[r] = gate; Sim.mainQueue.post(gate, delayMs)
+            }
+            override fun remove(r: Runnable) { posted.remove(r)?.let { Sim.remove(it) }; waiting.remove(r) }
+            override fun removeAll() {}
+        }
+        v.ocr.delayMs = 50 // the OnePlus needs about 100 ms for both clocks
+        v.tracker.javaClass.getDeclaredMethod("startPollLoop", Long::class.java).apply { isAccessible = true }.invoke(v.tracker, 0L)
+        android.media.ImageReader.source = java.util.function.Supplier { null } // the screen stands still
+        val lock = v.get(v.tracker, "scanMutex") as kotlinx.coroutines.sync.Mutex
+        var n = 0; while (!lock.isLocked && n++ < 100) Sim.advanceTo(Sim.now + 10)
+        if (!lock.isLocked) error("the loop read no clocks")
+        v.set(v.service, "endedByAndroid", true)
+        mainBusy = true
+        val from = Sim.now
+        val main = Thread { v.call(v.service, "onDestroy") }.apply { isDaemon = true; start() }
+        for (i in 1..100) { main.join(20); if (!main.isAlive) break; Sim.advanceTo(Sim.now + 100) }
+        val took = if (main.isAlive) -1 else Sim.now - from
+        mainBusy = false
+        waiting.forEach { Sim.enqueue(it) }
+        for (i in 1..100) { Sim.advanceTo(Sim.now + 100); main.join(20); if (!main.isAlive) break }
+        if (took < 0 && main.isAlive) error("onDestroy hangs even with the text reader's answer")
+        android.os.Looper.queue = Sim.mainQueue
+        return took
+    }
+
+    /** Mated without any text on the page, [review]: then two steps back; the next game's first move is there at once. */
+    private fun Game.mateThenNextGame(review: Boolean) {
+        pass(1000); line("e2e4", "f7f6", "d2d4"); pass(15_000); line("g7g5"); pass(15_000); line("d1h5"); running = false; pass(3000)
+        if (log().none { it.startsWith("TERMINAL_BOARD ") }) error("the mate was not seen")
+        if (review) { val k = moves; setPosition(k.take(4)); pass(1000); setPosition(k.take(3)); pass(3000) }
+        newGame(); play("c2c4"); pass(20_000); waitMove(6000); pass(300)
+    }
+
+    /** Another page without a board, on which something moves all the time. */
+    private fun Game.elsewhere(ms: Long) { boardGone = true; val end = Sim.now + ms; var n = 0; while (Sim.now < end) { popup = Triple("page ${n++}", "top", n); tick() }; popup = null; boardGone = false }
+
+    /** A finished game, [ms] without a board, then the next game with its first move made; nothing else moves on the page. */
+    private fun Game.awayThenNextGame(ms: Long, backFirst: Boolean = false) {
+        blink = true; pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); popup = Triple("White won by resignation", "top", 1); pass(6000)
+        if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
+        popup = null; elsewhere(ms); boardGone = true; awayFromMinute(20_000)
+        if (backFirst) { boardGone = false; pass(3000) }
+        newGame(); setPosition(listOf("c2c4")); blink = false; boardGone = false; pass(9000); waitMove(3000)
+    }
 
     private val LAST = "repaired for the last version, new code only"
 
