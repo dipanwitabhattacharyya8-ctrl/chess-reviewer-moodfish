@@ -1126,7 +1126,13 @@ object Fixes {
         s("OGF", "engine-hangs-and-hangs-again-as-it-starts", clock = 120_000, blink = true, noBase = LAST,
             prepare = { FakeEngine.install(it, Installed("bbbbbbb", DeafEngine(7, true, 4), silentFromStart = 2), Installed("aaaaaaa", ThinkingEngine(7, true))) }, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); play("b8c6"); shownAt = Sim.now; waitMove(300_000)
-        }, check = { if (shownMove() == null || left(true) == 0L) "no arrow before his clock ran out (${(Sim.now - shownAt) / 1000} s, clock ${left(true) / 1000} s): ${engineLog().takeLast(4)}" else null })
+        }, check = { if (shownMove() == null || left(true) == 0L) "no arrow before his clock ran out (${(Sim.now - shownAt) / 1000} s, clock ${left(true) / 1000} s): ${engineLog().takeLast(4)}" else null }),
+        // Opus G, OG-10.
+        s("OGG", "clock-told-after-a-lock-while-the-engine-loads", clock = 60_000, blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); lockPhone(); awayFor(20_000); FakeEngine.loadMs = 3_000; startAgain(); pass(8000); waitMove()
+            val go = FakeEngine.trace.last { it.contains(" go ") }; val told = Regex("wtime (\\d+)").find(go)!!.groupValues[1].toLong()
+            shownAt = told + 2000 - (left(true) + Sim.now - go.substringBefore(' ').toLong())
+        }, check = { if (shownAt > 1500) "the engine was told ${shownAt} ms more than was on his clock" else null })
     ) + attack()
 
     /** Answers [answer] the first time it is asked at each ply of [plies], or dies there when [answer] is null. */

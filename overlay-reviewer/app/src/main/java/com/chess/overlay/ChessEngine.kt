@@ -83,6 +83,8 @@ class ChessEngine(
         const val READY_TIMEOUT_MS = 30_000L
         /** The least a start in the middle of a game gets, however little is on the clock (real starts take 1 to 4 s). */
         const val MIN_START_MS = 15_000L
+        /** A clock reading older than this when the engine is asked is brought up to date (reading it takes less). */
+        const val STALE_CLOCK_MS = 1_000L
         const val NO_CLOCK_MOVETIME_MS = 3000L
         const val MIN_MOVETIME_MS = 2600L // Never send less than 2600 ms
         const val MIN_STUCK_TIMEOUT_MS = 30_000L // Wait at least 30 s (helper restart can take up to 19 s)
@@ -659,6 +661,11 @@ class ChessEngine(
                         return@withLock null
                     }
                     UciLogger.log("START_CLOCK_ADJUSTED elapsed=${elapsedMs}ms newActual=${activeClockArgs.myActualClockMs}ms")
+                } else if (clockArgs != null && System.currentTimeMillis() - clockArgs.readAtMs > STALE_CLOCK_MS) {
+                    // OG-10: so did a wait for a "new game" or for an engine that was loading. No move is skipped for that.
+                    val elapsedMs = System.currentTimeMillis() - clockArgs.readAtMs
+                    activeClockArgs = clockArgs.remainingAfterElapsed(elapsedMs) ?: activeClockArgs
+                    UciLogger.log("WAIT_CLOCK_ADJUSTED elapsed=${elapsedMs}ms newActual=${activeClockArgs?.myActualClockMs}ms")
                 }
 
                 val posCmd = if (movesUci.isEmpty()) {
