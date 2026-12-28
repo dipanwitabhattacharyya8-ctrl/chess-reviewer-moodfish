@@ -681,6 +681,13 @@ class ScreenBoardTracker(
         resignationNotOnPage = false
         if (found.resultLabel == "Opponent won") {
             UciLogger.log("RESULT_AS_RESIGNED label='${found.displayLabel}' match='${found.matchedText}'")
+            // NX-1: the page says it too, so the game is over like any other; a move played on takes that back.
+            lastResultKey = "${found.resultLabel}/${found.endedBy}"
+            gameOverByText = true
+            gameOver = true
+            gameResigned = false
+            lastGameStatus = found.displayLabel
+            emitStatus()
             return false
         }
         gameResigned = false
@@ -1376,7 +1383,8 @@ class ScreenBoardTracker(
         // R3: the next game after a finished one, its first move or two already made. Never while a game is unfinished, and
         // not when a legal move or two explain the picture: then play goes on. A picture the finished game has been through
         // may be a look back at it, so only the clocks can tell that it is a new game.
-        if (gameOver &&
+        // NX-1: also after Moodfish resigned and the page hasn't said so, but then a position of that game is only a look back.
+        if ((gameOver || gameResigned && findHistoryMatchIndex(detected) == -1) &&
             vision.inferNextBoardForSingleMove(prev.board, detected, userIsWhite, moverIsWhite = prev.sideToMoveIsWhite, enPassantTarget = prev.enPassantTarget) == null &&
             vision.inferNextBoardForTwoMoves(prev.board, detected, userIsWhite, prev.sideToMoveIsWhite) == null &&
             startFromOpening(frame, detected, bubbleRect, null, clocksNeeded = findHistoryMatchIndex(detected) != -1)
