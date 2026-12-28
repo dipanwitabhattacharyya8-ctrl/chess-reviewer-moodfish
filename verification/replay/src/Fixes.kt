@@ -1107,7 +1107,17 @@ object Fixes {
         s("D3", "engine-answers-an-illegal-move", blink = true, noBase = LAST, engine = { _, _ -> FailsOnceAt(setOf(4), "bestmove f1f5") }, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); pass(3000); known = listOfNotNull(shownMove())
             v.service.javaClass.getDeclaredMethod("onBubbleClicked").apply { isAccessible = true }.invoke(v.service); Sim.drain(); pass(8000)
-        }, check = { if (known.isNotEmpty()) "an arrow for the illegal move $known was shown" else newGameFound() })
+        }, check = { if (known.isNotEmpty()) "an arrow for the illegal move $known was shown" else newGameFound() }),
+        s("D4", "locked-while-the-clocks-are-read", blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(20_000)
+            v.ocr.delayMs = 5000; setPosition(emptyList()); while ((v.get(v.tracker, "scanMutex") as kotlinx.coroutines.sync.Mutex).isLocked.not() && ticks < 900) tick()
+            if (ticks >= 900) error("no clock read under way")
+            v.set(v.tracker, "pollJob", v.lastTick)
+            // The app's main thread asks what to keep; the text reader's answer would have to come through that same thread.
+            val main = Thread { v.call(v.tracker, "whatToKeep") }.apply { isDaemon = true; start() }
+            repeat(20) { main.join(100); Sim.drain() }
+            mark = if (main.isAlive) 1 else 0
+        }, check = { if (mark == 1) "the main thread waits for ever for a text read that it has to finish itself" else null })
     )
 
     /** The page's status bar shows the minute; let it change now rather than inside the part that must stay still. */

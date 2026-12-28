@@ -602,6 +602,8 @@ class ScreenBoardTracker(
 
     /** R4: what the next start goes on with when Android ends this overlay. Call it before [stop]. */
     fun whatToKeep(): KeptGame.Kept = runBlocking {
+        // A look at the board may be waiting for a text read, whose answer comes through this very (main) thread.
+        pollJob?.cancel()
         scanMutex.withLock {
             val now = System.currentTimeMillis()
             val position = currentSnapshot
