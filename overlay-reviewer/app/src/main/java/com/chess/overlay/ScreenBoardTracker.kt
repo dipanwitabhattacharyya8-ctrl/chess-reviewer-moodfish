@@ -122,6 +122,8 @@ class ScreenBoardTracker(
     // (resumed ONLY on exact match or 1 legal move — never guesses history, no ucinewgame).
     private var lastLostGame: SavedGameState? = null
     private var lastLostSnapshot: BoardSnapshot? = null
+    /** A kept game that didn't come back at once. It may still, but it no longer stands in the way of a new one. */
+    private var givenUpGame: SavedGameState? = null
 
     @Volatile
     private var userIsWhite = true
@@ -1254,6 +1256,12 @@ class ScreenBoardTracker(
                 savedResumeMismatchCount = 0
                 pendingSavedGame = null
                 pendingSavedSnapshot = null
+                // Something may only cover the board or stand before it: the game can still come back, like any lost one.
+                if (!saved.resultLogged) {
+                    lastLostGame = saved
+                    lastLostSnapshot = savedSnap
+                    givenUpGame = saved
+                }
             }
 
             // If a long popup/drag temporarily showed Needs a new game, auto-resume ONLY on exact match or 1 legal move
@@ -1273,7 +1281,7 @@ class ScreenBoardTracker(
             }
 
             // R3: a game that had already begun when it was first looked at.
-            val unfinished = lost?.takeUnless { it.resultLogged }?.let { keptGuard(it, lostSnap!!) }
+            val unfinished = lost?.takeUnless { it.resultLogged || it === givenUpGame }?.let { keptGuard(it, lostSnap!!) }
                 ?: saved?.takeUnless { it.resultLogged }?.let { keptGuard(it, savedSnap!!) }
             if (startFromOpening(frame, detected, bubbleRect, unfinished, clocksNeeded = false)) return
             if (!needsNewGame) {

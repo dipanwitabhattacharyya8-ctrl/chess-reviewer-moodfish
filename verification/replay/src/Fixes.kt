@@ -1173,6 +1173,11 @@ object Fixes {
         s("OGC3", "mate-looked-back-at-then-next-game-other-colour", clock = null, blink = true, noBase = LAST, script = {
             pass(1000); line("f2f3", "e7e5", "g2g4", "d8h4"); pass(3000); setPosition(moves.take(3)); pass(1000); setPosition(moves.take(2)); pass(3000)
             userWhite = false; newGame(); play("d2d4"); pass(20_000); waitMove(6000); pass(300)
+        }, check = { newGameFound() }),
+        // Duet, 066bff2.
+        s("D6", "something-over-the-board-after-a-lock", noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); lockPhone(); awayFor(30_000)
+            val k = moves; blink = true; setPosition(listOf("d2d4", "d7d5", "c2c4", "e7e6", "b1c3", "g8f6")); startAgain(); pass(6000); setPosition(k); pass(3000); waitMove()
         }, check = { newGameFound() })
     )
 
