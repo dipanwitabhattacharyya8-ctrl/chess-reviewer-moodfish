@@ -112,6 +112,13 @@ object Fixes {
     private val GRAPH = ByteArray(200_000) { (it * 31 + it / 977).toByte() }
 
     private fun appLines(): List<String> = FakeEngine.trace.map { it.substringAfter(' ') }.filter { it.startsWith("app ") }
+    /** FB-5: the loss by Moodfish's resignation stays as the one game in the list, and the engine heard it once. */
+    private fun Game.resignedOnce(): String? {
+        val games = log().filter { it.startsWith("GAME_LOG_ADDED ") || it.startsWith("GAME_LOG_UPDATED ") }
+        val told = appLines().filter { it.startsWith("app result") }
+        return if (games.size == 1 && games[0].contains("endedBy='resignation'") && told == listOf("app result loss resignation")) null
+        else "games list: $games; the engine heard $told"
+    }
     private fun keepsTold(): List<String> = appLines().filter { it.startsWith("app restore") }
     private fun Game.playingNow(): String? = v.get(v.get(v.tracker, "engine")!!, "playing")?.let { v.get(it, "name") as String }
     private fun Game.engineLog(): List<String> = log().filter { l -> listOf("ERROR", "WARN", "LAUNCH", "ENGINE_", "TIMEOUT", "RETRY", "READY", "RESTART").any { l.startsWith(it) } }.takeLast(8)
@@ -1154,6 +1161,43 @@ object Fixes {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); waitMove(); pass(600); markNow(); val k = moves
             for (n in 0..5) { setPosition(k.take(n)); pass(900) }; pass(3000); waitMove(6000); pass(300)
         }, check = { if (newGames() != mark) "looking at the game's start began a new one" else newGameFound() }),
+        // FB-5: the engine's own resignation is written down at once, and the page's text is not read after it.
+        // (In the "strip" under the board: the "Moodfish resigns" label lies over the line "below", and a line under it isn't used.)
+        s("FBB5", "resigns-then-a-draw-is-agreed-without-a-move", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("fab1e5b", ResigningEngine(7, true, 4))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); pass(4000)
+            running = false; popup = Triple("Draw by agreement", "strip", 1); pass(8000)
+        }, check = { if (appLines().lastOrNull { it.startsWith("app result") } != "app result draw agreement") "the page says draw by agreement, the engine heard ${appLines().filter { it.startsWith("app result") }}" else null }),
+        s("FBB5", "resigns-then-the-other-side-resigns-without-a-move", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("fab1e5b", ResigningEngine(7, true, 4))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); pass(4000)
+            running = false; popup = Triple("Black resigned", "strip", 1); pass(8000)
+        }, check = { if (appLines().lastOrNull { it.startsWith("app result") } != "app result win resignation") "the page says Black resigned (he is White), the engine heard ${appLines().filter { it.startsWith("app result") }}" else null }),
+        // The other side of it: with one more move of his the page's result takes the place of the resignation (R9).
+        s("FBB5", "resigns-then-plays-on-and-a-draw-is-agreed", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("fab1e5b", ResigningEngine(7, true, 4))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); pass(2000); play("f1c4"); pass(2500)
+            running = false; popup = Triple("Draw by agreement", "strip", 1); pass(8000)
+        }, check = { if (appLines().lastOrNull { it.startsWith("app result") } != "app result draw agreement") "he played on and the page says draw by agreement, the engine heard ${appLines().filter { it.startsWith("app result") }}" else null }),
+        // FB-5, the ordinary case: he resigns on the page too. One game in the list, and the engine hears it once.
+        s("FBB5", "resigns-then-he-resigns-on-the-page", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("fab1e5b", ResigningEngine(7, true, 4))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); pass(4000)
+            running = false; popup = Triple("White resigned", "strip", 1); pass(30_000)
+        }, check = { resignedOnce() ?: if (log().none { it.startsWith("RESULT_AS_RESIGNED ") }) "the page was not read" else null }),
+        s("FBB5", "resigns-then-the-page-says-only-you-lost", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("fab1e5b", ResigningEngine(7, true, 4))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); pass(4000)
+            running = false; popup = Triple("You lost", "strip", 1); pass(30_000)
+        }, check = { resignedOnce() }),
+        s("FBB5", "resigns-then-nothing-is-read", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("fab1e5b", ResigningEngine(7, true, 4))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); pass(30_000)
+        }, check = { resignedOnce() }),
+        // FB-5 with F33: the draw shows, and the next game is there before a second look.
+        s("FBB5", "resigns-then-a-draw-and-at-once-the-next-game", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("fab1e5b", ResigningEngine(7, true, 4))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); pass(4000)
+            running = false; popup = Triple("Draw by agreement", "strip", 1)
+            var n = 0; while (log().none { it.startsWith("RESULT_SEEN_ONCE ") } && n++ < 40) pass(200)
+            newGame(); pass(8000)
+        }, check = {
+            val games = log().filter { it.startsWith("GAME_LOG_ADDED ") || it.startsWith("GAME_LOG_UPDATED ") }
+            if (games.size != 2 || !games[1].startsWith("GAME_LOG_UPDATED ") || !games[1].contains("result='Draw'")) "games list: $games" else null
+        }),
         s("S1a", "black-first-move-already-there", white = false, blink = true, noBase = LAST, script = {
             setPosition(listOf("e2e4")); running = true; pass(5000); waitMove(6000); pass(300)
         }, check = { newGameFound() }),
