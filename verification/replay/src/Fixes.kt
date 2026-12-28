@@ -1137,7 +1137,24 @@ object Fixes {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(70_000); running = false; popup = Triple("White won by resignation", "top", 1); pass(6000)
             if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
             markNow(); popup = null; clockHidden = true; setPosition(moves.take(2)); pass(5000)
-        }, check = { if (newGames() != mark) "looking back at a finished game started a new one" else null })
+        }, check = { if (newGames() != mark) "looking back at a finished game started a new one" else null }),
+        // Duet, 66fa5f9.
+        s("D4", "locked-while-the-clocks-are-read", blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(20_000)
+            v.ocr.delayMs = 5000; setPosition(emptyList()); while ((v.get(v.tracker, "scanMutex") as kotlinx.coroutines.sync.Mutex).isLocked.not() && ticks < 900) tick()
+            if (ticks >= 900) error("no clock read under way")
+            v.set(v.tracker, "pollJob", v.lastTick)
+            // The app's main thread asks what to keep; the text reader's answer would have to come through that same thread.
+            val main = Thread { v.call(v.tracker, "whatToKeep") }.apply { isDaemon = true; start() }
+            repeat(20) { main.join(100); Sim.drain() }
+            mark = if (main.isAlive) 1 else 0
+        }, check = { if (mark == 1) "the main thread waits for ever for a text read that it has to finish itself" else null }),
+        // Opus G, OG-4.
+        s("OGA", "capture-ended-while-the-clocks-are-read", noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5"); running = false; pass(1000); newGame(); pass(1200)
+            if (log().none { it.startsWith("STARTPOS_IGNORED_CLOCKS ") }) error("the start position isn't being waited on")
+            shownAt = endedByAndroidWhileReading()
+        }, check = { if (shownAt < 0) "Android ended the capture while the clocks were being read: 10 s later onDestroy still holds the main thread" else null })
     )
 
     /** The page's status bar shows the minute; let it change now rather than inside the part that must stay still. */
@@ -1145,6 +1162,42 @@ object Fixes {
 
     private fun Game.behindOnStillPage(): String? =
         if (trackerMoves() != moves) "8 s after the answer on a still page the app has ${trackerMoves()}, the page has $moves; old arrow still drawn: ${v.call(v.service, "getArrowMask") != null} (${shownMove()})" else null
+
+    /**
+     * The reading loop is in the middle of reading the clocks when Android ends the capture. The text reader answers on the
+     * main thread, which is in onDestroy then; everything else runs on. How long onDestroy took; -1 when it never came back.
+     */
+    private fun Game.endedByAndroidWhileReading(): Long {
+        var mainBusy = false
+        val waiting = java.util.concurrent.ConcurrentLinkedQueue<Runnable>()
+        val posted = java.util.concurrent.ConcurrentHashMap<Runnable, Runnable>()
+        android.os.Looper.queue = object : android.os.Looper.Queue {
+            override fun post(r: Runnable, delayMs: Long) {
+                val gate = Runnable { posted.remove(r); if (mainBusy) waiting.add(r) else r.run() }
+                posted[r] = gate; Sim.mainQueue.post(gate, delayMs)
+            }
+            override fun remove(r: Runnable) { posted.remove(r)?.let { Sim.remove(it) }; waiting.remove(r) }
+            override fun removeAll() {}
+        }
+        v.ocr.delayMs = 50 // the OnePlus needs about 100 ms for both clocks
+        v.tracker.javaClass.getDeclaredMethod("startPollLoop", Long::class.java).apply { isAccessible = true }.invoke(v.tracker, 0L)
+        android.media.ImageReader.source = java.util.function.Supplier { null } // the screen stands still
+        val lock = v.get(v.tracker, "scanMutex") as kotlinx.coroutines.sync.Mutex
+        var n = 0; while (!lock.isLocked && n++ < 100) Sim.advanceTo(Sim.now + 10)
+        if (!lock.isLocked) error("the loop read no clocks")
+        v.set(v.service, "endedByAndroid", true)
+        mainBusy = true
+        val from = Sim.now
+        val main = Thread { v.call(v.service, "onDestroy") }.apply { isDaemon = true; start() }
+        for (i in 1..100) { main.join(20); if (!main.isAlive) break; Sim.advanceTo(Sim.now + 100) }
+        val took = if (main.isAlive) -1 else Sim.now - from
+        mainBusy = false
+        waiting.forEach { Sim.enqueue(it) }
+        for (i in 1..100) { Sim.advanceTo(Sim.now + 100); main.join(20); if (!main.isAlive) break }
+        if (took < 0 && main.isAlive) error("onDestroy hangs even with the text reader's answer")
+        android.os.Looper.queue = Sim.mainQueue
+        return took
+    }
 
     private val LAST = "repaired for the last version, new code only"
 
