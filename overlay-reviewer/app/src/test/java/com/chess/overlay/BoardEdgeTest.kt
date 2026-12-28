@@ -30,6 +30,17 @@ class BoardEdgeTest {
         }
     }
 
+    @Test fun cutOffUnderTheStatusOrNavigationBarIsNeverOneRowOff() {
+        for (out in 15..180 step 5) for (atTop in listOf(true, false)) {
+            val top = if (atTop) 110 - out else 3168 - 110 - 1440 + out
+            val b = DrawnBoard.draw(start, 1440, 3168, top = top)
+            java.util.Arrays.fill(b.raw(), if (atTop) 0 else (3168 - 110) * 1440, if (atTop) 110 * 1440 else 3168 * 1440, 0xFF000000.toInt())
+            val d = BoardVisionEngine().detectBoard(b, null)
+            // A few pixels under a bar leave the right frame; anything else is no board.
+            assertTrue("$out px of the board lie under the ${if (atTop) "status" else "navigation"} bar; the app took ${d?.bounds}", d == null || abs(d.bounds.top - top) <= 4)
+        }
+    }
+
     @Test fun aChequeredPageAroundItDoesNotHideABoard() {
         val b = DrawnBoard.draw(start, 1440, 3168, top = 900)
         val px = b.raw()

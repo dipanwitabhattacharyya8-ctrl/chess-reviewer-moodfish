@@ -974,6 +974,16 @@ class BoardVisionEngine {
             refuse()
             return null
         }
+        // Under the status bar nothing of a hidden row shows. The frame's far end then lies past the board: near the screen's
+        // top and bottom that end has to be chequered too.
+        val bottom = refinedTop + bestSize
+        val inset = max(6, (s * 0.06f).toInt()) // a board with side margins can be measured 4 px too large
+        if ((refinedTop < h * 0.10f && !chequerGoesOn(w, stride, refinedLeft, bestSize, bottom - inset, (refinedTop + 6 * s).toInt() - inset, at)) ||
+            (bottom > h * 0.90f && !chequerGoesOn(w, stride, refinedLeft, bestSize, refinedTop + inset, (refinedTop + 2 * s).toInt() + inset, at))
+        ) {
+            refuse()
+            return null
+        }
         return Rect(refinedLeft, refinedTop, refinedLeft + bestSize, refinedTop + bestSize)
     }
 
