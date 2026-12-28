@@ -224,6 +224,11 @@ object Fixes {
     }
 
     fun all(): List<Spec> = if (System.getenv("SUSPECTS") != null) suspects() else listOf(
+        // SC-4: the last line of a stalemate text sits where the status message is while it is first read. With the battery
+        // savings on (the normal way) the still screen was then never read again, and the result was lost.
+        Spec("fix-SC4-result-touching-the-status-message", 571, w = 610, h = 1328, theme = 1, userWhite = true, clockMs = null, plies = 59,
+            ending = "Stalemate", resultPlace = "below", followMoodfish = 0.8321164432314571, quick = true, margin = 0,
+            fix = "SC4", noBase = LAST, check = { if (v.gameLog().isEmpty()) "the stalemate on the still screen was never noted: the Game Log is empty" else null }),
         // SC-1: an increment of 5 s, once learned, is still 5 s on the later moves (think times of a fraction of a second).
         s("SC1", "increment-of-5-stays-5", clock = 300_000, inc = 5_000, blink = true, noBase = LAST, script = {
             pass(1000)

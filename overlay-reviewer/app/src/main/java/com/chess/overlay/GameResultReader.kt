@@ -18,7 +18,10 @@ data class DetectedGameResult(
 class GameResultReader(
     private val recognizer: TextRecognizer
 ) {
-    /** True when the last [scanFullScreen] gave no answer at all, as opposed to finding no result. */
+    /**
+     * True when the last [scanFullScreen] gave no answer at all, as opposed to finding no result: the read failed, or one of
+     * our windows touched a line of what would be a result. The picture then doesn't count as read.
+     */
     @Volatile
     var lastReadFailed = false
         private set
@@ -39,17 +42,18 @@ class GameResultReader(
                     if (!cont.isActive) return@addOnSuccessListener
                     if (ReplayRecorder.active) ReplayRecorder.onOcr(recordCrc, bitmapCopy.width, bitmapCopy.height, result)
                     val kept = mutableListOf<String>()
+                    val withTouched = mutableListOf<String>() // SC-4: also the lines that one of our windows only touches
                     for (block in result.textBlocks) {
                         for (line in block.lines) {
                             val box = line.boundingBox
-                            if (box != null && excludeRects.any { Rect.intersects(box, it) }) {
-                                continue
-                            }
                             val txt = line.text.trim()
-                            if (txt.isNotEmpty()) kept.add(txt)
+                            if (txt.isEmpty() || box != null && excludeRects.any { it.contains(box) }) continue
+                            withTouched.add(txt)
+                            if (box == null || excludeRects.none { Rect.intersects(box, it) }) kept.add(txt)
                         }
                     }
                     val read = if (kept.isEmpty()) null else parseResultLines(kept, userIsWhite)
+                    lastReadFailed = read == null && withTouched.size > kept.size && parseResultLines(withTouched, userIsWhite) != null
                     cont.resume(read to if (read == null) bareScoreIgnored(kept) else null)
                 }
                 .addOnFailureListener { e ->
