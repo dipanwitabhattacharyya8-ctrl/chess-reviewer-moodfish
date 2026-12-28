@@ -2,7 +2,7 @@
 """Repeatable regression check suite for CHECK.md High & Medium findings.
 
 Runs on Android device over adb against com.chess.overlay (debug build) and
-verification/clock_test.html served locally on 127.0.0.1:8765 (adb reverse).
+verification/clock_test.html (not in git) served locally on 127.0.0.1:8765 (adb reverse).
 
 Safety rules:
 - Uses only local clock_test.html (never live sites, never signs in).
@@ -25,15 +25,9 @@ import sys
 import time
 import zipfile
 from pathlib import Path
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from app_events import AppEvents, old_files_left, without_moves
-
-STARTPOS_WHITE_MOVES = frozenset({
-    "a2a3", "a2a4", "b2b3", "b2b4", "c2c3", "c2c4", "d2d3", "d2d4",
-    "e2e3", "e2e4", "f2f3", "f2f4", "g2g3", "g2g4", "h2h3", "h2h4",
-    "b1a3", "b1c3", "g1f3", "g1h3",
-})
 
 ROOT = Path("/home/amitava/projects/moodfish-v3")
 # A second build beside the usual one (1.6 while 1.5.0 is still tested): APP_REPO and APP_BUILD name its two folders.
@@ -50,9 +44,11 @@ MAX_WAIT_PER_TEST_S = 180.0
 ENGINE_PROC_PATTERNS = (
     "libstockfish.so",
     "libmaia_sidecar",
+    "libmaia_ponder",
     "libsf19_dotprod",
     "libsf19_armv8",
     "liballie_sidecar",
+    "/bin/start",
 )
 
 
@@ -121,19 +117,25 @@ class Device:
         return self.sh("date", "+'%m-%d %H:%M:%S.000'").stdout.strip()
 
     def logcat_since(self, ts: str) -> str:
-        return subprocess.run(
+        r = subprocess.run(
             self.base + ["logcat", "-d", "-T", ts],
             text=True,
             errors="replace",
             capture_output=True,
             timeout=20.0,
-        ).stdout
+        )
+        if r.returncode != 0:
+            raise RuntimeError(f"logcat failed (rc={r.returncode}): {r.stderr.strip()[:160]}")
+        return r.stdout
 
     def engine_pids(self) -> List[Tuple[int, str]]:
         # ps -A shows all processes; filter only app-sandbox engine binaries
-        out = self.sh("ps", "-A", "-o", "PID,NAME,ARGS").stdout
+        r = self.sh("ps", "-A", "-o", "PID,NAME,ARGS")
+        lines = r.stdout.splitlines()
+        if r.returncode != 0 or len(lines) < 2 or "PID" not in lines[0]:
+            raise RuntimeError(f"ps failed (rc={r.returncode})")
         hits: List[Tuple[int, str]] = []
-        for line in out.splitlines()[1:]:
+        for line in lines[1:]:
             if any(p in line for p in ENGINE_PROC_PATTERNS):
                 parts = line.strip().split(None, 2)
                 if parts and parts[0].isdigit():
@@ -141,10 +143,13 @@ class Device:
         return hits
 
     def launcher_pids(self) -> List[int]:
-        out = self.sh("ps", "-A", "-o", "PID,NAME,ARGS").stdout
+        r = self.sh("ps", "-A", "-o", "PID,NAME,ARGS")
+        lines = r.stdout.splitlines()
+        if r.returncode != 0 or len(lines) < 2 or "PID" not in lines[0]:
+            raise RuntimeError(f"ps failed (rc={r.returncode})")
         pids = []
-        for line in out.splitlines()[1:]:
-            if "libstockfish.so" in line and "taskset" not in line and "sh -c" not in line:
+        for line in lines[1:]:
+            if ("libstockfish.so" in line or "/bin/start" in line) and "taskset" not in line and "sh -c" not in line:
                 parts = line.strip().split(None, 2)
                 if parts and parts[0].isdigit():
                     pids.append(int(parts[0]))
@@ -263,10 +268,12 @@ class Device:
         return {"kept": seen and went, "move_opp": seen, "position_go": went, "missed_tap": missed}
 
     def dump_xml(self) -> str:
+        self.sh("rm", "-f", "/sdcard/ui.xml")
         self.sh("uiautomator", "dump", "/sdcard/ui.xml")
         return self.sh("cat", "/sdcard/ui.xml").stdout
 
     def start_overlay(self, level_label: Optional[str] = None, wait_ready: bool = True, reopen_firefox: bool = True) -> None:
+        self.brain_said = ""
         self.bring_main_to_front()
         if level_label:
             lvl = self.find_button_center(level_label)
@@ -315,8 +322,13 @@ class Device:
         if not p:
             return False
         native_dir = p.splitlines()[0].removeprefix("package:").rsplit("/", 1)[0] + "/lib/arm64"
+        trial = self.trial_engine_in_use()
         helper = self.sh("test", "-f", f"{native_dir}/liballie_sidecar.so", "&&", "echo", "YES").stdout
-        weights = self.sh("run-as", PKG, "test", "-f", "files/allie/model.safetensors", "&&", "echo", "YES").stdout
+        if "YES" not in helper and trial:
+            helper = self.sh("run-as", PKG, "test", "-f", f"{trial[0]}/bin/liballie_sidecar.so", "&&", "echo", "YES").stdout
+        weights = self.sh(
+            f"run-as {PKG} sh -c '(test -f files/allie/manifest.json || (test -f files/allie/model.safetensors && test -f files/allie/look.safetensors && test -f files/allie/strength.json)) && echo YES'",
+        ).stdout
         return "YES" in helper and "YES" in weights
 
     def new_brain_on(self) -> bool:
@@ -366,26 +378,33 @@ class Device:
         return self._read_build_json(raw)
 
     def trial_engine_in_use(self) -> Optional[Tuple[str, str]]:
-        """Matches EngineUpdate.inUse(): (device_zip_path, commit) if a usable newer zip sits in files/engine/engine.zip."""
-        own = self.own_engine_build()
-        if own is None:
+        """The installed engine that plays: (its folder, its commit). None when it is the app's own.
+
+        EngineStore.kt: files/engine/next (if present) or files/engine/current names the folder, or says `own`. Until 2.0.0 the file was files/engine/engine.zip.
+        """
+        r = self.sh(
+            f"run-as {PKG} sh -c 'if [ -e files/engine/next ]; then head -n 1 files/engine/next; "
+            "elif [ -e files/engine/current ]; then cat files/engine/current; "
+            "else echo own; fi'",
+        )
+        name = r.stdout.strip()
+        if r.returncode != 0 or not name:
+            raise RuntimeError(f"could not read files/engine/current (rc={r.returncode})")
+        if name == "own":
             return None
-        chk = self.sh("run-as", PKG, "test", "-f", "files/engine/engine.zip", "&&", "echo", "YES").stdout
-        if "YES" not in chk:
-            return None
+        if not re.fullmatch(r"[A-Za-z0-9_+-][A-Za-z0-9._+-]{0,99}", name) or name.endswith(".part"):
+            raise RuntimeError(f"files/engine/current holds an invalid folder name: {name!r}")
+        if "YES" in self.sh("run-as", PKG, "test", "-e", f"files/engine/{name}/aside", "&&", "echo", "YES").stdout:
+            raise RuntimeError(f"files/engine/current names {name}, which is put aside")
         raw = subprocess.run(
-            self.base + ["exec-out", f"run-as {PKG} cat files/engine/engine.zip"],
+            self.base + ["exec-out", f"run-as {PKG} cat files/engine/{name}/engine.zip"],
             capture_output=True,
             timeout=30.0,
         ).stdout
-        upd = self._read_build_json(raw)
-        if upd and upd["native"] == own["native"] and upd["at"] > own["at"]:
-            return f"/data/user/0/{PKG}/files/engine/engine.zip", upd["commit"]
-        return None
-
-    def engine_strikes(self) -> int:
-        s = self.sh("run-as", PKG, "cat", "files/engine/strikes").stdout.strip()
-        return max(0, int(s)) if s.isdigit() else 0
+        build = self._read_build_json(raw)
+        if build is None:
+            raise RuntimeError(f"files/engine/current names {name}, but its engine.zip can't be read")
+        return f"/data/user/0/{PKG}/files/engine/{name}", build["commit"]
 
 
 def compute_reported_clock_ms(my_clock_ms: int) -> int:
@@ -420,9 +439,9 @@ def test_static_contracts() -> Dict:
     ce = ce_path.read_text(encoding="utf-8")
     checks = [
         ("A1_stopEngineAsync", "fun stopEngineAsync()" in ce),
-        ("A1_kill_before_close", ce.find("AndroidProcess.sendSignal(pid, 9)") < ce.find("inp?.close()")),
+        ("A1_kill_before_close", 0 <= ce.find("AndroidProcess.sendSignal(pid, 9)") < ce.find("inp?.close()")),
         ("A2_async_readUntilToken", "engineScope.async" in ce and "readUntilTokenLocked(" in ce),
-        ("A3_bfs_before_kill", ce.find("collectDescendantPids(rootPid)") < ce.find("proc.destroy()")),
+        ("A3_bfs_before_kill", 0 <= ce.find("collectDescendantPids(rootPid)") < ce.find("proc.destroy()")),
         ("A3_kill_tree_skipped_log", "KILL_TREE_SKIPPED" in ce),
         ("A5_retry_clock_adjust", "RETRY_SKIPPED_LOW_CLOCK" in ce and "remainingAfterElapsed" in ce),
         ("A7_post_bestmove_drain", "drainReadyOkLocked(w, r, READY_TIMEOUT_MS)" in ce),
@@ -514,12 +533,6 @@ def test_phantom_setting(dev: Device) -> Dict:
     }
 
 
-def run_sandbox_python_script(dev: Device, py_code: str, timeout: float = 180.0) -> subprocess.CompletedProcess:
-    # Run small python harness inside run-as com.chess.overlay using bundled CPython libpython?
-    # Note: we run via adb shell sh calling run-as com.chess.overlay on native launcher directly.
-    return dev.sh("run-as", PKG, "sh", "-c", f"'{py_code}'", timeout=timeout)
-
-
 def test_engine_low_clock_and_restarts(dev: Device, restarts: int, new_brain: bool = False) -> Tuple[Dict, Dict]:
     """Host-driven interactive stdin/stdout pipes into `run-as com.chess.overlay libstockfish.so`.
 
@@ -548,8 +561,13 @@ def test_engine_low_clock_and_restarts(dev: Device, restarts: int, new_brain: bo
         import threading
         home = f"/data/user/0/{PKG}/files/moodfish_home"
         brain = f"MOODFISH_ALLIE_DIR=/data/user/0/{PKG}/files/allie " if new_brain else ""
-        upd_env = f"MOODFISH_ENGINE_ZIP={trial[0]} " if trial else ""
-        remote_cmd = f"run-as {PKG} sh -c 'HOME={home} XDG_DATA_HOME={home}/data {upd_env}{brain}exec {exe}'"
+        app_env = f"MOODFISH_APP=1 MOODFISH_ENGINE_DIR={native_dir} "   # as EngineLaunch.kt starts it
+        launch_cmd = exe
+        if trial:
+            app_env += f"MOODFISH_ENGINE_ZIP={trial[0]}/engine.zip MOODFISH_UPDATE_DIR={trial[0]} "
+            if "YES" in dev.sh("run-as", PKG, "test", "-f", f"{trial[0]}/bin/start", "&&", "echo", "YES").stdout:
+                launch_cmd = f"/system/bin/linker64 {trial[0]}/bin/start"
+        remote_cmd = f"run-as {PKG} sh -c 'HOME={home} XDG_DATA_HOME={home}/data {app_env}{brain}exec {launch_cmd}'"
         p = subprocess.Popen(
             dev.base + ["shell", remote_cmd],
             stdin=subprocess.PIPE,
@@ -621,7 +639,7 @@ def test_engine_low_clock_and_restarts(dev: Device, restarts: int, new_brain: bo
         send(p, "uci")
         ok, uci_lines = read_until(p, "uciok", 60.0)
         bline_a6 = next((l for l in uci_lines if l.startswith("info string build ")), "")
-        if expected_commit and f"info string build {expected_commit} " not in bline_a6:
+        if not expected_commit or f"info string build {expected_commit} " not in bline_a6:
             a6_ok = False
             a6_details.append(f"build_mismatch want={expected_commit} got={bline_a6!r}")
         if not ok:
@@ -633,7 +651,8 @@ def test_engine_low_clock_and_restarts(dev: Device, restarts: int, new_brain: bo
             send(p, "setoption name Mode value Persistent")
             send(p, "isready")
             ok, ready_lines = read_until(p, "readyok", 120.0)
-            maia_err = [l for l in ready_lines if "Maia model file not found" in l or "stand-in" in l]
+            err_needles = ("Maia model file not found", "stand-in", "info string Allie:", "info string app brain failed")
+            maia_err = [l for l in uci_lines + ready_lines if any(k in l for k in err_needles)]
             if new_brain:
                 names = [line for _, line in dev.engine_pids()]
                 allie = sum("liballie_sidecar" in n for n in names)
@@ -657,6 +676,8 @@ def test_engine_low_clock_and_restarts(dev: Device, restarts: int, new_brain: bo
                     ("b", 1500, "e2e4"),
                     ("b", 2000, "e2e4 e7e5 g1f3"),
                 ]
+                if new_brain:
+                    send(p, "setoption name Debug value true")   # only then the engine says that Allie chose the move
                 for side, real_ms, moves in cases:
                     rep = compute_reported_clock_ms(real_ms)
                     assert rep > 0
@@ -669,10 +690,13 @@ def test_engine_low_clock_and_restarts(dev: Device, restarts: int, new_brain: bo
                     ok, lines = read_until(p, "bestmove ", 10.0)
                     dt_ms = (time.monotonic() - t0) * 1000.0
                     bm = lines[-1] if lines and lines[-1].startswith("bestmove ") else "NONE"
-                    passed_case = ok and bm != "NONE" and dt_ms < 3000.0
+                    go_err = [l for l in lines if any(k in l for k in err_needles)]
+                    allie_used = any(l.startswith("info string moodfish allie") for l in lines)
+                    passed_case = ok and bm != "NONE" and dt_ms < float(real_ms) and not go_err and (not new_brain or allie_used)
                     if not passed_case:
                         a6_ok = False
-                    a6_details.append(f"side={side} real={real_ms}ms reported={rep}ms dt={dt_ms:.0f}ms {bm} ok={passed_case}")
+                    said = next((l for l in lines if l.startswith("info string moodfish ")), "").removeprefix("info string moodfish ")
+                    a6_details.append(f"side={side} real={real_ms}ms reported={rep}ms dt={dt_ms:.0f}ms {bm} allie={allie_used} ok={passed_case} {said[:70]}".rstrip())
                     # Verify post-bestmove readyok drain too
                     send(p, "isready")
                     rok, _ = read_until(p, "readyok", 10.0)
@@ -698,7 +722,7 @@ def test_engine_low_clock_and_restarts(dev: Device, restarts: int, new_brain: bo
         send(rp, "uci")
         ok1, uci_l = read_until(rp, "uciok", 60.0)
         bline_r = next((l for l in uci_l if l.startswith("info string build ")), "")
-        build_ok = (not expected_commit) or (f"info string build {expected_commit} " in bline_r)
+        build_ok = bool(expected_commit) and (f"info string build {expected_commit} " in bline_r)
         ok2 = False
         if ok1:
             send(rp, "isready")
@@ -728,71 +752,6 @@ def test_engine_low_clock_and_restarts(dev: Device, restarts: int, new_brain: bo
     return a6_res, r_res
 
 
-def evaluate_a2_trial(
-    killed_startup: List[int],
-    killed_tree_pids: Set[int],
-    ok_a2_err: bool,
-    chunk_a2: str,
-    strikes_before: int,
-    own_commit: Optional[str],
-    procs_after_ready: List[Tuple[int, str]],
-    expected_tree: int,
-    zero_after_stop: bool,
-    rem_after_stop: List[Tuple[int, str]],
-) -> Dict:
-    """Exact A2 verdict when a trial engine zip was in use for the killed start."""
-    expected_strikes = strikes_before + 1
-    after_pids = {pid for pid, _ in procs_after_ready}
-    survivors = sorted(killed_tree_pids & after_pids)
-    m_tr = re.search(r"ENGINE_UPDATE_TROUBLE what=start strikes=(\d+)", chunk_a2)
-    strike_seen = int(m_tr.group(1)) if m_tr else None
-    rejected_seen = "ENGINE_UPDATE_REJECTED" in chunk_a2
-    reject_ok = rejected_seen == (expected_strikes >= 3)
-    trouble_ok = (strike_seen == expected_strikes) and reject_ok
-
-    tail_after_tr = chunk_a2[m_tr.end():] if m_tr else ""
-    idx_off = tail_after_tr.find("ENGINE_UPDATE on=false")
-    tail_after_off = tail_after_tr[idx_off:] if idx_off >= 0 else ""
-    idx_ready = tail_after_off.find("READY Moodfish initialized") if idx_off >= 0 else -1
-    own_build_m = re.search(r"info string build (\S+)", tail_after_off[:idx_ready] if idx_ready >= 0 else tail_after_off)
-    own_build_ok = (not own_commit) or (own_build_m is not None and own_build_m.group(1) == own_commit)
-    own_ready_ok = idx_off >= 0 and idx_ready >= 0 and own_build_ok
-
-    tail_after_ready = tail_after_off[idx_ready:] if idx_ready >= 0 else ""
-    m_mv = re.search(r"SHOW_MOVE (\S+) plies=0\b", tail_after_ready)
-    move_uci = m_mv.group(1) if m_mv else None
-    move_legal = move_uci in STARTPOS_WHITE_MOVES if move_uci else False
-
-    killed_gone = bool(killed_tree_pids) and not survivors
-    fallback_tree_ok = len(procs_after_ready) == expected_tree and not survivors
-    passed = (
-        bool(killed_startup)
-        and ok_a2_err
-        and killed_gone
-        and trouble_ok
-        and own_ready_ok
-        and move_legal
-        and fallback_tree_ok
-        and zero_after_stop
-    )
-    return {
-        "name": "A2_kill_during_startup_no_hang",
-        "passed": passed,
-        "details": [
-            f"trial_engine_fallback=True",
-            f"killed_startup_pid={killed_startup}",
-            f"killed_tree_pids={sorted(killed_tree_pids)}",
-            f"killed_survivors={survivors}",
-            f"error_logged={ok_a2_err}",
-            f"strike_expected={expected_strikes} strike_seen={strike_seen} rejected_seen={rejected_seen} reject_ok={reject_ok}",
-            f"own_ready={idx_ready >= 0} own_build={own_build_m.group(1) if own_build_m else None} want_own={own_commit}",
-            f"own_move={move_uci} move_legal={move_legal}",
-            f"fallback_procs={len(procs_after_ready)} expected_tree={expected_tree}",
-            f"zero_after_stop={zero_after_stop} leftover_after_stop={len(rem_after_stop)}",
-        ],
-    }
-
-
 def start_move(log: str) -> bool:
     """Was a move shown for the starting position (plies=0)? That was the fault fixed in 1.1.0: a look at the start position in mid-game brought a
     first move, then always c2c4. The new brain has other first moves too, and c2c4 later in a game (plies=6) is only a move."""
@@ -818,12 +777,18 @@ def test_app_flow(dev: Device) -> List[Dict]:
     idx_ucn = next((i for i, l in enumerate(ng_lines) if ">>> ucinewgame" in l), -1)
     idx_go = next((i for i, l in enumerate(ng_lines) if ">>> go " in l), -1)
     idx_rok = next((i for i, l in enumerate(ng_lines) if i > idx_ucn and "<<< readyok" in l), -1) if idx_ucn >= 0 else -1
-    a8_ok = ok_ng and idx_ucn >= 0 and idx_rok > idx_ucn and (idx_go == -1 or idx_go > idx_rok)
+    a8_ok = ok_ng and idx_ucn >= 0 and idx_rok > idx_ucn and idx_go > idx_rok
     npu_ok = ("AI_CHIP_INIT OK model=maia3-79m" in log_ng) and ("dev=qnn-htp-fp16" in log_ng)
     brain = dev.new_brain_on()
     if brain:   # 1.6: Allie plays on the processor, so the AI chip is not started; the engine must have been told so
         npu_ok = "AI_CHIP_INIT" not in log_ng and "setoption name Brain value Allie" in log_ng
-    no_standin = ("Maia model file not found" not in log_ng) and ("playing with the stand-in" not in log_ng)
+    no_standin = (
+        ("Maia model file not found" not in log_ng)
+        and ("playing with the stand-in" not in log_ng)
+        and ("info string Allie:" not in log_ng)
+        and ("BRAIN FAILED" not in log_ng)
+        and ("BRAIN MISSING" not in log_ng)
+    )
     a8_ok = a8_ok and npu_ok and no_standin
     results.append({
         "name": "A8_ucinewgame_before_first_go",
@@ -862,20 +827,28 @@ def test_app_flow(dev: Device) -> List[Dict]:
 
     # Verify strict stop/readyok invariants across full log so far
     in_go = False
+    stop_seen_for_go = False
     stray_stops = 0
     stop_count = 0
+    go_count = 0
+    bestmove_count = 0
     missing_drain = 0
     discard_count = 0
     all_lines = full_after_a4.splitlines()
     for i, line in enumerate(all_lines):
         if ">>> go " in line:
             in_go = True
+            stop_seen_for_go = False
+            go_count += 1
         elif ">>> stop" in line:
             stop_count += 1
-            if not in_go:
+            if not in_go or stop_seen_for_go:
                 stray_stops += 1
+            stop_seen_for_go = True
         elif "<<< bestmove " in line:
             in_go = False
+            stop_seen_for_go = False
+            bestmove_count += 1
             # Scan forward until the next >>> position / >>> go (in v3.5 clock games, isready->readyok is deferred
             # until right before the next position/go so opponent-turn preparing is not cancelled right after bestmove).
             # A trailing bestmove with no subsequent position/go yet is still pending its next turn's drain.
@@ -897,8 +870,10 @@ def test_app_flow(dev: Device) -> List[Dict]:
             discard_count += 1
     results.append({
         "name": "A7_stop_in_flight_and_readyok_drain",
-        "passed": stray_stops == 0 and missing_drain == 0,
+        "passed": go_count > 0 and bestmove_count > 0 and stray_stops == 0 and missing_drain == 0,
         "details": [
+            f"go_count={go_count}",
+            f"bestmove_count={bestmove_count}",
             f"stop_count={stop_count}",
             f"stray_stops={stray_stops}",
             f"discard_count={discard_count}",
@@ -928,7 +903,7 @@ def test_app_flow(dev: Device) -> List[Dict]:
     # --- A6b: On-device OCR with low clocks (0:01.5, 0:02.0, 0:02.8) ---
     a6b_ok = True
     a6b_details = []
-    for clk in ("0:01.5", "0:02.0", "0:02.8"):
+    for clk, real_ms in (("0:01.5", 1500), ("0:02.0", 2000), ("0:02.8", 2800)):
         dev.reset_to_mid()
         l_lk = len(dev.read_log())
         dev.open_url(f"{BASE_URL}?tc=10+0&my={clk}&opp=0:30.0&ts={int(time.time() * 1000)}_{clk}", 1.2)
@@ -944,7 +919,7 @@ def test_app_flow(dev: Device) -> List[Dict]:
         ok_mv, chunk_mv = dev.wait_for_log("SHOW_MOVE", l_lk, 15.0)
         m_mv = re.findall(r"SHOW_MOVE (\S+)", chunk_mv)
         dt = time.monotonic() - t_go
-        ok_clk = wtime > 0 and ok_mv and dt < 3.0
+        ok_clk = 0 < wtime < real_ms and ok_mv and dt < 3.0
         if not ok_clk:
             a6b_ok = False
         a6b_details.append(f"clk={clk} wtime={wtime} move={m_mv[-1] if m_mv else 'NONE'} wait_after_go={dt:.2f}s ok={ok_clk}")
@@ -999,7 +974,7 @@ def test_app_flow(dev: Device) -> List[Dict]:
     kill_root_ss = "KILL_ROOT_SIGKILL" in chunk_ss
     time.sleep(0.8)
     procs_ss_after = dev.engine_pids()
-    a1b_ok = ok_go_ss and bool(pids_ss) and timed_out and kill_orphan_ss and ok_ss_rec and len(procs_ss_after) == expected_tree
+    a1b_ok = ok_go_ss and bool(pids_ss) and timed_out and kill_root_ss and kill_orphan_ss and ok_ss_rec and len(procs_ss_after) == expected_tree
     results.append({
         "name": "A1b_app_sigstop_launcher_watchdog",
         "passed": a1b_ok,
@@ -1022,16 +997,18 @@ def test_app_flow(dev: Device) -> List[Dict]:
     if pids_st:
         dev.sh("run-as", PKG, "kill", "-STOP", str(pids_st[0]))
     dev.play("c7c5", 0.25)
-    dev.wait_for_log(">>> go movetime 3000", l_st, 15.0)
+    ok_go_st, _ = dev.wait_for_log(">>> go movetime 3000", l_st, 15.0)
     stop_dt = dev.stop_overlay()
     zero_after_stop, rem_stop = dev.wait_zero_engine_procs(8.0)
     lc = dev.logcat_since(ts_start)
     anr_hits = [l for l in lc.splitlines() if "ANR in com.chess.overlay" in l]
-    a1a_ok = stop_dt < 4.0 and zero_after_stop and not anr_hits
+    a1a_ok = bool(pids_st) and ok_go_st and stop_dt < 4.0 and zero_after_stop and not anr_hits
     results.append({
         "name": "A1a_stop_overlay_midsearch_no_anr",
         "passed": a1a_ok,
         "details": [
+            f"stopped_pid={pids_st}",
+            f"ok_go={ok_go_st}",
             f"stop_call_s={stop_dt:.2f}",
             f"zero_procs={zero_after_stop}",
             f"leftover={len(rem_stop)}",
@@ -1040,67 +1017,35 @@ def test_app_flow(dev: Device) -> List[Dict]:
     })
 
     # --- A2: Kill launcher during startup (initial isready -> readyok) -> immediate EOF error, zero leftovers ---
-    # When a trial engine zip is in use, ChessEngine.startFailedLocked() logs ENGINE_UPDATE_TROUBLE and immediately
-    # starts the app's own engine instead: verify every PID of the killed start is gone, the strike count is exact,
-    # the app's own engine reaches READY and plays a legal move, and closing the overlay leaves 0 engine processes.
+    # 2.0 tries the engine again when a start fails (LAST-APP.md section 4), so it comes up; 1.6 stayed down.
     dev.clear_log()
-    strikes_before_a2 = dev.engine_strikes()
-    own_build_a2 = dev.own_engine_build()
-    own_commit_a2 = own_build_a2["commit"] if own_build_a2 else None
     dev.open_url(f"{BASE_URL}?tc=10+0&ts={int(time.time() * 1000)}_a2", 1.5)
     dev.start_overlay(wait_ready=False, reopen_firefox=False)
     t0 = time.monotonic()
     killed_startup = []
-    killed_tree_pids: Set[int] = set()
     while time.monotonic() - t0 < 15.0:
-        tree_now = dev.engine_pids()
         pids = dev.launcher_pids()
         log_now = dev.read_log()
         if pids and ">>> isready" in log_now and "READY Moodfish" not in log_now:
-            killed_tree_pids = {pid for pid, _ in tree_now} | set(pids)
             dev.sh("run-as", PKG, "kill", "-9", str(pids[0]))
             killed_startup = pids
             break
         time.sleep(0.08)
-    ok_a2_err, chunk_a2 = dev.wait_for_log("ERROR Moodfish", 0, 20.0)
-    trial_in_a2 = bool(re.search(r"ENGINE_UPDATE on=true commit=", chunk_a2))
-    if trial_in_a2:
-        ok_a2_ready, chunk_a2 = dev.wait_for_log("READY Moodfish initialized", 0, 120.0)
-        procs_after_ready = dev.engine_pids()
-        if ok_a2_ready:
-            dev.sh("am", "start", "-n", "org.mozilla.firefox/.App")
-            _, chunk_a2 = dev.wait_for_log("SHOW_MOVE ", 0, 25.0)
-        zero_after_stop, rem_after_stop = False, []
-        dev.stop_overlay()
-        zero_after_stop, rem_after_stop = dev.wait_zero_engine_procs(8.0)
-        results.append(evaluate_a2_trial(
-            killed_startup=killed_startup,
-            killed_tree_pids=killed_tree_pids,
-            ok_a2_err=ok_a2_err,
-            chunk_a2=chunk_a2,
-            strikes_before=strikes_before_a2,
-            own_commit=own_commit_a2,
-            procs_after_ready=procs_after_ready,
-            expected_tree=expected_tree,
-            zero_after_stop=zero_after_stop,
-            rem_after_stop=rem_after_stop,
-        ))
-    else:
-        # 2.0 tries the engine again when a start fails (LAST-APP.md section 4), so it comes up; 1.6 stayed down.
-        ok_a2_ready, _ = dev.wait_for_log("READY Moodfish initialized", 0, 60.0)
-        dev.stop_overlay()
-        zero_a2, rem_a2 = dev.wait_zero_engine_procs(8.0)
-        results.append({
-            "name": "A2_kill_during_startup_no_hang",
-            "passed": bool(killed_startup) and ok_a2_err and ok_a2_ready and zero_a2,
-            "details": [
-                f"killed_startup_pid={killed_startup}",
-                f"error_logged={ok_a2_err}",
-                f"started_again={ok_a2_ready}",
-                f"zero_procs_after_stop={zero_a2}",
-                f"leftover={len(rem_a2)}",
-            ],
-        })
+    ok_a2_err, _ = dev.wait_for_log("ERROR Moodfish", 0, 20.0)
+    ok_a2_ready, _ = dev.wait_for_log("READY Moodfish initialized", 0, 60.0)
+    dev.stop_overlay()
+    zero_a2, rem_a2 = dev.wait_zero_engine_procs(8.0)
+    results.append({
+        "name": "A2_kill_during_startup_no_hang",
+        "passed": bool(killed_startup) and ok_a2_err and ok_a2_ready and zero_a2,
+        "details": [
+            f"killed_startup_pid={killed_startup}",
+            f"error_logged={ok_a2_err}",
+            f"started_again={ok_a2_ready}",
+            f"zero_procs_after_stop={zero_a2}",
+            f"leftover={len(rem_a2)}",
+        ],
+    })
 
     # --- A2b: SIGSTOP launcher before NEW_GAME -> newGame() 30 s timeout MUST kill tree and restart ---
     dev.clear_log()
@@ -1140,11 +1085,12 @@ def test_app_flow(dev: Device) -> List[Dict]:
         dev.sh("run-as", PKG, "kill", "-9", str(pids_a5[0]))
     ok_adj, chunk_adj = dev.wait_for_log("RETRY_CLOCK_ADJUSTED", l_a5, 30.0)
     m_adj = re.search(r"RETRY_CLOCK_ADJUSTED elapsed=(\d+)ms newActual=(\d+)ms newReported=(\d+)ms", chunk_adj)
+    adj_ok = m_adj is not None and int(m_adj.group(2)) < 12000 and 0 < int(m_adj.group(3)) < int(m_adj.group(2))
     dev.stop_overlay()
     dev.wait_zero_engine_procs(6.0)
     results.append({
         "name": "A5_retry_clock_adjusted",
-        "passed": ok_g5 and ok_adj and m_adj is not None,
+        "passed": ok_g5 and ok_adj and adj_ok,
         "details": [f"ok_go={ok_g5}", f"ok_adj={ok_adj}", m_adj.group(0) if m_adj else "no RETRY_CLOCK_ADJUSTED"],
     })
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """The installed app's engine with the new human brain (Allie 2.2), checked on the phone itself, without the screen.
 
-    PY verification/new_brain_check.py --serial S --out verification/results/new_brain_<phone>.json [--minutes 10] [--threads 4]
+    PY verification/new_brain_check.py --serial S --out verification/results/new_brain_<phone>.json [--minutes 10] [--threads 4] [--installed]
 
-Needs app 1.6 (debug build), the weights in place (tools/push_brain.py) and a Python with python-chess (Next Move's .venv-allie has it). The
+Needs app 1.6 or later (debug build), the weights in place (tools/push_brain.py) and a Python with python-chess (Next Move's .venv-allie has it). The
 overlay must be closed. Talks UCI to libstockfish.so as the app's own user, as the app does. Checks: the brain is there and alone (no Maia);
 whole games at 800, 1500, 2300 and 3000 with only legal moves, all by the new brain; low clocks and `go movetime` in time; a killed helper costs
 no move, is back in the next game, and the old brain that stood in is gone from memory; Brain Classic and an app without weights play as before; nothing is left running. Then --minutes of play
@@ -25,7 +25,7 @@ import chess
 from app_events import without_moves
 
 PKG = "com.chess.overlay"
-PROCS = ("libstockfish.so", "liballie_sidecar", "libmaia_sidecar", "libmaia_ponder", "libsf19_")
+PROCS = ("libstockfish.so", "liballie_sidecar", "libmaia_sidecar", "libmaia_ponder", "libsf19_", "/bin/start")
 
 
 class Phone:
@@ -39,8 +39,11 @@ class Phone:
     def app(self, command: str, timeout=60) -> str: return self.sh(f"run-as {PKG} sh -c '{command}'", timeout)
 
     def procs(self) -> dict[int, str]:
+        lines = self.sh("ps -A -o PID,ARGS").splitlines()
+        if not lines or "PID" not in lines[0]:
+            raise RuntimeError("ps returned no process list")
         out = {}
-        for line in self.sh("ps -A -o PID,ARGS").splitlines():
+        for line in lines:
             m = re.match(r"\s*(\d+)\s+(.*)", line)
             if m and any(p in m[2] for p in PROCS) and "sh -c" not in m[2] and "run-as" not in m[2]: out[int(m[1])] = m[2]
         return out
@@ -63,11 +66,15 @@ INSTALLED = False
 class Engine:
     def __init__(self, phone: Phone, weights=True, threads: int | None = None, env: str = ""):
         data = phone.app("pwd").strip()
+        launch = f"{phone.native}/libstockfish.so"
         if INSTALLED:          # the engine installed with "Update engine", started as the app starts it
-            folder = f"{data}/files/engine/" + phone.app("cat files/engine/current").strip(); env += f" MOODFISH_APP=1 MOODFISH_ENGINE_DIR={phone.native} MOODFISH_ENGINE_ZIP={folder}/engine.zip MOODFISH_UPDATE_DIR={folder}"
+            current = phone.app("cat files/engine/current").strip()
+            if current in ("", "own"): raise RuntimeError(f"--installed given, but files/engine/current is {current!r}")
+            folder = f"{data}/files/engine/{current}"; env += f" MOODFISH_APP=1 MOODFISH_ENGINE_DIR={phone.native} MOODFISH_ENGINE_ZIP={folder}/engine.zip MOODFISH_UPDATE_DIR={folder}"
+            if "YES" in phone.app(f"test -f {folder}/bin/start && echo YES"): launch = f"/system/bin/linker64 {folder}/bin/start"
         env += f" HOME={data}/files/moodfish_home XDG_DATA_HOME={data}/files/moodfish_home/data"
         if weights: env += f" MOODFISH_ALLIE_DIR={data}/files/allie" + (f" MOODFISH_ALLIE_THREADS={threads}" if threads else "")
-        self.p = subprocess.Popen([*phone.adb, "shell", "-T", f"run-as {PKG} sh -c '{env} exec {phone.native}/libstockfish.so'"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+        self.p = subprocess.Popen([*phone.adb, "shell", "-T", f"run-as {PKG} sh -c '{env} exec {launch}'"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
         self.q: queue.Queue = queue.Queue(); self.seen: list[str] = []; threading.Thread(target=self._read, daemon=True).start()
 
     def _read(self):
@@ -114,7 +121,7 @@ def game(e: Engine, clock: tuple[int, int], plies: int, every=None) -> dict:
 
 
 def main() -> int:
-    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("--serial", required=True); a.add_argument("--out", type=Path, required=True); a.add_argument("--minutes", type=float, default=10); a.add_argument("--threads", type=int); a.add_argument("--plies", type=int, default=80); a.add_argument("--installed", action="store_true", help="the engine now installed in files/engine, with its own bin/"); a = a.parse_args()
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("--serial", required=True); a.add_argument("--out", type=Path, required=True); a.add_argument("--minutes", type=float, default=10); a.add_argument("--threads", type=int); a.add_argument("--plies", type=int, default=80); a.add_argument("--installed", action="store_true", help="the engine now installed in files/engine, with its own bin/ if it brings one"); a = a.parse_args()
     global INSTALLED; INSTALLED = a.installed
     phone = Phone(a.serial); res: dict = {}; checks: dict[str, bool] = {}
 
@@ -124,8 +131,13 @@ def main() -> int:
     if before: print("close the overlay first"); return 1
     e = Engine(phone, threads=a.threads); lines, s = e.begin("UCI_LimitStrength value true", "UCI_Elo value 1500", "Mode value Persistent", "SimulateTime value true")
     names = list(phone.procs().values()); count = lambda x: sum(x in n for n in names)              # noqa: E731
-    check("starts", any(x.startswith("option name Brain ") for x in lines) and count("liballie_sidecar") == 1 and count("libmaia") == 0, seconds=round(s, 2), processes=len(names), names=[n.split("/")[-1][:40] for n in names])
+    build_ok = True
     if INSTALLED:
+        cur = phone.app("cat files/engine/current").strip()
+        want = json.loads(phone.app(f"cat files/engine/{cur}/manifest.json"))["commit"]
+        build_ok = bool(want) and any(f"info string build {want} " in x for x in lines)
+    check("starts", build_ok and any(x.startswith("option name Brain ") for x in lines) and count("liballie_sidecar") == 1 and count("libmaia") == 0, seconds=round(s, 2), build_ok=build_ok, processes=len(names), names=[n.split("/")[-1][:40] for n in names])
+    if INSTALLED and "liballie_sidecar" in phone.app("ls files/engine/" + phone.app("cat files/engine/current").strip() + "/bin 2>/dev/null; true"):
         own = [n for n in names if "/files/engine/" in n and "/bin/liballie_sidecar" in n]
         check("own_helper_through_linker", own and all(n.split()[0].endswith("linker64") for n in own), found=own)
     for level, clock in ((800, (300, 0)), (1500, (60, 0)), (2300, (180, 2)), (3000, (600, 0))):

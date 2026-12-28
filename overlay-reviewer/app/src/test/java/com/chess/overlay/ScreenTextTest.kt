@@ -19,6 +19,16 @@ class ScreenTextTest {
         assertEquals(null, card(status = status(EngineState.NOT_RUNNING, game = "Installing the new engine\u2026")))
     }
 
+    /** FP-3: the shade he reads the notification in hides the board. */
+    @Test
+    fun theNotificationKeepsTheGameWhileTheShadeHidesTheBoard() {
+        val hidden = status(noBoard = true)
+        assertEquals("Moodfish's move is ready", ScreenText.notice(hidden, paused = false, moveReady = true).title)
+        assertEquals("Moodfish needs a new game", ScreenText.notice(hidden.copy(needsNewGame = true), paused = false, moveReady = false).title)
+        assertEquals(ScreenText.NO_BOARD, ScreenText.notice(hidden.copy(moveCount = 0), paused = false, moveReady = false).title)
+        assertEquals(ScreenText.NO_BOARD, ScreenText.doing(hidden, paused = false, moveReady = true))
+    }
+
     @Test
     fun theMostPressingProblemWins() {
         val lost = status(needs = true, noBoard = true)
@@ -49,7 +59,8 @@ class ScreenTextTest {
         val ready = ScreenText.notice(status(game = "Moodfish's move: e2e4"), paused = false, moveReady = true)
         assertEquals("Moodfish's move is ready", ready.title)
         assertTrue("e2e4" !in ready.title + ready.text)
-        assertEquals("No board found on the screen", ScreenText.notice(status(noBoard = true), false, true).title)
+        // before the first move; in a game the shade hides the board (FP-3, below)
+        assertEquals("No board found on the screen", ScreenText.notice(status(noBoard = true).copy(moveCount = 0), false, true).title)
         assertEquals("Moodfish is paused", ScreenText.notice(status(), paused = true, moveReady = false).title)
         assertEquals("Installing the new engine",
             ScreenText.notice(status(EngineState.LOADING, "Installing the new engine…"), false, false).title)

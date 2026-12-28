@@ -40,6 +40,7 @@ class Phone:
         """The settings and notes that are on the screen now, by name."""
         out = {}
         for _ in range(3):
+            self.sh("rm", "-f", "/sdcard/ui.xml")
             self.sh("uiautomator", "dump", "/sdcard/ui.xml"); text = self.sh("cat", "/sdcard/ui.xml")
             try: root = ET.fromstring(text[text.index("<?xml"):])
             except (ValueError, ET.ParseError): time.sleep(1); continue

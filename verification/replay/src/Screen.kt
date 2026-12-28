@@ -142,7 +142,7 @@ class Screen(val w: Int, val h: Int, var boardTop: Int, val theme: Theme, val le
         }
         val id = Texts.id(s, tw, size)
         val at = y * w + x
-        px[at] = Texts.MARK_A; px[at + 1] = Texts.MARK_B; px[at + 2] = 0xFF000000.toInt() or id
+        if (x >= 0 && x + 2 < w && y in 0 until h) { px[at] = Texts.MARK_A; px[at + 1] = Texts.MARK_B; px[at + 2] = 0xFF000000.toInt() or id }
         return Rect(x, y, x + tw, y + size)
     }
 
@@ -169,7 +169,7 @@ class Screen(val w: Int, val h: Int, var boardTop: Int, val theme: Theme, val le
         if (piece != '.') pieceAt(x0, y0, piece)
         if (dot) {
             val r = 0.16f * sq; val cx = (x0 + x1) / 2f; val cy = (y0 + y1) / 2f
-            for (y in y0 until y1) for (x in x0 until x1) if ((x - cx) * (x - cx) + (y - cy) * (y - cy) < r * r) px[y * w + x] = blend(px[y * w + x], 0xFF000000.toInt(), 0.14f)
+            for (y in maxOf(0, y0) until minOf(h, y1)) for (x in x0 until x1) if ((x - cx) * (x - cx) + (y - cy) * (y - cy) < r * r) px[y * w + x] = blend(px[y * w + x], 0xFF000000.toInt(), 0.14f)
         }
         version++
     }

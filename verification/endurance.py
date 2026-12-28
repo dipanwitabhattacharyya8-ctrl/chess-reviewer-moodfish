@@ -203,8 +203,11 @@ class Phone:
         return (self.sh(f"pidof {PKG}").split() or [""])[0]
 
     def engine_pids(self) -> dict[str, str]:
+        lines = self.sh("ps -A -o PID,ARGS").splitlines()
+        if not lines or "PID" not in lines[0]:
+            raise Dropped("ps returned no process list")
         out = {}
-        for line in self.sh("ps -A -o PID,ARGS").splitlines():
+        for line in lines:
             pid, _, args = line.strip().partition(" ")
             if pid.isdigit() and any(e in args for e in ENGINES) and "sh -c" not in args:
                 out[pid] = args
@@ -388,6 +391,7 @@ class Run:
         self.look_for_the_board()
         board = chess.Board()
         plies_wanted = rng.randint(a.min_plies, a.max_plies)
+        result_from = start
         while not board.is_game_over(claim_draw=True) and board.ply() < plies_wanted:
             mine = board.turn == (chess.WHITE if white else chess.BLACK)
             since = len(p.events.text)
@@ -397,6 +401,7 @@ class Run:
                 m = self.wait(rf"SHOW_MOVE (\S+) plies={board.ply()}\b|RESIGN_SHOWN", start, min(clock_left + 20, 260))
                 waited = time.monotonic() - asked
                 if m and m[0] == "RESIGN_SHOWN":
+                    result_from = since
                     row["end"] = "resigned"
                     break
                 if not m:
@@ -416,6 +421,7 @@ class Run:
                 move = rng.choice(sorted((x for x in board.legal_moves if x.promotion in (None, chess.QUEEN)), key=str))
             uci = move.uci()[:4]
             seen = rf"(MOVE_USER|MOVE_OPP|MOVE_PAIR|MOVE_PAIR_RECAPTURE|MOVE_CORRECTED)[^\n]*\b{uci}"
+            result_from = len(p.events.text)
             self.move_tap(move, white)
             board.push(move)
             if board.is_checkmate() or board.is_stalemate():     # the app may end the game without naming the move
@@ -432,13 +438,15 @@ class Run:
             row["end"] = "mate" if board.is_checkmate() else "draw on the board" if board.is_game_over(claim_draw=True) else "ended"
         if not row["missed"]:
             p.page_tap(*self.buttons["END GAME"], 0.8)
-            row["result"] = bool(self.wait(r">>> app result", start, 20))
+            row["result"] = bool(self.wait(r">>> app result", result_from, 20))
         p.events.read()
         times = thinks(p.events.text[start:])
         if times:
             row["think_max"] = round(max(t for t, _ in times), 1)
             row["think_share"] = round(max(t / limit for t, limit in times), 2)
-        row["new_engine_deaths"] = p.events.text[start:].count("ENGINE_ENDED")
+        # From the last game's end on, not from this one's start: what went wrong between two games counts too.
+        row["new_engine_deaths"] = p.events.text.count("ENGINE_ENDED")
+        row["faults"] = len(re.findall(r"TRACKER_FAULT|CAPTURE_ERROR", p.events.text))
         row["limit_stops"] = p.events.text[start:].count(">>> stop (time limit)")   # the app asked for the move, no fault
         (a.out / f"game{n:04d}.log").write_text(p.events.text[start:], encoding="utf-8")
         p.events.text = ""                                        # hours of games: keep only the running one
@@ -486,6 +494,8 @@ class Run:
                     dropped += 1
                     self.say(f"adb lost in game {n} ({e}); waiting")
                     if not p.reconnect(self.end, lambda: self.stop):
+                        if not self.stop:
+                            self.deaths.append(f"adb never came back after dropping in game {n}")
                         break
                     self.say("adb back")
                     self.tab = False
@@ -519,6 +529,7 @@ class Run:
         if not rows:
             fails.append("no game was played")
         fails += [f"game {r['game']}: {r['new_engine_deaths']} engine death(s)" for r in rows if r["new_engine_deaths"]]
+        fails += [f"game {r['game']}: {r['faults']} error(s) in the reading of the screen" for r in rows if r.get("faults")]
         fails += [f"game {r['game']}: {r['end']}" for r in rows if r["missed"]]
         fails += [f"game {r['game']}: no result noted" for r in rows if not r["missed"] and not r["result"]]
         fails += [f"game {r['game']}: a think of {r['think_share']:.0%} of the app's limit" for r in rows if r["think_share"] >= 2 / 3]
@@ -533,6 +544,8 @@ class Run:
                 grown[key] = [first, last]
                 if last - first > max(floor, 0.25 * first):
                     fails.append(f"{key} grew from {first:g} to {last:g}")
+            elif len(rows) >= 10 and key.startswith("app_"):
+                fails.append(f"{key} could not be measured ({len(values)} samples)")
         self.say(f"games {len(rows)}, moves {sum(r['moves'] for r in rows)}, missed {sum(r['missed'] for r in rows)}, "
                  f"second taps {sum(r['retaps'] for r in rows)}, adb drops {dropped}, longest wait "
                  f"{max((r['wait_max'] for r in rows), default=0)} s, largest share of the limit "

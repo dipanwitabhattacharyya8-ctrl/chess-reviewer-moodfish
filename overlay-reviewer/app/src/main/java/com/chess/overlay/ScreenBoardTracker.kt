@@ -90,7 +90,7 @@ class ScreenBoardTracker(
 
     private val switches = BatterySwitches.current
     private val vision = BoardVisionEngine()
-    private val clockReader = ClockReader()
+    private val clockReader = ClockReader(statusBarHeight())
     private val resultReader = GameResultReader(clockReader.recognizer)
     private val resultGate: ResultScanGate? = if (switches.resultTextOnlyWhenNew) ResultScanGate(statusBarHeight()) else null
     private val engine = ChessEngine(context.applicationContext) { state ->
@@ -150,6 +150,9 @@ class ScreenBoardTracker(
     private var gameOver = false
     @Volatile
     private var gameResigned = false
+    /** FB-5: the page's text hasn't said how this game ended since Moodfish resigned. */
+    @Volatile
+    private var resignationNotOnPage = false
     /** The board itself shows checkmate or stalemate: the only end that no later picture can undo (F2). */
     @Volatile
     private var gameEndedOnBoard = false
@@ -243,7 +246,7 @@ class ScreenBoardTracker(
     @Volatile
     private var pendingResult: ResultSighting? = null
     /** F8: results that play went on after, in this game: the same text later is not the result. */
-    private val falseResults = HashSet<String>()
+    private val falseResults = java.util.Collections.synchronizedSet(HashSet<String>())   // the text reader and the board both use it
     /** F23: results read while the clocks ran on, in this game: text that belongs to the page. It never holds the arrow back. */
     private val pageTexts: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     /** F8: a logged result was undone by a later move, so the next result replaces that Game Log entry. */
@@ -667,7 +670,37 @@ class ScreenBoardTracker(
         OverlayService.instance?.notifyGameLogChanged()
     }
 
+    /** FB-5: the loss is logged as soon as Moodfish resigns, but the game may end another way without one more move. */
+    private val resultStillOpen get() = !resultLoggedForCurrentGame || (gameResigned && resignationNotOnPage)
+
+    /**
+     * FB-5: a result read on the page takes the place of Moodfish's own resignation, as after a move (R9).
+     * False when the page also says he lost: that is in the Game Log and the engine has heard it.
+     */
+    private fun takePageResult(found: DetectedGameResult): Boolean {
+        if (!gameResigned || !resignationNotOnPage) return true
+        // Seen while the clocks ran on (F23): a line of the page, not the end of this game.
+        if ("${found.resultLabel}/${found.endedBy}" in pageTexts) return false
+        resignationNotOnPage = false
+        if (found.resultLabel == "Opponent won") {
+            UciLogger.log("RESULT_AS_RESIGNED label='${found.displayLabel}' match='${found.matchedText}'")
+            // NX-1: the page says it too, so the game is over like any other; a move played on takes that back.
+            lastResultKey = "${found.resultLabel}/${found.endedBy}"
+            gameOverByText = true
+            gameOver = true
+            gameResigned = false
+            lastGameStatus = found.displayLabel
+            emitStatus()
+            return false
+        }
+        gameResigned = false
+        resultLoggedForCurrentGame = false
+        resultReopened = true
+        return true
+    }
+
     fun fixLoggedResult(resultLabel: String) {
+        resignationNotOnPage = false // his word stands, whatever the page says later
         val id = lastLogEntryId
         if (id != null) {
             GameLog.update(id, resultLabel, "manual fix")
@@ -730,7 +763,7 @@ class ScreenBoardTracker(
     private fun triggerScreenResultScan(frame: ScreenFrame, bubbleRect: Rect?, arrowMask: OverlayArrowMask?, triggerReason: String) {
         pictureShowsGame = true
         pictureWaitsForScan = false
-        if (resultLoggedForCurrentGame || moveList.isEmpty() || !hasActiveBoard) return
+        if (!resultStillOpen || moveList.isEmpty() || !hasActiveBoard) return
         if (resultScanInFlight) {
             pictureWaitsForScan = true
             return
@@ -762,13 +795,18 @@ class ScreenBoardTracker(
             try {
                 // F6 with C2+C3: the copy may be kept for a second look on a still screen, so it is freed below, not by the reader.
                 val found = if (copy != null) resultReader.scanFullScreen(copy, excludes, isWhite, recycleAfter = !switches.readCaptureInPlace) else null
-                if (found != null && !resultLoggedForCurrentGame && !confirmResult(found, gameMoves, strips, clockActive)) {
+                if (found != null && resultStillOpen && !confirmResult(found, gameMoves, strips, clockActive)) {
                     keepForStillRecheck(copy)
                     return@launch
                 }
                 if (found == null && copy != null && pendingResult != null) {
                     UciLogger.log("RESULT_NOT_CONFIRMED text gone plies=$gameMoves")
                     pendingResult = null
+                }
+                if (found != null && resultStillOpen && !takePageResult(found)) {
+                    strips.topStrip?.recycle()
+                    strips.botStrip?.recycle()
+                    return@launch
                 }
                 if (found != null && !resultLoggedForCurrentGame) {
                     gameOverByText = true
@@ -1052,7 +1090,8 @@ class ScreenBoardTracker(
                 }
                 startposWaitsSecondLook = false
                 startposLookedTwice = true
-                if (gameOver && resultLoggedForCurrentGame && !needsNewGame && userIsWhite == startOrientation && seenClocks != null &&
+                // NX-3: also after Moodfish resigned and the page said nothing.
+                if ((gameOver || gameResigned) && resultLoggedForCurrentGame && !needsNewGame && userIsWhite == startOrientation && seenClocks != null &&
                     clocksOfTheFinishedGame(clockReader.readStrips(clockReader.captureStrips(frame, boardBounds, bubbleRect)))
                 ) {
                     UciLogger.log("STARTPOS_OF_FINISHED_GAME plies=${moveList.size}")
@@ -1200,7 +1239,7 @@ class ScreenBoardTracker(
 
                 // F33: a result was read once and then the next game was there, too soon for the second look: the old game did end.
                 // Before the old game is stashed below, so that it is kept as a finished one (F27).
-                pendingResult?.takeIf { it.ranOn == 0 && it.plies == moveList.size && !gameOver && !resultLoggedForCurrentGame }?.let {
+                pendingResult?.takeIf { it.ranOn == 0 && it.plies == moveList.size && !gameOver && resultStillOpen && takePageResult(it.found) }?.let {
                     UciLogger.log("RESULT_THEN_NEW_GAME label='${it.found.displayLabel}' match='${it.found.matchedText}'")
                     logGameResult(it.found.resultLabel, it.found.endedBy, it.found.displayLabel)
                 }
@@ -1261,7 +1300,15 @@ class ScreenBoardTracker(
             val saved = pendingSavedGame
             val savedSnap = pendingSavedSnapshot
             if (saved != null && savedSnap != null) {
-                val resumed = tryResumeSavedGame(saved, savedSnap, detected)
+                // NX-2: he had looked back when the board went away: the moves taken off come back too, or the live game itself does.
+                val tail = if (saved.resultLogged) emptyList() else lookBackTail.toList()
+                var resumed = tryResumeSavedGame(saved, savedSnap, detected)
+                if (resumed) {
+                    val since = moveList.drop(saved.moves.size)
+                    if (tail.size > since.size && tail.take(since.size).map { it.first } == since) lookBackTail.addAll(tail.drop(since.size))
+                } else if (tail.isNotEmpty()) {
+                    resumed = tryResumeSavedGame(saved.copy(moves = saved.moves + tail.map { it.first }), tail.last().second, detected)
+                }
                 if (resumed) {
                     savedResumeMismatchCount = 0
                     val snapNow = currentSnapshot
@@ -1327,7 +1374,7 @@ class ScreenBoardTracker(
             unrecognizedTransitionCount = 0
             startposGone = false
             pictureShowsGame = true
-            if (!resultLoggedForCurrentGame && moveList.isNotEmpty()) {
+            if (resultStillOpen && moveList.isNotEmpty()) {
                 if (System.currentTimeMillis() - lastResultScanAtMs >= RESULT_SCAN_INTERVAL_MS) {
                     triggerScreenResultScan(frame, bubbleRect, arrowMask, "periodic_3s")
                 } else {
@@ -1349,7 +1396,8 @@ class ScreenBoardTracker(
         // R3: the next game after a finished one, its first move or two already made. Never while a game is unfinished, and
         // not when a legal move or two explain the picture: then play goes on. A picture the finished game has been through
         // may be a look back at it, so only the clocks can tell that it is a new game.
-        if (gameOver &&
+        // NX-1: also after Moodfish resigned and the page hasn't said so, but then a position of that game is only a look back.
+        if ((gameOver || gameResigned && findHistoryMatchIndex(detected) == -1) &&
             vision.inferNextBoardForSingleMove(prev.board, detected, userIsWhite, moverIsWhite = prev.sideToMoveIsWhite, enPassantTarget = prev.enPassantTarget) == null &&
             vision.inferNextBoardForTwoMoves(prev.board, detected, userIsWhite, prev.sideToMoveIsWhite) == null &&
             startFromOpening(frame, detected, bubbleRect, null, clocksNeeded = findHistoryMatchIndex(detected) != -1)
@@ -1472,7 +1520,8 @@ class ScreenBoardTracker(
 
         // 4. Undo / Back against history snapshots (checked only if not a legal single move for side to move; fixes M5)
         val undoIdx = findHistoryMatchIndex(detected)
-        if (undoIdx != -1) {
+        val repeated = if (undoIdx == -1) null else arrowPlayedAndAnswered(prev, detected, undoIdx)
+        if (undoIdx != -1 && repeated == null) {
             unrecognizedTransitionCount = 0
             val popped = history.size - 1 - undoIdx
             // G7: the history holds only the newest positions of a very long game, so count from the end of the moves.
@@ -1516,10 +1565,11 @@ class ScreenBoardTracker(
         }
 
         // 5. Simultaneous two-move interval
-        val twoMoves = vision.inferNextBoardForTwoMoves(prev.board, detected, userIsWhite, prev.sideToMoveIsWhite)
+        val twoMoves = repeated ?: vision.inferNextBoardForTwoMoves(prev.board, detected, userIsWhite, prev.sideToMoveIsWhite)
             ?.takeUnless { heldOnTheWay(it.first, it.second, detected) }
         if (twoMoves != null) {
-            if (vision.lastPairWasRecapture) UciLogger.log("MOVE_PAIR_RECAPTURE ${twoMoves.first.uci} ${twoMoves.second.uci} (plies=${moveList.size + 2})")
+            if (repeated != null) UciLogger.log("POSITION_REPEATED first at ply ${moveList.size - (history.size - 1 - undoIdx)}")
+            else if (vision.lastPairWasRecapture) UciLogger.log("MOVE_PAIR_RECAPTURE ${twoMoves.first.uci} ${twoMoves.second.uci} (plies=${moveList.size + 2})")
             unrecognizedTransitionCount = 0
             val (firstMove, secondMove, finalBoard) = twoMoves
             val actualFirstWhite = firstMove.piece.isUpperCase()
@@ -1575,13 +1625,19 @@ class ScreenBoardTracker(
         // A piece held still over one square and dropped on another counts as a move too early. When the picture fits a
         // different move of the same side from the position before (or that and the reply), that one takes its place. In a
         // local game the other side's piece is dragged on this screen too; then the search on the wrong position ends first.
-        if (lookBackTail.isEmpty() && moveList.isNotEmpty() && history.size >= 2) {
+        // FB-6: also while moves are kept from a look back, but only on his turn and once nothing else has explained the
+        // screen for over a second: a piece caught halfway on its way back would pass for another move, and the kept ones
+        // would be gone.
+        if (moveList.isNotEmpty() && history.size >= 2 &&
+            (lookBackTail.isEmpty() || prev.sideToMoveIsWhite == userIsWhite && unrecognizedTransitionCount >= 3)
+        ) {
             val before = history[history.size - 2]
             val mover = !prev.sideToMoveIsWhite
             val other = vision.inferNextBoardForSingleMove(before.board, detected, userIsWhite, moverIsWhite = mover, enPassantTarget = before.enPassantTarget)
                 ?.let { ChessBoardState.detectMove(before.board, it, moverIsWhite = mover) }
             if (other != null || vision.inferNextBoardForTwoMoves(before.board, detected, userIsWhite, before.sideToMoveIsWhite) != null) {
                 UciLogger.log("MOVE_CORRECTED ${moveList.last()} was only held there (plies=${moveList.size - 1})")
+                lookBackTail.clear()
                 if (mover != userIsWhite) {
                     clockGapTainted = true
                     evaluationGeneration.incrementAndGet()
@@ -2033,7 +2089,7 @@ class ScreenBoardTracker(
     private fun scanStillPictureIfDue() {
         val why = if (pendingResult != null) "result" else if (pictureWaitsForScan) "result_due" else return
         if (why == "result" && lastPicture != null) logStillRecheck(why)
-        if (!pictureShowsGame || resultScanInFlight || resultLoggedForCurrentGame || !hasActiveBoard || moveList.isEmpty()) return
+        if (!pictureShowsGame || resultScanInFlight || !resultStillOpen || !hasActiveBoard || moveList.isEmpty()) return
         val nowMs = System.currentTimeMillis()
         if (nowMs - lastResultScanAtMs < RESULT_SCAN_INTERVAL_MS) return
         // A second look needs a picture newer than the first one, or a screen that has really stopped: on the first look's own
@@ -2329,6 +2385,28 @@ class ScreenBoardTracker(
         }
     }
 
+    /**
+     * NX-4: his move and a quick reply, seen in one look, can bring back an earlier position. Taken as a look back, Moodfish
+     * never hears that the position was there before, and walks into the third repetition of a won game. It was played when
+     * he made the arrow's move and one legal reply explains the rest, unless the page marks the move that led to the
+     * earlier position: then he looks back at it. Without marks a look back may pass for play; the way back is found all the same.
+     */
+    private fun arrowPlayedAndAnswered(prev: BoardSnapshot, detected: DetectedBoard, earlierIdx: Int): Triple<MoveResult, MoveResult, Map<String, Char>>? {
+        if (prev.sideToMoveIsWhite != userIsWhite || lookBackTail.isNotEmpty() || gameOver || gameResigned) return null
+        val arrow = OverlayService.instance?.currentReview ?: return null
+        if (arrow.resigned || arrow.moveUci.length != 4 || arrow.boardSnapshot != prev.board) return null
+        val his = MoveResult(arrow.fromSquare, arrow.toSquare, arrow.moveUci, prev.board[arrow.fromSquare] ?: return null)
+        val between = ChessBoardState.applyMove(prev.board, his)
+        val after = vision.inferNextBoardForSingleMove(between, detected, userIsWhite, moverIsWhite = !userIsWhite) ?: return null
+        if (after != history[earlierIdx].board) return null
+        val reply = ChessBoardState.detectMove(between, after, moverIsWhite = !userIsWhite) ?: return null
+        val replySquares = listOf(reply.from, reply.to)
+        val ledThere = moveList.getOrNull(moveList.size - (history.size - 1 - earlierIdx) - 1)
+        val itsSquares = if (ledThere == null) emptyList() else listOf(ledThere.substring(0, 2), ledThere.substring(2, 4))
+        if ((itsSquares - replySquares.toSet()).any { old -> (replySquares - itsSquares.toSet()).any { vision.marksRather(old, it, detected, userIsWhite) } }) return null
+        return Triple(his, reply, after)
+    }
+
     private fun findHistoryMatchIndex(detected: DetectedBoard): Int {
         for (i in history.size - 2 downTo 0) {
             if (vision.matchesObservedColors(history[i].board, detected, userIsWhite)) {
@@ -2581,6 +2659,7 @@ class ScreenBoardTracker(
 
             if (result.resigned) {
                 gameResigned = true
+                resignationNotOnPage = true
                 lastGameStatus = "Moodfish resigns"
                 UciLogger.log("RESIGN_SHOWN plies=${movesSoFar.size}")
                 logGameResult("Opponent won", "resignation", "Moodfish resigns")

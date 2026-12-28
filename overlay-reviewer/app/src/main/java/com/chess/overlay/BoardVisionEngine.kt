@@ -340,6 +340,36 @@ class BoardVisionEngine {
         moverIsWhite: Boolean,
         enPassantTarget: String? = null
     ): Map<String, Char>? {
+        val asSeen = inferFromSeenSquares(prevBoard, detected, userIsWhite, moverIsWhite, enPassantTarget)
+        return castlingUnderCover(prevBoard, detected, userIsWhite, moverIsWhite, asSeen) ?: asSeen
+    }
+
+    /**
+     * FP-1: a hidden square counts as unchanged, so castling with the bubble on one of its squares never shows two emptied and
+     * two filled, and a king or rook move can pass for it ([other]). Null: nothing says it was castling.
+     */
+    private fun castlingUnderCover(prevBoard: Map<String, Char>, detected: DetectedBoard, userIsWhite: Boolean, moverIsWhite: Boolean, other: Map<String, Char>?): Map<String, Char>? {
+        val rank = if (moverIsWhite) '1' else '8'
+        fun seen(sq: String) = squareToRowCol(sq, userIsWhite).let { (r, c) -> detected.squareColors[r][c] }
+        return listOf(Triple("efgh", "fg", 'g'), Triple("acde", "bcd", 'c')).mapNotNull { (files, between, to) ->
+            val squares = files.map { "$it$rank" }
+            if (squares.none { seen(it) == SquareColor.OCCLUDED } || between.any { prevBoard["$it$rank"] != null }) return@mapNotNull null
+            val next = ChessBoardState.applyMove(prevBoard, MoveResult("e$rank", "$to$rank", "e$rank$to$rank", if (moverIsWhite) 'K' else 'k'))
+            if (ChessBoardState.detectMove(prevBoard, next, moverIsWhite) == null || !matchesObservedColors(next, detected, userIsWhite)) return@mapNotNull null
+            val changed = squares.filter { seen(it) != SquareColor.OCCLUDED && seen(it) != pieceToSquareColor(prevBoard[it]) }
+            val filled = changed.filter { next[it] != null }
+            if (changed.size < 2) return@mapNotNull null
+            if (changed.size > 2 || filled.size != 1) return@mapNotNull next
+            // One square left and one filled, as a king or rook move also does: the piece that stands there says which. Not when
+            // the app never saw that piece (the bubble lay over the king as the game began): any other picture would then win.
+            val stands = other?.get(filled[0]) ?: return@mapNotNull null
+            val castled = next.getValue(filled[0])
+            val (r, c) = squareToRowCol(filled[0], userIsWhite)
+            next.takeIf { castled != stands && stands in activeTemplates && classifyPiece(detected.patches[r][c], charArrayOf(stands, castled), stands) == castled }
+        }.singleOrNull()
+    }
+
+    private fun inferFromSeenSquares(prevBoard: Map<String, Char>, detected: DetectedBoard, userIsWhite: Boolean, moverIsWhite: Boolean, enPassantTarget: String?): Map<String, Char>? {
         val obs = resolveColorGrid(prevBoard, detected, userIsWhite)
         val moverColor = if (moverIsWhite) SquareColor.WHITE else SquareColor.BLACK
 
@@ -495,10 +525,14 @@ class BoardVisionEngine {
             toCandidates.add("c8")
         }
 
-        for (from in fromCandidates) {
+        // FP-1: a hidden square never looks changed. From a hidden king's square only castling is tried.
+        val king = if (firstMoverIsWhite) "e1" else "e8"
+        val hiddenKing = king.takeIf { squareToRowCol(it, userIsWhite).let { (r, c) -> detected.squareColors[r][c] } == SquareColor.OCCLUDED && prevBoard[it]?.lowercaseChar() == 'k' }
+
+        for (from in fromCandidates + listOfNotNull(hiddenKing)) {
             val piece = prevBoard[from] ?: continue
             for (to in toCandidates) {
-                if (from == to) continue
+                if (from == to || (from == hiddenKing && to[0] != 'g' && to[0] != 'c')) continue
                 val destPiece = prevBoard[to]
                 if (destPiece != null && destPiece.isUpperCase() == firstMoverIsWhite) continue
 
@@ -553,8 +587,8 @@ class BoardVisionEngine {
 
     /**
      * F3: after exd5 Qxd5, d5 holds a black piece before and after, so the search above never tries it. Try the squares
-     * the second mover held and still holds: the first mover captures there and the second retakes there. Only one pair
-     * may fit; with more, nothing is guessed (as before).
+     * the second mover held and still holds: the first mover captures there and the second retakes there. When more than one
+     * pair fits, [whichRecapture] has to tell them apart; otherwise nothing is guessed.
      */
     private fun inferCaptureAndRecapture(
         prevBoard: Map<String, Char>,
@@ -566,8 +600,7 @@ class BoardVisionEngine {
     ): Triple<MoveResult, MoveResult, Map<String, Char>>? {
         lastPairWasRecapture = false
         val targets = prevBoard.entries.filter { it.value.isUpperCase() != firstMoverIsWhite && it.key !in changedSquares }.map { it.key }
-        var found: Triple<MoveResult, MoveResult, Map<String, Char>>? = null
-        var count = 0
+        val pairs = ArrayList<Triple<MoveResult, MoveResult, Map<String, Char>>>()
         for (from in fromCandidates) {
             val piece = prevBoard[from] ?: continue
             for (to in targets) {
@@ -578,13 +611,35 @@ class BoardVisionEngine {
                 val finalBoard = inferNextBoardForSingleMove(midBoard, detected, userIsWhite, !firstMoverIsWhite) ?: continue
                 val secondMove = ChessBoardState.detectMove(midBoard, finalBoard, !firstMoverIsWhite) ?: continue
                 if (secondMove.to != to) continue
-                count++
-                if (count > 1) return null
-                found = Triple(firstMove, secondMove, finalBoard)
+                pairs.add(Triple(firstMove, secondMove, finalBoard))
             }
         }
+        val found = if (pairs.size > 1) whichRecapture(pairs, prevBoard, detected, userIsWhite) else pairs.firstOrNull()
         if (found != null) lastPairWasRecapture = true
         return found
+    }
+
+    /**
+     * FB-7: two capture squares can look the same in colours (Nxf8 Kxf8 or Nxe7 Kxe7). The page's mark of the last move says
+     * which, or else the piece that now stands there: the one that took back, not the one that stood there before.
+     */
+    private fun whichRecapture(
+        pairs: List<Triple<MoveResult, MoveResult, Map<String, Char>>>,
+        prevBoard: Map<String, Char>,
+        detected: DetectedBoard,
+        userIsWhite: Boolean
+    ): Triple<MoveResult, MoveResult, Map<String, Char>>? {
+        // Both squares of the last move are marked. One alone may be coloured for another reason.
+        pairs.singleOrNull { p ->
+            pairs.all { it === p || listOf(p.first.to, p.second.from).all { sq -> marksRather(sq, it.first.to, detected, userIsWhite) } }
+        }?.let { return it }
+        return pairs.singleOrNull { (first, _, finalBoard) ->
+            val stood = prevBoard.getValue(first.to)
+            val took = finalBoard.getValue(first.to)
+            val (r, c) = squareToRowCol(first.to, userIsWhite)
+            // Without templates classifyPiece answers with [stood].
+            took != stood && classifyPiece(detected.patches[r][c], charArrayOf(took, stood), stood) == took
+        }
     }
 
     private fun resolveColorGrid(
@@ -748,7 +803,27 @@ class BoardVisionEngine {
         return (matchE + matchO) * 10f + gridJumps * 5f + hJumps * 5f
     }
 
+    /**
+     * FP-6: the middle of the screen first, a tenth left free above and below and then one row more: every whole board lies
+     * within a row of that. Out to the edges only when what was found there is part of a board that reaches further.
+     */
     private inline fun findBoardBounds(
+        w: Int,
+        h: Int,
+        stride: Int,
+        at: (Int) -> Int,
+        score: (left: Int, top: Int, bw: Int) -> Float,
+        refineTop: (left: Int, approxTop: Int, bw: Int) -> Int,
+        refineLeft: (approxLeft: Int, top: Int, bw: Int) -> Int
+    ): Rect? {
+        var partOnly = false
+        return searchBoard(false, { partOnly = true }, w, h, stride, at, score, refineTop, refineLeft)
+            ?: if (partOnly) searchBoard(true, {}, w, h, stride, at, score, refineTop, refineLeft) else null
+    }
+
+    private inline fun searchBoard(
+        toEdges: Boolean,
+        refuse: () -> Unit,
         w: Int,
         h: Int,
         stride: Int,
@@ -763,8 +838,8 @@ class BoardVisionEngine {
         var bestScore = Float.NEGATIVE_INFINITY
 
         // 1. Fast path: full-width board (left=0, size=w)
-        val yMinFull = (h * 0.10f).toInt()
-        val yMaxFull = (h * 0.90f - w).toInt()
+        val yMinFull = if (toEdges) 0 else max(0, (h * 0.10f - w / 8f).toInt())
+        val yMaxFull = if (toEdges) h - w else min(h - w, (h * 0.90f - w + w / 8f).toInt())
         var top = yMinFull
         while (top <= yMaxFull) {
             val sc = score(0, top, w)
@@ -867,8 +942,8 @@ class BoardVisionEngine {
             }
 
             for ((candLeft, candSize) in candidates) {
-                val yMin = (h * 0.10f).toInt()
-                val yMax = (h * 0.90f - candSize * 0.9f).toInt()
+                val yMin = if (toEdges) 0 else max(0, (h * 0.10f - candSize / 8f).toInt())
+                val yMax = (if (toEdges) h - candSize * 0.9f else h * 0.90f - candSize * 0.9f + candSize / 8f).toInt()
                 var t = yMin
                 while (t <= yMax) {
                     val sc = score(candLeft, t, candSize)
@@ -887,13 +962,51 @@ class BoardVisionEngine {
 
         val refinedTop = refineTop(bestLeft, bestTop, bestSize)
         val refinedLeft = if (bestLeft == 0 && bestSize == w) 0 else refineLeft(bestLeft, refinedTop, bestSize)
+
+        // FP-6: never a frame one row off. A board that goes on above or below is cut off or covered there.
+        val s = bestSize / 8f
+        if (refinedTop > 0 && chequerGoesOn(w, stride, refinedLeft, bestSize, max(0, refinedTop - 3), (refinedTop + 2 * s).toInt() - 3, at)) {
+            refuse()
+            return null
+        }
+        val below = refinedTop + bestSize + 3
+        if (below < h && chequerGoesOn(w, stride, refinedLeft, bestSize, below, (refinedTop + 6 * s).toInt() + 3, at)) {
+            refuse()
+            return null
+        }
+        // Under the status bar nothing of a hidden row shows. The frame's far end then lies past the board: near the screen's
+        // top and bottom that end has to be chequered too.
+        val bottom = refinedTop + bestSize
+        val inset = max(6, (s * 0.06f).toInt()) // a board with side margins can be measured 4 px too large
+        if ((refinedTop < h * 0.10f && !chequerGoesOn(w, stride, refinedLeft, bestSize, bottom - inset, (refinedTop + 6 * s).toInt() - inset, at)) ||
+            (bottom > h * 0.90f && !chequerGoesOn(w, stride, refinedLeft, bestSize, refinedTop + inset, (refinedTop + 2 * s).toInt() + inset, at))
+        ) {
+            refuse()
+            return null
+        }
         return Rect(refinedLeft, refinedTop, refinedLeft + bestSize, refinedTop + bestSize)
+    }
+
+    /** Whether the row of pixels [outside] the frame looks like the row [inside] it, two squares on, as the chequer would. */
+    private inline fun chequerGoesOn(w: Int, stride: Int, left: Int, bw: Int, outside: Int, inside: Int, at: (Int) -> Int): Boolean {
+        val s = bw / 8f
+        return (0..7).count { c ->
+            floatArrayOf(0.08f, 0.92f).any { ox ->
+                val x = (left + (c + ox) * s).toInt().coerceIn(0, w - 1)
+                val next = (left + ((c xor 1) + ox) * s).toInt().coerceIn(0, w - 1)
+                val out = at(outside * stride + x)
+                val own = at(inside * stride + x)
+                val other = at(inside * stride + next)
+                // REVIEW-5: nearer to its own column than to the next one, else a page whose colour lies between the squares' would count
+                colorDist(out, own) < 45 && (colorDist(out, own) < colorDist(out, other) || colorDist(own, other) < 20)
+            }
+        } >= 6
     }
 
     private inline fun refineBoardTop(w: Int, h: Int, stride: Int, left: Int, approxTop: Int, bw: Int, at: (Int) -> Int): Int {
         val s = bw / 8f
         val start = max(2, approxTop - 8)
-        val end = min(h - bw - 1, approxTop + 8)
+        val end = min(h - bw, approxTop + 8) // FP-6: a board may end on the screen's last row
         var bestTop = approxTop
         var bestJump = -1
 

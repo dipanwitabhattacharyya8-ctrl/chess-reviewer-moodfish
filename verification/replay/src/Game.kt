@@ -80,6 +80,14 @@ class Game(val spec: Spec, val classes: File, private val dir: File, private val
     var blink = false
     var drag: String? = null
     var dots = listOf<Int>()
+    /** A page that doesn't colour the squares of the last move. */
+    var unmarked = false
+    /** REVIEW-3: a second line at the top of the page, other squares the page colours, and a picture that changes at every tick. */
+    var topLine: String? = null
+    var marks = mapOf<Int, Int>()
+    var flicker = false
+    /** Something that moves below the board, where a result could stand. */
+    var mover = false
     var userWhite = spec.userWhite
     private var lastKey = ""
     private var lastState = ""
@@ -93,7 +101,20 @@ class Game(val spec: Spec, val classes: File, private val dir: File, private val
         return (if (running && myTurn == mine) base - (Sim.now - turnStart) else base).coerceAtLeast(0)
     }
 
+    /**
+     * Moodfish Online's own page (online/static/game.js): its status line, then the lines of its result box, drawn under the
+     * board with its two buttons, as on a phone. Null: the harness's own page.
+     */
+    var site: List<String>? = null
+    /** The names in the two bars of that page: the other side's (with its "computer" tag), then the owner's. */
+    var siteNames = "Harbor 472 computer: Moodfish, level 1600" to "CalmOtter42 (you)"
+
     private fun clockText(ms: Long): String {
+        if (site != null) { // fmtClock: tenths under 20 s, else whole seconds rounded up
+            if (ms < 20_000) { val t = (ms + 50) / 100; return "%d:%02d.%d".format(t / 600, t / 10 % 60, t % 10) }
+            val t = (ms + 999) / 1000
+            return "%d:%02d".format(t / 60, t % 60)
+        }
         val s = ms / 1000
         return if (s < 20) "0:%02d.%d".format(s, ms % 1000 / 100) else "%d:%02d".format(s / 60, s % 60)
     }
@@ -135,26 +156,34 @@ class Game(val spec: Spec, val classes: File, private val dir: File, private val
         lastKey = ""
     }
 
+    /** Real pictures of the owner's site with their times, shown instead of the drawn page. */
+    var film: SiteFilm? = null
+
     private fun drawPage() {
+        film?.let { it.show(page); return }
         val th = page.theme
-        val shape = "$boardGone|$popup|$userWhite"
+        val shape = "$boardGone|$popup|$userWhite|$topLine"
         if (drawn["shape"] != shape) { drawn.clear(); drawn["shape"] = shape; page.fill(0, 0, spec.w, spec.h, th.page) }
         val small = maxOf(12, (sq * 0.3).toInt())
         val white = if (spec.theme == 2) 0xFF202020.toInt() else 0xFFE8E8E8.toInt()
         val minute = (Sim.now / 60_000 % 60).toString()
         region("status", minute) { page.text(8, 4, small, "14:%02d".format(minute.toInt()), white, th.page) }
         if (blink) region("blink", (Sim.now / 700 % 2).toString()) { page.fill(spec.w - 30, 6, spec.w - 22, 14, if (Sim.now / 700 % 2 == 0L) white else th.page) }
+        if (flicker) region("flicker", ticks.toString()) { page.fill(spec.w - 60, 6, spec.w - 40, 14, 0xFF000000.toInt() or (ticks * 40503 and 0xFFFFFF)) }
+        if (mover) region("mover", ticks.toString()) { page.fill(40, spec.h - 60, 120, spec.h - 30, 0xFF000000.toInt() or (ticks * 40503 and 0xFFFFFF)) }
+        topLine?.let { region("topLine", it) { page.text(12, (spec.h * 0.06).toInt(), (sq * 0.4).toInt().coerceAtLeast(18), it, white, th.page) } }
         if (boardGone) { region("home", "x") { page.text(40, 400, small, "Home screen", white, th.page) }; return }
         val last = moves.lastOrNull()?.let { listOf(Chess.sq(it.substring(0, 2)), Chess.sq(it.substring(2, 4))) } ?: emptyList()
         val held = drag?.let { Chess.sq(it.substring(0, 2)) }
         for (r in 0..7) for (c in 0..7) {
             val i = if (userWhite) (7 - r) * 8 + c else r * 8 + (7 - c)
             val even = (r + c) % 2 == 0
-            val hl = i in last || i == held
+            val hl = (!unmarked && i in last) || i == held
             val bg = if (even) (if (hl) th.hlLight else th.light) else (if (hl) th.hlDark else th.dark)
             val p = if (i == held) '.' else pos.b[i]
             val dot = i in dots
-            region("sq$i", "$bg$p$dot$drag") { page.square(c, r, bg, p, dot) }
+            val shown = marks[i] ?: bg
+            region("sq$i", "$shown$p$dot$drag") { page.square(c, r, shown, p, dot) }
         }
         drag?.let { d ->
             val t = Chess.sq(d.substring(2, 4)); val tc = if (userWhite) t % 8 else 7 - t % 8; val tr = if (userWhite) 7 - t / 8 else t / 8
@@ -163,9 +192,9 @@ class Game(val spec: Spec, val classes: File, private val dir: File, private val
         val size = (sq * 0.42).toInt().coerceAtLeast(20)
         val yTop = top - (sq * 0.8).toInt()
         val yBot = top + boardSize + (sq * 0.35).toInt()
-        region("names", "x") {
-            page.text(12, yTop, small, "Friend 1480", white, th.page)
-            page.text(12, yBot, small, "Me 1510", white, th.page)
+        region("names", "${site != null}$siteNames") {
+            page.text(12, yTop, small, if (site != null) siteNames.first else "Friend 1480", white, th.page)
+            page.text(12, yBot, small, if (site != null) siteNames.second else "Me 1510", white, th.page)
         }
         if (spec.clockMs != null && !clockHidden) for (mine in listOf(false, true)) {
             if (if (mine) myClockHidden else oppClockHidden) { region("clock$mine", "hidden") { page.fill(spec.w - (sq * 1.9).toInt(), y(mine, yTop, yBot) - size / 4, spec.w, y(mine, yTop, yBot) + size + size / 4, th.page) }; continue }
@@ -179,9 +208,21 @@ class Game(val spec: Spec, val classes: File, private val dir: File, private val
             }
         }
         val yList = yBot + (sq * 1.1).toInt()
-        if (spec.moveList) region("list", moves.size.toString()) {
+        if (spec.moveList && site == null) region("list", moves.size.toString()) {
             page.fill(0, yList, spec.w, yList + small + 4, th.page)
             page.text(12, yList, small, moves.takeLast(4).joinToString(" ").ifEmpty { "Good luck" }, white, th.page)
+        }
+        region("site", site?.joinToString("|") ?: "") {
+            val y0 = yList
+            page.fill(0, y0, spec.w, spec.h, th.page)
+            site?.let { lines ->
+                val s = minOf((sq * 0.28).toInt(), (spec.w - 24) * 5 / (3 * lines.maxOf { it.length })).coerceAtLeast(10)
+                var y = y0
+                for (l in lines) { page.text(12, y, s, l, white, th.page); y += s * 3 / 2 }
+                y += s / 2
+                page.text(12, y, s, "Resign", white, th.page)
+                page.text(12 + s * 6, y, s, "New game", white, th.page)
+            }
         }
         popup?.let { (text, place, _) ->
             region("popup", text + place) {

@@ -42,7 +42,7 @@ This app bundles or runs alongside the third-party software, models, and data li
 
 ## 8. Allie, the new brain (`liballie_sidecar.so`)
 - **Licence:** MIT License (`Allie-MIT.txt`), for allie (commit `1cd7f7e`) with Moodfish's changes for this phone's processor.
-- **Built with:** the Rust crates `shakmaty` 0.27 (GNU General Public License v3.0 or later, `Stockfish-GPL-3.0.txt`), `serde`, `serde_json` and `libc` (MIT or Apache-2.0).
+- **Built with:** the Rust crates `shakmaty` 0.27.3 (GNU General Public License v3.0 or later, `Stockfish-GPL-3.0.txt`), `serde`, `serde_json` and `libc` (MIT or Apache-2.0), plus transitive runtime crates in `Cargo.lock` (`arrayvec`, `bitflags`, `btoi`, `itoa`, `memchr`, `nohash-hasher`, `num-traits`, `serde_core`, `zmij`).
 - **Weights:** not part of the app; they arrive as a brain file or from the PC.
 
 ## 9. Qualcomm AI Engine Direct 2.42.0 (`libQnn*.so`), for the AI chip
@@ -51,3 +51,13 @@ This app bundles or runs alongside the third-party software, models, and data li
 
 ## 10. Google ML Kit text recognition 16.0.1 (`libmlkit_google_ocr_pipeline.so` and its models), reads the clocks and results
 - **Licence:** Google's ML Kit terms, `https://developers.google.com/ml-kit/terms`; not open source.
+
+## 11. AndroidX, Material and Kotlin runtime libraries (`overlay-reviewer/app/build.gradle`)
+- **Licence:** Apache License 2.0, `https://www.apache.org/licenses/LICENSE-2.0`
+- `androidx.core:core-ktx:1.15.0`
+- `androidx.appcompat:appcompat:1.7.0`
+- `com.google.android.material:material:1.12.0`
+- `androidx.constraintlayout:constraintlayout:2.2.0`
+- `org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0`
+- `androidx.lifecycle:lifecycle-runtime-ktx:2.8.7`
+- Kotlin standard library (via `org.jetbrains.kotlin.android` 2.0.21 in `overlay-reviewer/build.gradle`)

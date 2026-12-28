@@ -111,7 +111,7 @@ class MainActivity : AppCompatActivity() {
                 binding.root.postDelayed({ renderAll() }, START_MS + 100)
                 if (goBack) moveTaskToBack(true)
             } else {
-                Toast.makeText(this, "Moodfish can't see the board unless you allow the screen to be read.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Moodfish needs to read the screen to see the board.", Toast.LENGTH_LONG).show()
             }
         }
 

@@ -3,8 +3,8 @@
 
 Compiles 1.3.0's code (from git) and the code in this folder's repo, runs both through the same games on a stand-in
 phone with a virtual clock, and compares position, clocks, engine commands, overlay and game results tick by tick.
-Needs no phone and downloads nothing: Python 3, a JDK 17+, git, and any Gradle 8.x folder (its lib/ holds the Kotlin
-compiler).
+Needs no phone and downloads nothing: Python 3, a JDK 17+, git, and a Gradle 8.x folder with Kotlin 2 (its lib/ holds
+the Kotlin compiler).
 
   python3 verification/replay/run_replay.py                    every drawn game, every switch
   python3 verification/replay/run_replay.py --what quick       about a minute
