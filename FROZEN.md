@@ -10,6 +10,11 @@ draws it as an arrow. A bubble shows the state (tap: arrow on/off, red "problem"
 app has no permission for it. It is used on the user's own site with friends who know it's Moodfish, in local games and
 against bots, nowhere else. It keeps no game, name or move on disk, and forgets them when you stop the overlay (if Android stops it, game and mood stay in memory for 15 minutes).
 
+- A game counts for the mood only when the app has seen its result on the screen for about two seconds. On his site the result box can
+  lie below the lower edge (it does on the OnePlus 13): scroll down to it before the next game.
+- Known and harmless: while Android's volume panel stands over the board for more than 3.5 s the app says it needs a new game; it goes on
+  by itself when the panel is gone. A promotion on his site: drag the pawn (tapping does not open the choice of pieces there, a fault of the site).
+
 - What an engine file is, how it is installed, tried and taken back: `LAST-APP.md` section 4.
 - What app and engine say to each other: `LAST-APP.md` section 5 (`android/engine/APP-CONTRACT.md` in `moodfish`). Final.
 
