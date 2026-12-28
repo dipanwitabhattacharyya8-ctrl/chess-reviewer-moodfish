@@ -1157,6 +1157,13 @@ object Fixes {
             Thread.getAllStackTraces().keys.filter { it.name == "MoodfishStop" }.forEach { it.join(20_000) }
             Sim.drain(); screen.set(null, null)
         }, check = { if (known.isEmpty()) null else "after the overlay's end the app's screen is told: $known" })
+,
+        s("D11", "away-while-looking-back", blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5", "d2d3", "g8f6"); waitMove(); pass(400); val k = moves
+            setPosition(k.take(3)); pass(2000); boardGone = true; pass(130_000); boardGone = false; setPosition(k); pass(3000); waitMove()
+            newGameFound()?.let { error("another app: $it") }
+            setPosition(k.take(3)); pass(2000); lockPhone(); awayFor(30_000); setPosition(k); startAgain(); pass(3000); waitMove()
+        }, check = { newGameFound() })
 
     )
 

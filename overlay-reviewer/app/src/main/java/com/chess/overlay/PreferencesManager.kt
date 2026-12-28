@@ -47,7 +47,9 @@ data class SavedGameState(
     val clockIncMs: Long,
     val myLastClockMs: Long?,
     val oppLastClockMs: Long?,
-    val timestampMs: Long
+    val timestampMs: Long,
+    /** The moves after these when only an earlier position was looked at, each with its position: the live game may come back. */
+    val lookBack: List<Pair<String, BoardSnapshot>> = emptyList()
 )
 
 /** The settings, and nothing else: no game, move or result is stored. */
