@@ -64,7 +64,7 @@ class Variant(val name: String, classes: File, val filesDir: File, w: Int, h: In
         serviceClass.getMethod("onStartCommand", Intent::class.java, Int::class.java, Int::class.java).invoke(service, start, 0, 1)
         tracker = get(service, "boardTracker")!!
         // The replay decides when a tick happens, not the 200 ms loop.
-        for (job in listOf("pollJob", "frameStatsJob")) (get(tracker, job) as kotlinx.coroutines.Job).cancel()
+        for (job in listOf("pollJob", "frameStatsJob")) (get(tracker, job) as kotlinx.coroutines.Job?)?.cancel()
         capture = tracker.javaClass.getDeclaredMethod("captureAndProcess", Continuation::class.java).apply { isAccessible = true }
         Sim.drain()
     }
