@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.BufferedReader
 import java.io.File
+import java.io.IOException
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.util.concurrent.TimeUnit
@@ -432,7 +433,11 @@ class ChessEngine(
             val line = tells.peek() ?: return true
             val w = writer ?: return false
             val r = reader ?: return false
-            writeLineLocked(w, line)
+            try {
+                writeLineLocked(w, line)
+            } catch (_: IOException) { // it has just died
+                return false
+            }
             if (!drainReadyOkLocked(w, r, READY_TIMEOUT_MS)) return false
             tells.poll()
         }
@@ -495,7 +500,11 @@ class ChessEngine(
         val w = writer ?: return false
         val r = reader ?: return false
         at("settings")
-        applyConfigOptionsLocked(w, config)
+        try {
+            applyConfigOptionsLocked(w, config)
+        } catch (_: IOException) { // it has just died
+            return false
+        }
         return drainReadyOkLocked(w, r, timeoutMs).also { if (it) at("waiting") }
     }
 

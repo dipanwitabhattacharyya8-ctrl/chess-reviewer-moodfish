@@ -1126,7 +1126,21 @@ object Fixes {
     private fun attack(): List<Spec> = listOf(
         s("D1", "engine-fails-again-in-a-later-turn", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", FailsOnceAt(setOf(4, 6))), Installed("aaaaaaa", ThinkingEngine(7, true))) }, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(400)
-        }, check = { if (playingNow() != "1-aaaaaaa-000000") "after its second failure the same engine was started again: ${playingNow()} ${engineLog()}" else newGameFound() })
+        }, check = { if (playingNow() != "1-aaaaaaa-000000") "after its second failure the same engine was started again: ${playingNow()} ${engineLog()}" else newGameFound() }),
+        s("D2", "engine-is-told-something-as-it-dies", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true))) }, script = {
+            var crash: Throwable? = null
+            Thread.setDefaultUncaughtExceptionHandler { _, e -> crash = e }
+            pass(1000); line("f2f3", "e7e5", "g2g4")
+            v.set(v.get(v.tracker, "engine")!!, "writer", java.io.OutputStreamWriter(object : java.io.OutputStream() { override fun write(b: Int) = throw java.io.IOException("Broken pipe") }))
+            play("d8h4"); pass(5000); Thread.setDefaultUncaughtExceptionHandler(null)
+            if (crash != null) error("the app went down: $crash")
+            // The same with the settings of the next game.
+            val e = v.get(v.tracker, "engine")!!; val cfg = v.get(v.tracker, "activeConfig")!!
+            v.set(e, "writer", java.io.OutputStreamWriter(java.io.OutputStream.nullOutputStream()).apply { close() })
+            val other = cfg.javaClass.constructors.first { it.parameterCount == 3 }.newInstance(900, false, emptyMap<String, String>())
+            if (callSuspend(e, "startEngine", other) != true) error("no engine after a start with other settings: ${engineLog()}")
+            newGame(); pass(8000); waitMove()
+        }, check = { newGameFound() })
     )
 
     /** The page's status bar shows the minute; let it change now rather than inside the part that must stay still. */
