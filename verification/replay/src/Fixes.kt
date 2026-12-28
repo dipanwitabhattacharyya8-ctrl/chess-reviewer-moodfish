@@ -146,6 +146,20 @@ object Fixes {
         return if (go.contains("winc ${secs * 1000} binc ${secs * 1000}")) null else "the increment of $secs s was not learned: $go"
     }
 
+    /** A game in which the user takes [ms] over each move after Moodfish's arrow is there. */
+    private fun Game.thinking(vararg ms: Long) {
+        val game = listOf("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5", "d2d3", "d7d6", "c2c3", "a7a6",
+            "b1d2", "h7h6", "h2h3", "g8f6", "d2f1", "c8e6", "f1g3", "d8d7", "c1e3", "a8d8")
+        ms.forEachIndexed { i, think -> waitMove(); pass(think); play(game[2 * i]); pass(1500); play(game[2 * i + 1]) }
+        waitMove(); pass(500)
+    }
+
+    /** Every search from the [from]th on was told the increment of [secs] s. */
+    private fun Game.incrementSteady(secs: Int, from: Int): String? {
+        val told = FakeEngine.trace.filter { it.contains(" go ") }.map { it.substringAfter(" winc ", "0").substringBefore(' ') }
+        return if (told.size > from && told.drop(from).all { it == "${secs * 1000}" }) null else "the increment of $secs s did not stay; winc of each search: $told"
+    }
+
     /** Lets the app's own reading loop run for [ms]; its first [errors] looks for a picture throw an Error. */
     private fun Game.loopErrors(errors: Int, ms: Long): Int {
         var calls = 0
@@ -210,6 +224,23 @@ object Fixes {
     }
 
     fun all(): List<Spec> = if (System.getenv("SUSPECTS") != null) suspects() else listOf(
+        // SC-4: the last line of a stalemate text sits where the status message is while it is first read. With the battery
+        // savings on (the normal way) the still screen was then never read again, and the result was lost.
+        Spec("fix-SC4-result-touching-the-status-message", 571, w = 610, h = 1328, theme = 1, userWhite = true, clockMs = null, plies = 59,
+            ending = "Stalemate", resultPlace = "below", followMoodfish = 0.8321164432314571, quick = true, margin = 0,
+            fix = "SC4", noBase = LAST, check = { if (v.gameLog().isEmpty()) "the stalemate on the still screen was never noted: the Game Log is empty" else null }),
+        // SC-1: an increment of 5 s, once learned, is still 5 s on the later moves (think times of a fraction of a second).
+        s("SC1", "increment-of-5-stays-5", clock = 300_000, inc = 5_000, blink = true, noBase = LAST, script = {
+            pass(1000)
+            for (m in ("e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 d7d6 c2c3 e8g8 h2h3 c6a5 b3c2 c7c5 " +
+                    "d2d4 d8c7 b1d2 c5d4 c3d4 a5c6 d2b3 a6a5 c1e3 a5a4 b3d2 c8d7 a1c1 c7b7 d2f1 f8e8 f1g3 h7h6 d4d5 c6b4").split(" ")) {
+                if (pos.white == userWhite) { waitMove(); pass(300L + rnd.nextInt(2500)) } else pass(200L + rnd.nextInt(3500))
+                play(m); pass(800)
+            }
+        }, check = {
+            val told = FakeEngine.trace.filter { it.contains(" go wtime ") }.map { it.substringAfter("winc ").substringBefore(' ').toInt() / 1000 }.dropWhile { it == 0 }
+            if (told.isNotEmpty() && told.all { it == 5 }) null else "${told.count { it != 5 }} of ${told.size} moves after the first learning were told another increment than 5: $told"
+        }),
         // F1: the page scrolls one square while the arrow shows.
         s("F1", "page-scrolls", script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(300)
@@ -1156,6 +1187,15 @@ object Fixes {
         s("R7a", "increment-of-2-is-learned", clock = 180_000, inc = 2_000, blink = true, noBase = LAST, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5", "d2d3", "d7d6", "c2c3", "a7a6"); waitMove(); pass(500)
         }, check = { learnedIncrement(2) }),
+        // The phone's page: White's clock already runs on the first move, so that turn shows 1 s of a 2 s increment, and the
+        // clocks show whole seconds, so every turn after it is a second off either way.
+        s("R7b", "increment-of-2-not-learned-as-1", clock = 180_000, inc = 2_000, blink = true, noBase = LAST, script = {
+            pass(1000); waitMove(); pass(600); setPosition(emptyList()); running = true; thinking(0, 2100, 2100, 2100, 2100, 2100, 2100)
+        }, check = { learnedIncrement(2) }),
+        // The same with 5 s, the night's games: a first turn that shows 4 s, and turns of 5 s after it.
+        s("R7c", "increment-of-5-not-learned-as-4", clock = 300_000, inc = 5_000, blink = true, noBase = LAST, script = {
+            pass(1000); waitMove(); pass(600); setPosition(emptyList()); running = true; thinking(0, 2100, 2100, 2100, 2100, 2100, 2100)
+        }, check = { incrementSteady(5, from = 4) }),
         // R8: S3a and S3b with a check that can pass (theirs returns the text "null" when all is well).
         s("R8b", "next-game-white-clock-already-runs", blink = true, noBase = LAST, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(20000)

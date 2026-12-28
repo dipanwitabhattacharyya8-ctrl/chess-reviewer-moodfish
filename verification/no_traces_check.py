@@ -6,8 +6,10 @@
 Plays two short games on a copy of the local test page with two made-up players on it, the first with the debug mode off,
 the second with it on; kills the engine once, so that a fault file is written; then stops the overlay. After each step it
 searches every file of the app (but the weights) and Android's log since the start for the names and for moves.
+An installed engine's engine.zip holds moves of its own (its opening books, python-chess). It is left out only while it is
+byte for byte the one its manifest.json lists; test_no_traces_check.py tries that without a phone.
 """
-import argparse, functools, http.server, re, sys, tempfile, threading, time
+import argparse, functools, http.server, json, re, sys, tempfile, threading, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -55,14 +57,28 @@ class Check:
     def app(self, command: str, timeout: float = 40.0) -> str:
         return self.dev.sh(f"run-as {PKG} sh -c '{command}'", timeout=timeout).stdout
 
+    def as_installed(self, path: str) -> bool:
+        """An installed engine's engine.zip, unchanged since it was installed: what is in it is the engine's, no trace."""
+        m = re.fullmatch(r"(\./files/engine/[^/]+)/engine\.zip", path)
+        if not m:
+            return False
+        try:
+            listed = json.loads(self.app(f'cat "{m[1]}/manifest.json"'))["files"]["engine.zip"][1].lower()
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+            return False
+        return self.app(f'sha256sum "{path}"').split()[:1] == [listed]
+
     def look(self, when: str) -> None:
         names = [f for f in self.app("find . -type f").split("\n") if f and not any(s in f for s in NOT_SEARCHED)]
-        found = {}
+        found, engines = {}, 0
         for f in names:
-            hits = private_in(f + "\n" + self.app(f'cat "{f}"'))
+            own = self.as_installed(f)
+            engines += own
+            hits = private_in(f if own else f + "\n" + self.app(f'cat "{f}"'))
             if hits:
                 found[f] = hits
-        self.say(not found, f"{when}: no name, move or result in {len(names)} files" + (f"  {found}" if found else ""))
+        left_out = f" ({engines} engine.zip as installed, so not searched)" if engines else ""
+        self.say(not found, f"{when}: no name, move or result in {len(names)} files" + left_out + (f"  {found}" if found else ""))
         old = [f for f in names if f.rsplit("/", 1)[-1] in ("active_game.json", "game_log.json", "moodfish_uci.log")]
         self.say(not old, f"{when}: the old game files are gone {old or ''}")
         log = self.dev.logcat_since(self.since)

@@ -359,9 +359,14 @@ class MainActivity : AppCompatActivity() {
     private fun startInstall(way: EngineInstaller.Way, uri: Uri) {
         val app = applicationContext
         Installation.shared.start { ask, progress ->
-            val size = app.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
-                if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null
-            } ?: -1L
+            // Only for the space check and the progress bar: a file whose app won't say how big it is still installs.
+            val size = try {
+                app.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
+                    if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null
+                } ?: -1L
+            } catch (_: Exception) {
+                -1L
+            }
             val stream = app.contentResolver.openInputStream(uri)
                 ?: return@start EngineInstaller.Outcome(false, EngineInstaller.UNREADABLE)
             val outcome = stream.use { Engines.installer(app).install(way, it, size, { overlayUp() }, ask, progress) }
@@ -802,7 +807,7 @@ class MainActivity : AppCompatActivity() {
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         row(
             binding.tvBatteryStatus, binding.btnBatteryExempt, pm.isIgnoringBatteryOptimizations(packageName),
-            "Battery saving won't stop Moodfish.", "Android's battery saving may stop Moodfish during a game."
+            "Android's battery saving is off for Moodfish.", "Android's battery saving may stop Moodfish during a game."
         )
     }
 }

@@ -132,21 +132,6 @@ object ChessBoardState {
     }
 
     /**
-     * Exact check for the standard 32-piece starting position.
-     */
-    fun isStartingPosition(board: Map<String, Char>): Boolean {
-        if (board.size != 32) return false
-        for (i in 0..7) {
-            val file = ('a' + i)
-            if (board["${file}1"] != startingBackRankWhite[i]) return false
-            if (board["${file}2"] != 'P') return false
-            if (board["${file}7"] != 'p') return false
-            if (board["${file}8"] != startingBackRankBlack[i]) return false
-        }
-        return true
-    }
-
-    /**
      * Computes the en passant target square created by a double pawn push, or null otherwise.
      */
     fun enPassantTargetAfter(move: MoveResult): String? {
@@ -705,24 +690,5 @@ object ChessBoardState {
         } else {
             GameOutcome.STALEMATE
         }
-    }
-
-    /**
-     * In a single legal chess move, at most 4 squares change (e.g., castling changes 4 squares).
-     * If more than 4 squares differ between two positions (and it wasn't a 2-move pair),
-     * it is a game reset, restart, or new match.
-     */
-    fun isBoardResetOrNewGame(before: Map<String, Char>, after: Map<String, Char>): Boolean {
-        var diffCount = 0
-        for (file in 'a'..'h') {
-            for (rank in '1'..'8') {
-                val sq = "$file$rank"
-                if (before[sq] != after[sq]) {
-                    diffCount++
-                    if (diffCount > 4) return true
-                }
-            }
-        }
-        return false
     }
 }

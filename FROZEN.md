@@ -24,13 +24,13 @@ The engines, weights and Android's build tools aren't in git. They are in the ba
 (copy on the home server), with the signing key; `RESTORE.md` there has the steps. Without that key a build can't replace the app on
 the phones, and Android would remove the brain with the old app.
 
-    overlay-reviewer/gradlew --offline assembleDebug          # Java 21; certificate 812004c9..., no INTERNET permission
+    (cd overlay-reviewer && ./gradlew --offline assembleDebug)   # Java 21; certificate 812004c9..., no INTERNET permission
     python3 verification/replay/run_replay.py --unit          # unit tests
     python3 verification/replay/run_replay.py --what fixes    # one replayed game per repaired fault
-    python3 verification/replay/run_replay.py --what random   # random games against the app before
+    python3 verification/replay/run_replay.py --what random --base HEAD --sets on   # random games: your change against the last commit
 
 `verification/replay/README.md` explains the replays, `verification/*.py` are the checks with a phone. If the engine inside the
 APK or a native part changes, record it again: `make_engine_file.py --record-app` in `moodfish`.
 
-`no_traces_check.py` says FAIL while an engine file is installed: `book.pyc` and `polyglot.pyc` are the engine's own files. Any other
-hit is a real one.
+`no_traces_check.py` leaves an installed `engine.zip` out only while it is byte for byte the one its `manifest.json` lists (the
+engine's opening books and python-chess hold moves of their own). Any hit is a real one.

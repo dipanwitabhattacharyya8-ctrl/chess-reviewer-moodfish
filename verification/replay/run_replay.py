@@ -200,7 +200,7 @@ def main():
     print()
     for k, t in totals.items():
         print(f"{k:8} " + "  ".join(f"{a}={b}" for a, b in t.items()))
-    crashed = [i for i, p in enumerate(procs) if p.returncode not in (0, 1) or not re.search(r"\n(FIX)?CASES ", p.stdout)]
+    crashed = [i for i, p in enumerate(procs) if p.returncode not in (0, 1) or not re.search(r"(^|\n)(FIX)?CASES ", p.stdout)]
     ok = bad == 0 and not crashed and cases > 0
     if a.what == "fixes":
         print(f"\n{'PASS' if ok else 'FAIL'}: {cases} fix tests, {bad} bad" + (f", but parts {crashed} of {n} crashed" if crashed else ""))

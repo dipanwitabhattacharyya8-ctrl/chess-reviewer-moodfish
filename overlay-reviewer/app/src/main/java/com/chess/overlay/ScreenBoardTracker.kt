@@ -69,6 +69,8 @@ class ScreenBoardTracker(
         private const val OWN_TURN_STILL_MS = 1_500L
         private const val INCREMENT_UNSEEN_MS = 1_000L
         private const val INCREMENT_AGREE_MS = 1_500L
+        /** R7: the learned increment follows the mean only when that is clearly nearer another second. */
+        private const val INCREMENT_MEAN_OFF_MS = 600L
         private const val UNKNOWN_BOARD_HOLD_MS = 2_000L
         private const val MAX_LOOP_RESTARTS = 3
         private const val STILL_AFTER_MS = 1_200L // a running clock changes the picture more often than this
@@ -183,6 +185,9 @@ class ScreenBoardTracker(
     private var boardUnseenSinceMs = 0L
     /** R7: the increment the turn before pointed to, waiting for this turn to say the same. */
     private var incrementSeenMs = 0L
+    /** R7: what the whole turns that fit the learned increment gained, together, and how many they were. */
+    private var incrementGainedMs = 0L
+    private var incrementTurns = 0
 
     @Volatile
     var hasActiveBoard: Boolean = false
@@ -289,16 +294,22 @@ class ScreenBoardTracker(
         val reader = ImageReader.newInstance(screenWidth, screenHeight, PixelFormat.RGBA_8888, 2)
         imageReader = reader
 
-        virtualDisplay = mediaProjection.createVirtualDisplay(
-            "MoodfishOverlayCapture",
-            screenWidth,
-            screenHeight,
-            screenDensityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            reader.surface,
-            null,
-            null
-        )
+        virtualDisplay = try {
+            mediaProjection.createVirtualDisplay(
+                "MoodfishOverlayCapture",
+                screenWidth,
+                screenHeight,
+                screenDensityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                reader.surface,
+                null,
+                null
+            )
+        } catch (e: Exception) { // the permission was taken back between the yes and here
+            Log.e(TAG, "The screen reading could not start", e)
+            onProjectionStopped() // stops the overlay, which releases the rest
+            return
+        }
 
         startPollLoop(0L)
 
@@ -1874,6 +1885,8 @@ class ScreenBoardTracker(
         hasClock = saved.hasClock
         clockInitialMs = saved.clockInitialMs
         clockIncMs = saved.clockIncMs
+        incrementGainedMs = 0L
+        incrementTurns = 0
         myLastClockMs = saved.myLastClockMs
         oppLastClockMs = saved.oppLastClockMs
         needsNewGame = false
@@ -2280,6 +2293,8 @@ class ScreenBoardTracker(
         seenClocks = null
         clockGapTainted = false
         incrementSeenMs = 0L
+        incrementGainedMs = 0L
+        incrementTurns = 0
         lastClockSummary = "No clock read yet"
     }
 
@@ -2629,7 +2644,8 @@ class ScreenBoardTracker(
 
     /**
      * R7: an increment counts only when two turns in a row point to it. One late look or one misread clock would otherwise
-     * stay for the whole game.
+     * stay for the whole game. The clocks show whole seconds, so one turn is a second off either way (and a first turn on a
+     * clock that already ran looks shorter still): once learned, the value is the mean of the turns that fit it.
      */
     private fun learnIncrement(myMs: Long, beforeFirstMove: Boolean) {
         val last = myLastClockMs ?: return
@@ -2637,14 +2653,27 @@ class ScreenBoardTracker(
         val ran = !beforeFirstMove || last < (clockInitialMs ?: Long.MAX_VALUE)
         val thought = if (ran) lastMyClockElapsedMs ?: 0L else 0L
         val pointsTo = if (ran || myMs > last) ClockReader.inferIncrementMs(last, thought, myMs, 0L) else 0L
-        val before = incrementSeenMs
         // A short increment doesn't stand out after a long think, but what was gained still has to fit the one seen.
         val gained = myMs - last + thought
+        if (clockIncMs > 0L && kotlin.math.abs(gained - clockIncMs) <= INCREMENT_AGREE_MS) {
+            incrementSeenMs = 0L // only two turns in a row that don't fit change it at once
+            if (!ran) return
+            incrementGainedMs += gained
+            incrementTurns++
+            val mean = incrementGainedMs / incrementTurns
+            if (incrementTurns >= 2 && kotlin.math.abs(mean - clockIncMs) >= INCREMENT_MEAN_OFF_MS) clockIncMs = (mean + 500L) / 1000L * 1000L
+            return
+        }
+        val before = incrementSeenMs
         val agrees = before > 0L && kotlin.math.abs(gained - before) <= INCREMENT_AGREE_MS
         if (agrees) {
             // The smaller of the two: an increment too long makes Moodfish think too long.
             val both = minOf(before, (gained + 500L) / 1000L * 1000L).takeIf { it > 0L } ?: before
-            if (kotlin.math.abs(both - clockIncMs) >= 1_000L) clockIncMs = both
+            if (kotlin.math.abs(both - clockIncMs) >= 1_000L) {
+                clockIncMs = both
+                incrementGainedMs = if (ran) gained else 0L
+                incrementTurns = if (ran) 1 else 0
+            }
         }
         incrementSeenMs = if (pointsTo > 0L || !agrees) pointsTo else before
     }

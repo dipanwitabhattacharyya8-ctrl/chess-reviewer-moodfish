@@ -51,7 +51,8 @@ with what ML Kit read on the phone from the very same picture (matched by checks
 what Moodfish answered. It reports:
 
 - `1.3.0 on this computer against the phone`: a note only. Small differences come from real timing.
-- `new code, switches ..., against 1.3.0`: must be the same.
+- `new code, switches ..., against 1.3.0`: differs since 2.0.0, which says other things on purpose, so `--recording` and
+  `--self-test` end in FAIL.
 - `boards, bit for bit`: every number the phone worked out for every square, against this computer. Must be the same.
 
 Recordings hold pictures of the whole screen. Keep them out of git.
