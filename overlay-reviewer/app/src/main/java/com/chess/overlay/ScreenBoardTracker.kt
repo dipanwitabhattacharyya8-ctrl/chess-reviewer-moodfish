@@ -856,6 +856,7 @@ class ScreenBoardTracker(
             return false
         }
         pendingResult = null
+        if (clk?.bothFound == true) seenClocks = clk.myClockMs!! to clk.oppClockMs!!
         return true
     }
 
@@ -1036,6 +1037,12 @@ class ScreenBoardTracker(
                 }
                 startposWaitsSecondLook = false
                 startposLookedTwice = true
+                if (gameOver && resultLoggedForCurrentGame && !needsNewGame && userIsWhite == startOrientation && seenClocks != null &&
+                    clocksOfTheFinishedGame(clockReader.readStrips(clockReader.captureStrips(frame, boardBounds, bubbleRect)))
+                ) {
+                    UciLogger.log("STARTPOS_OF_FINISHED_GAME plies=${moveList.size}")
+                    return
+                }
                 val oldGuard = prev != null && prev.board != startBoard && moveList.isNotEmpty() &&
                     vision.isCalibrated && userIsWhite == startOrientation && !needsNewGame && !gameOver && !gameResigned
                 // F2: 1.3.0 skipped this guard after a restart, when the board was never calibrated. A game that ended
@@ -1371,7 +1378,7 @@ class ScreenBoardTracker(
                 for ((uci, snap) in back) recordMoveAndSnapshot(uci, snap)
                 OverlayService.instance?.clearReview()
                 val snapNow = currentSnapshot!!
-                if (!checkAndHandleTerminal(snapNow)) {
+                if (!checkAndHandleTerminal(snapNow) && !gameOver) {
                     if (snapNow.sideToMoveIsWhite == userIsWhite) {
                         val strips = clockReader.captureStrips(frame, boardBounds, bubbleRect)
                         evaluateCurrentTurnAsync(snapNow, moveList.toList(), activeConfig, strips)
@@ -1739,7 +1746,7 @@ class ScreenBoardTracker(
     ): Boolean {
         val opening = findOpening(detected) ?: return false
         val clk = clockReader.readStrips(clockReader.captureStrips(frame, boardBounds, bubbleRect))
-        if (!clocksFitAnOpening(clk) || (clocksNeeded && !clk.bothFound)) return false
+        if (!clocksFitAnOpening(clk) || (clocksNeeded && (!clk.bothFound || clocksOfTheFinishedGame(clk)))) return false
         if (unfinished != null && !barelyBegun(unfinished) &&
             (!clk.bothFound || !clocksOfAnotherGame(clk.myClockMs!!, clk.oppClockMs!!, unfinished, opening.userIsWhite))
         ) return false
@@ -2113,6 +2120,20 @@ class ScreenBoardTracker(
         val oppLastMs: Long?,
         val myLastElapsedMs: Long?
     )
+
+    /**
+     * The finished game's own clocks, standing still: he only steps through it. A new game has its clocks at the start, so
+     * clocks that could be at a start say nothing.
+     */
+    private fun clocksOfTheFinishedGame(clk: ClockReading): Boolean {
+        val (myLast, oppLast) = seenClocks ?: return false
+        val my = clk.myClockMs ?: return false
+        val opp = clk.oppClockMs ?: return false
+        if (kotlin.math.abs(my - myLast) > 1_000L || kotlin.math.abs(opp - oppLast) > 1_000L) return false
+        val init = clockInitialMs
+        val barelyBegun = init != null && minOf(myLast, oppLast) >= init - 3_000L
+        return !barelyBegun && !(kotlin.math.abs(my - opp) <= 1_000L && isStandardStartingClockMs(my))
+    }
 
     /** F24: both clocks were last read within 3 s of the start. */
     private fun barelyBegun(g: StartposGuard): Boolean =

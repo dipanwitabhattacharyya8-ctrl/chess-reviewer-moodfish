@@ -1207,7 +1207,16 @@ object Fixes {
             if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
             elsewhere(35_000); play("b8c6"); pass(5000); waitMove(6000); pass(300); newGameFound()?.let { error(it) }
             running = false; popup = Triple("Black won by resignation", "top", 1); pass(8000)
-        }, check = { val g = v.gameLog(); if (g.startsWith("Opponent won/resignation") && !g.contains("|")) null else "Game Log: $g" })
+        }, check = { val g = v.gameLog(); if (g.startsWith("Opponent won/resignation") && !g.contains("|")) null else "Game Log: $g" }),
+        // Opus G, OG-8.
+        s("OGR", "finished-game-stepped-through-from-its-start", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(20_000); myMs = left(true); running = false; popup = Triple("White won by resignation", "top", 1); pass(6000)
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
+            markNow(); val k = moves; for (n in 0..6) { setPosition(k.take(n)); pass(1500) }; pass(6000)
+        }, check = {
+            val shown = log().drop(markLog).filter { it.startsWith("SHOW_MOVE ") }; val g = v.gameLog()
+            if (newGames() != mark || shown.isNotEmpty() || g.contains("|")) "looking at a finished game: ${newGames() - mark} new game(s) for the engine, ${shown.size} arrow(s), games list: $g, told: ${appLines()}" else null
+        })
     )
 
     /** The page's status bar shows the minute; let it change now rather than inside the part that must stay still. */
