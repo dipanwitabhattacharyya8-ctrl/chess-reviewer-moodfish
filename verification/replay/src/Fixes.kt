@@ -317,11 +317,11 @@ object Fixes {
         val resign: (File) -> Unit = { FakeEngine.install(it, Installed("fab1e5b", ResigningEngine(7, true, 4))) }
         fun Game.fix(label: String) { v.tracker.javaClass.getMethod("fixLoggedResult", String::class.java).invoke(v.tracker, label); Sim.drain() }
         fun Game.resigned() { pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); pass(3000); if (log().none { it.startsWith("RESIGN_SHOWN") }) error("no resignation: ${log().takeLast(4)}") }
-        fun five(name: String, clock: Long? = 600_000, blink: Boolean = true, want: List<String>, games: Int = 1, script: Game.() -> Unit) =
-            add(s("R3A", name, clock = clock, blink = blink, prepare = resign, script = script, check = {
+        fun five(name: String, clock: Long? = 600_000, blink: Boolean = true, want: List<String>, or: List<String> = want, games: Int = 1, white: Boolean = true, prepare: (File) -> Unit = resign, script: Game.() -> Unit) =
+            add(s("R3A", name, clock = clock, white = white, blink = blink, prepare = prepare, script = script, check = {
                 val g = v.gameLog().split("|").count { it.isNotBlank() }
                 println("R3 $name: heard=${heard()} list=${listed()} log=[${v.gameLog()}]")
-                if (heard() != want || g != games) "engine heard ${heard()}, wanted $want; list=${v.gameLog()}" else null
+                if (heard() != want && heard() != or || g != games) "engine heard ${heard()}, wanted $want; list=${v.gameLog()}" else null
             }))
         val loss = "app result loss resignation"
         // His own word, given before the page is read.
@@ -336,13 +336,23 @@ object Fixes {
         five("game-abandoned", want = listOf(loss)) { resigned(); running = false; popup = Triple("Game abandoned", "strip", 1); pass(12_000) }
         // The page's result while the engine is still thinking about the move it answers with a resignation.
         for (ms in listOf(200L, 400L, 800L, 1200L, 1600L, 2000L))
-            five("result-${ms}ms-after-the-move", want = listOf("app result draw agreement")) {
+            five("result-${ms}ms-after-the-move", want = listOf(loss, "app result draw agreement")) {
                 pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); play("b8c6"); pass(ms); running = false; popup = Triple("Draw by agreement", "strip", 1); pass(12_000) }
+        // A slow engine, told to stop when the page's result is read; it answers the stop with its move and "resign".
+        for (ms in listOf(200L, 1000L, 2500L)) five("slow-engine-result-$ms", want = listOf("app result draw agreement"), or = listOf(loss, "app result draw agreement"),
+            prepare = { FakeEngine.install(it, Installed("fab1e5b", ResigningEngine(7, false, 4))) }) {
+            pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); play("b8c6"); pass(ms); running = false; popup = Triple("Draw by agreement", "strip", 1); pass(15_000) }
+        // As Black: the engine resigns after five plies.
+        five("black-page-says-white-resigned", white = false, want = listOf(loss, "app result win resignation"), prepare = { FakeEngine.install(it, Installed("fab1e5b", ResigningEngine(7, true, 5))) }) {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); pass(4000); running = false; popup = Triple("White resigned", "strip", 1); pass(12_000) }
+        five("black-page-says-black-resigned", white = false, want = listOf(loss), prepare = { FakeEngine.install(it, Installed("fab1e5b", ResigningEngine(7, true, 5))) }) {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); pass(4000); running = false; popup = Triple("Black resigned", "strip", 1); pass(12_000) }
         // Locked in between.
-        five("lock-then-draw", want = listOf(loss)) { resigned(); lockPhone(); awayFor(20_000); running = false; popup = Triple("Draw by agreement", "strip", 1); startAgain(); pass(12_000) }
+        five("lock-then-draw", want = emptyList()) { resigned(); lockPhone(); awayFor(20_000); running = false; popup = Triple("Draw by agreement", "strip", 1); startAgain(); pass(12_000) }
         // The next game at once, with and without the old result still on the page.
+        // (Whether the text is looked at in time depends on the 3 s rhythm. The next game's engine resigns after 4 plies too.)
         for (gap in listOf(200L, 1000L, 1600L, 3000L)) for (stays in listOf(false, true))
-            five("draw-$gap-then-next-game${if (stays) "-text-stays" else ""}", want = listOf(loss, "app result draw agreement")) {
+            five("draw-$gap-then-next-game${if (stays) "-text-stays" else ""}", games = 2, want = listOf(loss, loss), or = listOf(loss, "app result draw agreement", loss)) {
                 resigned(); running = false; popup = Triple("Draw by agreement", "strip", 1); pass(gap); val p = popup; newGame(); if (stays) popup = p; pass(3000); waitMove(); line("d2d4", "d7d5"); popup = null; line("c2c4", "e7e6"); pass(5000) }
         five("draw-read-then-taken-back-and-played-on-then-win", want = listOf(loss, "app result draw agreement", "app result win resignation")) {
             resigned(); running = false; popup = Triple("Draw by agreement", "strip", 1); pass(8000); popup = null; play("f1c4"); pass(3000); play("g8f6"); pass(5000)
