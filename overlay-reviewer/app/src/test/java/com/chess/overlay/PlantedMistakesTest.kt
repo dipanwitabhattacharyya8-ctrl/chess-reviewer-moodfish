@@ -150,6 +150,17 @@ class PlantedMistakesTest {
         assertEquals("allie-2.2", p.store.brainId())
     }
 
+    /** A brain nobody could name, or one with nothing in it, must not take the place of a whole one. */
+    @Test
+    fun m227_aBrainWithoutNameOrFilesIsRefused() {
+        val p = phone()
+        assertTrue(p.install(Phone.brainFile("allie-2.2", "weights")).ok)
+        assertEquals(EngineInstaller.NOT_OURS, p.install(Phone.brainFile("", "new weights")).sentence)
+        val empty = """{"moodfish": "brain", "format": 1, "id": "allie-3", "files": {}}"""
+        assertEquals(EngineInstaller.NOT_OURS, p.install(Phone.zip(mapOf(Manifest.FILE to empty.toByteArray()))).sentence)
+        assertEquals("allie-2.2", p.store.brainId())
+    }
+
     /** The commit becomes part of a folder's name. */
     @Test
     fun m053_aCommitThatIsNoPlainWordIsRefused() {
@@ -239,6 +250,14 @@ class PlantedMistakesTest {
         val spec = AppContract.parse("""{"app": 1, "options": [{"name": "A", "kind": "choice", "choices": []}, {"name": "B", "kind": "switch"}]}""")
         assertEquals(listOf("B"), spec.options.map { it.name })
         assertTrue(spec.speaksApp)
+    }
+
+    /** The settings page says "needs the new brain" of what is held back, and of nothing else. */
+    @Test
+    fun m197_onlyWhatNeedsAMissingBrainIsHeldBack() {
+        val spec = AppContract.BUILT_IN
+        assertEquals(listOf(false, false), AppContract.values(spec, emptyMap(), true).values.map { it.heldBackForBrain })
+        assertEquals(listOf(true, false), AppContract.values(spec, emptyMap(), false).values.map { it.heldBackForBrain })
     }
 
     @Test

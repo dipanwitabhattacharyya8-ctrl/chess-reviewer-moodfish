@@ -2,7 +2,7 @@
 
 One small mistake at a time was put into a copy of the app, both test suites were run (`--unit`, then `--what fixes`, or the other way round for `ChessEngine.kt` and `ScreenBoardTracker.kt`; the second only when the first noticed nothing), and the copy was thrown away. Started from `t3/together` at `d12c176`; the line numbers are that commit's. A failure counts only if it comes back when the same test class runs alone twice more: `EngineInstallerTest.killedAtAnyMoment...` compares files that carry the clock's time, so on a busy computer it fails now and then by itself.
 
-So far 169 planted, 89 noticed, 80 slipped through. Of those, 47 would hurt a game or an engine update and have a test now; for the others the table says why not. Every new test passes on the app as it is and was seen to fail with its mistake in. In the app itself nothing was changed.
+So far 223 planted, 122 noticed, 101 slipped through. Of those, 53 would hurt a game or an engine update and have a test now; for the others the table says why not. Every new test passes on the app as it is and was seen to fail with its mistake in. In the app itself nothing was changed.
 
 | Nr | File | Line | Mistake | Noticed | New test |
 |---|---|---|---|---|---|
@@ -175,3 +175,57 @@ So far 169 planted, 89 noticed, 80 slipped through. Of those, 47 would hurt a ga
 | M169 | `EngineInstaller.kt` | 207 | `…engine && inUse != null && m.at < inUse.at`: < off by one | **no** | `PlantedMistakesTest.m169` |
 | M170 | `EngineTrial.kt` | 108 | `…("readyok", timing.readyMs) { it == "readyok" }`: == becomes != | yes: `EngineTrialTest.aHelperThatStaysAfterQuitFailsAndIsKilled` |  |
 | M171 | `ChessEngine.kt` | 170 | `stopSentForCurrentGo = true`: true turned round | yes: `fix-S7c-engine-deaf-to-the-stop` |  |
+| M172 | `ChessEngine.kt` | 194 | `…cess != null && process?.isAlive == true && isEngineReady) {`: == becomes != | yes: `fix-H5-kept-over-a-restart-and-a-lock` |  |
+| M173 | `ScreenBoardTracker.kt` | 1046 | `…rIsWhite != startOrientation \|\| !vision.isCalibrated \|\| needsNewG…`: a `!` is missing | yes: `fix-H1-engine-dies-twice` |  |
+| M174 | `EngineInstaller.kt` | 259 | `return (folder == "bin" \|\| folder == "data") && PLAIN.match…`: \|\| becomes && | yes: `EngineInstallerTest.killedAtAnyMomentOfAnInstallation` |  |
+| M176 | `GameResultReader.kt` | 52 | `if (box == null \|\| excludeRects.none { Rect…`: == becomes != | **no** | fix test `M176` |
+| M178 | `ChessEngine.kt` | 873 | `…terElapsed(elapsedBeforeRestart) == null) {`: == becomes != | yes: `fix-H1-engine-dies-twice` |  |
+| M179 | `ScreenBoardTracker.kt` | 1977 | `…== 15 && currentSnapshot == null && pendingSavedGame == null) {`: && becomes \|\| | yes: `fix-T3S4b-same-game-after-a-look-away-before-any-move` |  |
+| M180 | `ScreenBoardTracker.kt` | 618 | `…enOn(): Boolean = gameActiveAtMs > 0L && System.currentTimeMillis()…`: > off by one | **no** | none: no effect. Before the first game the time since is far more than ten minutes |
+| M181 | `ScreenBoardTracker.kt` | 1334 | `pictureWaitsForScan = true`: skipped | yes: `fix-SC4-result-touching-the-status-message` |  |
+| M182 | `GameResultReader.kt` | 61 | `lastReadFailed = true`: skipped | **no** | fix test `M182` |
+| M183 | `ScreenBoardTracker.kt` | 1247 | `midGameStartposFirstSeenMs = 0L`: skipped | **no** | fix test `M183` |
+| M184 | `EngineStore.kt` | 59 | `if (file.length() > MAX_BYTES) null else parse(file.…`: > off by one | **no** | none: does no harm. Only a manifest of exactly 65,536 bytes is concerned, a real one has about 1 kB |
+| M185 | `ScreenBoardTracker.kt` | 742 | `val copy = if (worth != null && !worth.readText) null else try {`: a `!` is missing | yes: `fix-SC4-result-touching-the-status-message` |  |
+| M186 | `EngineStore.kt` | 256 | `if (name == OWN \|\| !isFolderName(name) \|\| !dir.isDir…`: a `!` is missing | yes: `AfterFreezeTest.noSpaceForTheThirdStrike` |  |
+| M187 | `GameResultReader.kt` | 57 | `cont.resume(read to if (read == null) bareScoreIgnored(kept) els…`: == becomes != | **no** | none: no effect. Only for the log |
+| M189 | `ScreenBoardTracker.kt` | 1135 | `if (moverIsWhite == userIsWhite && myTurnStartedAtMs > 0L) {`: && becomes \|\| | **no** | none: does no harm. Only after a turn with the arrows paused, and only if his clock can't be read right after it |
+| M191 | `ScreenBoardTracker.kt` | 2628 | `if (waitedMs > 0L && gen != evaluationGeneration.get()) {`: != becomes == | yes: `fix-OGR-finished-game-stepped-through-from-its-start` |  |
+| M192 | `EngineTrial.kt` | 194 | `if (still.isEmpty() \|\| System.nanoTime() >= end) return…`: \|\| becomes && | yes: `EngineTrialTest.aHelperThatStaysAfterQuitFailsAndIsKilled` |  |
+| M193 | `ScreenBoardTracker.kt` | 2269 | `…lockMs != null && oppLastClockMs < initMs - resetDropThreshold && o…`: < off by one | **no** | none: does no harm. Only for a clock exactly at the limit |
+| M194 | `ScreenBoardTracker.kt` | 1526 | `…(actualFirstWhite == userIsWhite && myTurnStartedAtMs > 0L) {`: && becomes \|\| | **no** | none: does no harm. Only after a turn with the arrows paused, and only if his clock can't be read right after it |
+| M195 | `EngineInstaller.kt` | 205 | `val sameBrain = !engine && store.brainId() != nul…`: a `!` is missing | yes: `EngineInstallerTest.aBrainFile` |  |
+| M196 | `ScreenBoardTracker.kt` | 789 | `…f (worth != null && copy != null && found == null && !resultReader.l…`: && becomes \|\| | yes: `fix-SC4-result-touching-the-status-message` |  |
+| M197 | `AppContract.kt` | 159 | `var held = false`: false turned round | **no** | `PlantedMistakesTest.m197` |
+| M200 | `ScreenBoardTracker.kt` | 610 | `pendingBoardSignature = null`: skipped | **no** | none: does no harm. His tap then needs one look less |
+| M201 | `GameResultReader.kt` | 60 | `if (!cont.isActive) return@addOnFailu…`: a `!` is missing | **no** | fix test `M182` |
+| M202 | `ScreenBoardTracker.kt` | 2282 | `….abs(myCurr - oppCurr) <= 1_000L && isStandardStartingClockMs(myCurr…`: && becomes \|\| | **no** | none: does no harm. Only for a game whose clocks were never read, and there the start position must stay for a while anyway |
+| M203 | `ChessEngine.kt` | 742 | `goSent = true`: true turned round | yes: `fix-MEM-restart-forgets-the-game` |  |
+| M204 | `EngineStore.kt` | 281 | `fun usable(n: String) = n == OWN \|\| (entry(n) != null && !isA…`: == becomes != | yes: `HostAttackTest.installingOverABrokenCurrentKeepsTheEngineThatPlayed` |  |
+| M205 | `EngineInstaller.kt` | 184 | `val takenOver = if (engine && m.files.keys.none { it.startsWit…`: && becomes \|\| | yes: `EngineInstallerTest.dataIsTakenOverFromTheEngineInUse` |  |
+| M206 | `ScreenBoardTracker.kt` | 1481 | `…ap { i -> moveList[remaining + i - 1] to history[undoIdx + i] })`: - turned round | yes: `fix-G9b-taken-back-mate-then-a-draw-on-the-page` |  |
+| M207 | `ScreenBoardTracker.kt` | 1092 | `if (!clk.bothFound) {`: a `!` is missing | yes: `fix-F2-flipped` |  |
+| M208 | `ScreenBoardTracker.kt` | 2009 | `startposClocksSince != 0L -> "startpos_clocks"`: != becomes == | yes: `fix-OGA-capture-ended-while-the-clocks-are-read` |  |
+| M209 | `AppContract.kt` | 155 | `…ind.SWITCH -> if (mine == "true" \|\| mine == "false") mine else o.def…`: \|\| becomes && | yes: `AppContractTest.setOptionLinesForWhatTheEngineListsInItsSpelling` |  |
+| M210 | `ScreenBoardTracker.kt` | 1455 | `engine.requestStop()`: skipped | **no** | none: no effect. His own move just before has already stopped the search |
+| M211 | `EngineStore.kt` | 148 | `…lines.getOrNull(0)?.takeIf { it == OWN \|\| isFolderName(it) } ?: OWN`: == becomes != | **no** | none: does no harm. A garbled name is refused when `current` is read |
+| M212 | `ChessEngine.kt` | 770 | `ownStopAtMs = stopSentAtMs`: skipped | yes: `fix-S7c-engine-deaf-to-the-stop` |  |
+| M213 | `AppContract.kt` | 115 | `if (kind == Kind.NUMBER) {`: == becomes != | yes: `AppContractTest.appJsonIsReadAndUnknownKindsAreSkipped` |  |
+| M214 | `EngineStore.kt` | 127 | `…Text().trim().takeIf { it == OWN \|\| isFolderName(it) }`: \|\| becomes && | yes: `AfterFreezeTest.noSpaceForTheThirdStrike` |  |
+| M215 | `EngineStore.kt` | 210 | `…de(name: String): Boolean = name != OWN && File(File(root, name), "a…`: != becomes == | yes: `AfterFreezeTest.noSpaceForTheThirdStrike` |  |
+| M216 | `ScreenBoardTracker.kt` | 2144 | `…kotlin.math.abs(ms - s * 1000L) <= 1_500L }`: <= off by one | **no** | none: no effect. The clocks on the screen never stand at exactly that value |
+| M217 | `EngineInstaller.kt` | 315 | `old.deleteRecursively()`: skipped | **no** | none: no effect. The clean-up right after deletes it |
+| M218 | `AppContract.kt` | 271 | `…PRIVATE.firstOrNull { body == it \|\| body.startsWith("$it ") } ?: ret…`: \|\| becomes && | yes: `AppContractTest.resultsAndMemoryAreCutToTheirNamesForEvents` |  |
+| M219 | `ScreenBoardTracker.kt` | 1409 | `…ckAndHandleTerminal(snapNow) && !gameOver) {`: a `!` is missing | yes: `fix-F4-look-back` |  |
+| M220 | `EngineTrial.kt` | 86 | `if (!p.isAlive) line = lines.poll(200…`: a `!` is missing | yes: `EngineTrialTest.tooSlow` |  |
+| M222 | `ChessEngine.kt` | 549 | `if (w == null \|\| r == null \|\| !tellLocked(before)) false else {`: a `!` is missing | yes: `fix-H1-engine-dies-twice` |  |
+| M225 | `ScreenBoardTracker.kt` | 1972 | `hasActiveBoard = false`: skipped | yes: `fix-F10-move-while-covered` |  |
+| M226 | `GameResultReader.kt` | 56 | `…&& withTouched.size > kept.size && parseResultLines(withTouched, us…`: && becomes \|\| | **no** | none: does no harm. Some pictures are read once more |
+| M227 | `EngineInstaller.kt` | 165 | `} else if (m.id.isNullOrEmpty() \|\| m.files.isEmpty()) {`: \|\| becomes && | **no** | `PlantedMistakesTest.m227` |
+| M228 | `ScreenBoardTracker.kt` | 1682 | `gameOver = false`: skipped | yes: `fix-D2-engine-is-told-something-as-it-dies` |  |
+| M229 | `AppContract.kt` | 123 | `Kind.SWITCH -> if (given == "true") "true" else "false"`: == becomes != | yes: `AppContractTest.aKeptValueThatIsGoneBecomesTheDefaultAndNumbersAreHeld` |  |
+| M230 | `ScreenBoardTracker.kt` | 2023 | `…InPlace \|\| pendingResult == null \|\| imageReader == null) return`: \|\| becomes && | **no** | none: does no harm. A picture is kept a little longer than needed |
+| M231 | `ScreenBoardTracker.kt` | 193 | `var hasActiveBoard: Boolean = false`: false turned round | yes: `fix-SC4-result-touching-the-status-message` |  |
+| M232 | `AppContract.kt` | 102 | `if (kind == Kind.CHOICE) {`: == becomes != | yes: `AppContractTest.appJsonIsReadAndUnknownKindsAreSkipped` |  |
+| M233 | `ChessEngine.kt` | 827 | `pendingReadyDrain = true`: skipped | yes: `fix-M019-isready-between-two-searches` |  |
+| M234 | `ScreenBoardTracker.kt` | 2075 | `…math.abs(drawnFor.top - now.top) > 4 \|\|`: > off by one | **no** | none: does no harm. One pixel more or less |
