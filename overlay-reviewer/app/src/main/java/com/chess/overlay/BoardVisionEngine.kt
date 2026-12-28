@@ -340,6 +340,35 @@ class BoardVisionEngine {
         moverIsWhite: Boolean,
         enPassantTarget: String? = null
     ): Map<String, Char>? {
+        val asSeen = inferFromSeenSquares(prevBoard, detected, userIsWhite, moverIsWhite, enPassantTarget)
+        return castlingUnderCover(prevBoard, detected, userIsWhite, moverIsWhite, asSeen) ?: asSeen
+    }
+
+    /**
+     * FP-1: a hidden square counts as unchanged, so castling with the bubble on one of its squares never shows two emptied and
+     * two filled, and a king or rook move can pass for it ([other]). Null: nothing says it was castling.
+     */
+    private fun castlingUnderCover(prevBoard: Map<String, Char>, detected: DetectedBoard, userIsWhite: Boolean, moverIsWhite: Boolean, other: Map<String, Char>?): Map<String, Char>? {
+        val rank = if (moverIsWhite) '1' else '8'
+        fun seen(sq: String) = squareToRowCol(sq, userIsWhite).let { (r, c) -> detected.squareColors[r][c] }
+        return listOf(Triple("efgh", "fg", 'g'), Triple("acde", "bcd", 'c')).mapNotNull { (files, between, to) ->
+            val squares = files.map { "$it$rank" }
+            if (squares.none { seen(it) == SquareColor.OCCLUDED } || between.any { prevBoard["$it$rank"] != null }) return@mapNotNull null
+            val next = ChessBoardState.applyMove(prevBoard, MoveResult("e$rank", "$to$rank", "e$rank$to$rank", if (moverIsWhite) 'K' else 'k'))
+            if (ChessBoardState.detectMove(prevBoard, next, moverIsWhite) == null || !matchesObservedColors(next, detected, userIsWhite)) return@mapNotNull null
+            val changed = squares.filter { seen(it) != SquareColor.OCCLUDED && seen(it) != pieceToSquareColor(prevBoard[it]) }
+            val filled = changed.filter { next[it] != null }
+            if (changed.size < 2) return@mapNotNull null
+            if (changed.size > 2 || filled.size != 1) return@mapNotNull next
+            // One square left and one filled, as a king or rook move also does: the piece that stands there says which.
+            val stands = other?.get(filled[0]) ?: return@mapNotNull null
+            val castled = next.getValue(filled[0])
+            val (r, c) = squareToRowCol(filled[0], userIsWhite)
+            next.takeIf { castled != stands && classifyPiece(detected.patches[r][c], charArrayOf(stands, castled), stands) == castled }
+        }.singleOrNull()
+    }
+
+    private fun inferFromSeenSquares(prevBoard: Map<String, Char>, detected: DetectedBoard, userIsWhite: Boolean, moverIsWhite: Boolean, enPassantTarget: String?): Map<String, Char>? {
         val obs = resolveColorGrid(prevBoard, detected, userIsWhite)
         val moverColor = if (moverIsWhite) SquareColor.WHITE else SquareColor.BLACK
 
@@ -495,10 +524,14 @@ class BoardVisionEngine {
             toCandidates.add("c8")
         }
 
-        for (from in fromCandidates) {
+        // FP-1: a hidden square never looks changed. From a hidden king's square only castling is tried.
+        val king = if (firstMoverIsWhite) "e1" else "e8"
+        val hiddenKing = king.takeIf { squareToRowCol(it, userIsWhite).let { (r, c) -> detected.squareColors[r][c] } == SquareColor.OCCLUDED && prevBoard[it]?.lowercaseChar() == 'k' }
+
+        for (from in fromCandidates + listOfNotNull(hiddenKing)) {
             val piece = prevBoard[from] ?: continue
             for (to in toCandidates) {
-                if (from == to) continue
+                if (from == to || (from == hiddenKing && to[0] != 'g' && to[0] != 'c')) continue
                 val destPiece = prevBoard[to]
                 if (destPiece != null && destPiece.isUpperCase() == firstMoverIsWhite) continue
 

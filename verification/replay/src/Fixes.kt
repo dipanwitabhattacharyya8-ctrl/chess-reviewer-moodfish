@@ -116,6 +116,23 @@ object Fixes {
         return if (t.takeLast(2) != listOf(take, back)) "$take and $back came in one look: the app has $t (${log().filter { it.startsWith("NEEDS") || it.startsWith("TRANSIENT") || it.startsWith("MOVE_PAIR") }.takeLast(2).map { it.take(120) }})"
         else if (shownMove() == null) "no arrow after $back" else null
     }
+    private val SHORT = arrayOf("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5", "d2d3", "g8f6", "c2c3")
+    private val LONG = arrayOf("d2d4", "d7d5", "b1c3", "b8c6", "c1f4", "c8f5", "d1d2", "d8d7", "e2e3")
+    /** FP-1: the bubble lies exactly over these squares, which stand side by side ("g8 h8"). */
+    private fun Game.bubbleOver(squares: String) {
+        val cells = squares.split(' ').map { val f = it[0] - 'a'; val r = it[1] - '1'; if (userWhite) f to 7 - r else 7 - f to r }
+        val sq = spec.w / 8
+        // The window's own numbers, so that no later layout pass puts it back.
+        val p = v.windows.windows[v.bubble]!!
+        p.gravity = 0x33; p.x = cells.minOf { it.first } * sq + 4; p.y = top + cells.minOf { it.second } * sq + 4
+        p.width = cells.size * sq - 8; p.height = sq - 8
+        v.windows.updateViewLayout(v.bubble, p)
+    }
+    private fun Game.followed(arrow: Boolean = true): String? {
+        val t = (v.get(v.tracker, "moveList") as List<*>).map { it.toString() }
+        return if (t != moves) "the page $moves, the app $t (${log().filter { it.startsWith("NEEDS") || it.startsWith("TRANSIENT") || it.startsWith("RESUME") }.takeLast(2).map { it.take(110) }})"
+        else if (arrow && shownMove() == null) "no arrow at the end" else null
+    }
     private fun appLines(): List<String> = FakeEngine.trace.map { it.substringAfter(' ') }.filter { it.startsWith("app ") }
     /** FB-5: the loss by Moodfish's resignation stays as the one game in the list, and the engine heard it once. */
     private fun Game.resignedOnce(): String? {
@@ -1348,6 +1365,46 @@ object Fixes {
                 if (shownMove() != "g6f8") error("the arrow is ${shownMove()}, not g6f8")
                 play("g6e7"); play("e8e7"); pass(7000)
             }, check = { val t = (v.get(v.tracker, "moveList") as List<*>).map { it.toString() }; if (t.takeLast(2) != listOf("g6e7", "e8e7")) "Nxe7 and Kxe7 played against the arrow Nxf8: the app has $t" else null })
+        }.toTypedArray(),
+        // FP-1: castling while the bubble lies on one or two of its squares. The game goes on under it.
+        *listOf("f8", "g8", "h8", "e8", "g8 h8", "e8 f8", "f8 g8").map { cover ->
+            s("FP1", "their-castling-under-${cover.replace(' ', '-')}", blink = true, noBase = LAST, script = {
+                pass(1000); line(*SHORT); pass(1500); bubbleOver(cover); pass(1500)
+                play("e8g8"); pass(4000); waitMove(); pass(300); play("b1d2"); pass(1500); play("d7d6"); pass(4000); waitMove()
+            }, check = { followed() })
+        }.toTypedArray(),
+        *listOf("f1", "g1 h1", "e1 f1", "h1", "e1").map { cover ->
+            s("FP1", "my-castling-under-${cover.replace(' ', '-')}-the-reply-seen", blink = true, noBase = LAST, script = {
+                pass(1000); line(*SHORT.copyOfRange(0, 6)); waitMove(); bubbleOver(cover); pass(1500)
+                play("e1g1"); pass(1500); play("g8f6"); pass(4000); waitMove(); pass(300); play("d2d3"); pass(1500); play("d7d6"); pass(4000); waitMove()
+            }, check = { followed() })
+        }.toTypedArray(),
+        *listOf("f8", "e8", "g8 h8").map { cover ->
+            s("FP1", "their-castling-under-${cover.replace(' ', '-')}-and-my-move-in-one-look", blink = true, noBase = LAST, script = {
+                pass(1000); line(*SHORT); pass(1500); bubbleOver(cover); pass(1500)
+                play("e8g8"); play("b1d2"); pass(5000); play("d7d6"); pass(4000); waitMove()
+            }, check = { followed() })
+        }.toTypedArray(),
+        *listOf("d8", "c8", "a8", "e8", "c8 d8", "a8 b8").map { cover ->
+            s("FP1", "their-long-castling-under-${cover.replace(' ', '-')}", blink = true, noBase = LAST, script = {
+                pass(1000); line(*LONG); pass(1500); bubbleOver(cover); pass(1500)
+                play("e8c8"); pass(4000); waitMove(); pass(300); play("f1d3"); pass(1500); play("e7e6"); pass(4000); waitMove()
+            }, check = { followed() })
+        }.toTypedArray(),
+        s("FP1", "my-long-castling-under-d8-as-black", white = false, blink = true, noBase = LAST, script = {
+            pass(1000); line(*LONG); waitMove(); bubbleOver("d8"); pass(1500)
+            play("e8c8"); pass(1500); play("f1d3"); pass(4000); waitMove()
+        }, check = { followed() }),
+        s("FP1", "their-castling-under-f1-as-black", white = false, blink = true, noBase = LAST, script = {
+            pass(1000); line(*SHORT.copyOfRange(0, 6)); pass(1500); bubbleOver("f1"); pass(1500)
+            play("e1g1"); pass(4000); waitMove(); pass(300); play("g8f6"); pass(4000)
+        }, check = { followed(arrow = false) }),
+        // A king or rook move that really is one stays what it is under the same bubble.
+        *listOf("e8f8" to "g8 h8", "h8g8" to "e8 f8", "e8f8" to "h8", "h8g8" to "e8", "h8f8" to "e8").map { (move, cover) ->
+            s("FP1", "$move-really-played-under-${cover.replace(' ', '-')}", blink = true, noBase = LAST, script = {
+                pass(1000); line(*SHORT); pass(1500); bubbleOver(cover); pass(1500)
+                play(move); pass(4000); waitMove(); pass(300); play("b1d2"); pass(1500); play("d7d6"); pass(4000); waitMove()
+            }, check = { followed() })
         }.toTypedArray(),
         s("S1a", "black-first-move-already-there", white = false, blink = true, noBase = LAST, script = {
             setPosition(listOf("e2e4")); running = true; pass(5000); waitMove(6000); pass(300)
