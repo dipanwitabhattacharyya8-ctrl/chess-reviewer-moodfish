@@ -2013,6 +2013,8 @@ class ScreenBoardTracker(
         emptyGameInterrupted = moveList.isEmpty()
         unknownBoardSinceMs = 0L
         pendingBoardSignature = null
+        // NY-1: the next game's first move may come while the board is away.
+        if (startposWaitsSecondLook || midGameStartposFirstSeenMs != 0L) startposGone = true
         midGameStartposFirstSeenMs = 0L
         midGameStartposLogged = false
         forgetStartposLooks()

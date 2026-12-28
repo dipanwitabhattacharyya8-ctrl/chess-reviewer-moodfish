@@ -1423,6 +1423,21 @@ object Fixes {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); waitMove(); pass(600)
             newGame(); pass(1500); play("e2e4"); pass(5000); waitMove(6000); pass(300); play("d7d5"); pass(900); play("e4d5"); pass(5000); waitMove(6000)
         }, check = { newGameFound() }),
+        // NY-1: the same, and the board is away for a moment between the start position and White's first move (shade, page loaded again).
+        s("NYA", "no-clock-unfinished-then-black-again-shade-before-the-first-move", clock = null, white = false, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); waitMove(); pass(600)
+            newGame(); pass(1500); boardGone = true; pass(1200); play("d2d4"); boardGone = false; pass(5000); waitMove(6000); pass(300); play("d7d5"); pass(900); play("c2c4"); pass(5000); waitMove(6000)
+        }, check = { newGameFound() }),
+        s("NYA", "no-clock-unfinished-then-black-again-page-loaded-again-before-the-first-move", clock = null, white = false, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); waitMove(); pass(600)
+            newGame(); pass(2500); boardGone = true; pass(400); play("d2d4"); boardGone = false; pass(5000); waitMove(6000); pass(300); play("d7d5"); pass(900); play("c2c4"); pass(5000); waitMove(6000)
+        }, check = { newGameFound() }),
+        // The same picture from his own game: he looked at its start, the shade came, and he steps forward again.
+        s("NYA", "no-clock-unfinished-looked-at-from-its-start-with-the-shade", clock = null, white = false, blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); waitMove(); pass(600); markNow(); val k = moves
+            setPosition(emptyList()); pass(900); boardGone = true; pass(900); boardGone = false
+            for (n in 1..5) { setPosition(k.take(n)); pass(900) }; pass(3000); waitMove(6000); pass(300)
+        }, check = { if (newGames() != mark) "looking at the game's start began a new one" else newGameFound() }),
         // With clocks the new game is known by them.
         s("FBB2", "clock-unfinished-then-black-again-first-move-after-1500ms", white = false, noBase = LAST, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4"); waitMove(); pass(6000)
