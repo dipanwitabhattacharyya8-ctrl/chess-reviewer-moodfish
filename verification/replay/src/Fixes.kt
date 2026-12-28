@@ -1132,7 +1132,22 @@ object Fixes {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); lockPhone(); awayFor(20_000); FakeEngine.loadMs = 3_000; startAgain(); pass(8000); waitMove()
             val go = FakeEngine.trace.last { it.contains(" go ") }; val told = Regex("wtime (\\d+)").find(go)!!.groupValues[1].toLong()
             shownAt = told + 2000 - (left(true) + Sim.now - go.substringBefore(' ').toLong())
-        }, check = { if (shownAt > 1500) "the engine was told ${shownAt} ms more than was on his clock" else null })
+        }, check = { if (shownAt > 1500) "the engine was told ${shownAt} ms more than was on his clock" else null }),
+        // GE-6: he went back to the app's own engine; when that one fails, the one that takes over is the newer one.
+        s("GE6", "the-older-engine-fails-after-going-back", blink = true, noBase = LAST, engine = { seed, quick -> DyingEngine(seed, quick, 4, times = 2) }, prepare = {
+            FakeEngine.install(it, Installed("aaaaaaa", ThinkingEngine(7, true)))
+            File(it, "engine/current").writeText("own\n"); File(it, "engine/previous").writeText("1-aaaaaaa-000000\n")
+        }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); play("b8c6"); pass(8000); waitMove()
+        }, check = {
+            val said = v.get(v.call(v.service, "getCurrentStatus")!!, "standIn")?.toString()
+            when {
+                playingNow() != "1-aaaaaaa-000000" -> "the newer engine doesn't play: ${playingNow()} ${engineLog()}"
+                said == null -> "the screen doesn't say that another engine plays"
+                said.contains("newer") -> "the older engine failed, and the screen says: $said"
+                else -> null
+            }
+        })
     ) + attack()
 
     /** Answers [answer] the first time it is asked at each ply of [plies], or dies there when [answer] is null. */

@@ -33,7 +33,7 @@ class ScreenTextTest {
         }
         assertNull(card(status = status(EngineState.NOT_RUNNING, "Waiting for a new game")))
         assertNull(card(status = status(EngineState.NOT_RUNNING, "Game over", over = true)))
-        assertEquals(ScreenText.Card.STAND_IN, card(status = status(standIn = "The newer engine failed twice.")))
+        assertEquals(ScreenText.Card.STAND_IN, card(status = status(standIn = "The engine in use failed twice.")))
     }
 
     @Test

@@ -356,7 +356,7 @@ class ChessEngine(
         val lost = run.lost
         if (lost.isEmpty()) return null
         val now = playing ?: return null
-        return if (now.name in lost) null else "The newer engine failed twice, so ${Engines.title(now)} plays now."
+        return if (now.name in lost) null else "The engine in use failed twice, so ${Engines.title(now)} plays now."
     }
 
     private fun abortStartIfShuttingDown(stage: String): Boolean {
