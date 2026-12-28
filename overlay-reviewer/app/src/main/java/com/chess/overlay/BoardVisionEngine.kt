@@ -628,7 +628,10 @@ class BoardVisionEngine {
         detected: DetectedBoard,
         userIsWhite: Boolean
     ): Triple<MoveResult, MoveResult, Map<String, Char>>? {
-        pairs.singleOrNull { p -> pairs.all { it === p || marksRather(p.first.to, it.first.to, detected, userIsWhite) } }?.let { return it }
+        // Both squares of the last move are marked. One alone may be coloured for another reason.
+        pairs.singleOrNull { p ->
+            pairs.all { it === p || listOf(p.first.to, p.second.from).all { sq -> marksRather(sq, it.first.to, detected, userIsWhite) } }
+        }?.let { return it }
         return pairs.singleOrNull { (first, _, finalBoard) ->
             val stood = prevBoard.getValue(first.to)
             val took = finalBoard.getValue(first.to)

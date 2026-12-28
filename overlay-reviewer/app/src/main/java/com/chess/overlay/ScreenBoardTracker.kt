@@ -151,6 +151,7 @@ class ScreenBoardTracker(
     @Volatile
     private var gameResigned = false
     /** FB-5: the page's text hasn't said how this game ended since Moodfish resigned. */
+    @Volatile
     private var resignationNotOnPage = false
     /** The board itself shows checkmate or stalemate: the only end that no later picture can undo (F2). */
     @Volatile
@@ -678,6 +679,8 @@ class ScreenBoardTracker(
      */
     private fun takePageResult(found: DetectedGameResult): Boolean {
         if (!gameResigned || !resignationNotOnPage) return true
+        // Seen while the clocks ran on (F23): a line of the page, not the end of this game.
+        if ("${found.resultLabel}/${found.endedBy}" in pageTexts) return false
         resignationNotOnPage = false
         if (found.resultLabel == "Opponent won") {
             UciLogger.log("RESULT_AS_RESIGNED label='${found.displayLabel}' match='${found.matchedText}'")
@@ -690,6 +693,7 @@ class ScreenBoardTracker(
     }
 
     fun fixLoggedResult(resultLabel: String) {
+        resignationNotOnPage = false // his word stands, whatever the page says later
         val id = lastLogEntryId
         if (id != null) {
             GameLog.update(id, resultLabel, "manual fix")
@@ -1602,9 +1606,12 @@ class ScreenBoardTracker(
         // A piece held still over one square and dropped on another counts as a move too early. When the picture fits a
         // different move of the same side from the position before (or that and the reply), that one takes its place. In a
         // local game the other side's piece is dragged on this screen too; then the search on the wrong position ends first.
-        // FB-6: also while moves are kept from a look back, but only on his turn, where a board has to stand (R1): on the
-        // other turn a piece caught halfway on its way back would pass for another move, and the kept ones would be gone.
-        if (moveList.isNotEmpty() && history.size >= 2 && (lookBackTail.isEmpty() || prev.sideToMoveIsWhite == userIsWhite)) {
+        // FB-6: also while moves are kept from a look back, but only on his turn and once nothing else has explained the
+        // screen for over a second: a piece caught halfway on its way back would pass for another move, and the kept ones
+        // would be gone.
+        if (moveList.isNotEmpty() && history.size >= 2 &&
+            (lookBackTail.isEmpty() || prev.sideToMoveIsWhite == userIsWhite && unrecognizedTransitionCount >= 3)
+        ) {
             val before = history[history.size - 2]
             val mover = !prev.sideToMoveIsWhite
             val other = vision.inferNextBoardForSingleMove(before.board, detected, userIsWhite, moverIsWhite = mover, enPassantTarget = before.enPassantTarget)
