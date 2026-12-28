@@ -65,7 +65,7 @@ data class ClockStrips(
     val capturedAtMs: Long = System.currentTimeMillis()
 )
 
-class ClockReader {
+class ClockReader(private val statusBar: Int = 0) {
     internal val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
     // Matches H:MM:SS, MM:SS.d, M:SS, MM:SS (tolerant to spaces around ':')
@@ -79,7 +79,7 @@ class ClockReader {
      * Synchronously crops only the narrow top and bottom strips around the board so the caller
      * can release/reuse the full-screen bitmap immediately before async ML Kit OCR runs.
      */
-    fun captureStrips(frame: ScreenFrame, boardBounds: Rect, bubbleRect: Rect?): ClockStrips = cutStrips(frame, boardBounds, bubbleRect)
+    fun captureStrips(frame: ScreenFrame, boardBounds: Rect, bubbleRect: Rect?): ClockStrips = cutStrips(frame, boardBounds, bubbleRect, statusBar)
 
     private class StripRead(val ms: Long?, val matched: String, val box: Rect? = null) {
         operator fun component1() = ms
@@ -232,13 +232,15 @@ class ClockReader {
         fun cutStrips(
             frame: ScreenFrame,
             boardBounds: Rect,
-            bubbleRect: Rect?
+            bubbleRect: Rect?,
+            statusBar: Int = 0
         ): ClockStrips {
             val w = frame.width
             val h = frame.height
             val stripH = stripHeight(boardBounds.width())
 
-            val topY0 = max(0, boardBounds.top - stripH)
+            // FP-6: never into the status bar: the time of day has the shape of a clock.
+            val topY0 = max(statusBar, boardBounds.top - stripH)
             val topY1 = max(topY0 + 1, boardBounds.top)
             val botY0 = min(h - 1, boardBounds.bottom)
             val botY1 = min(h, boardBounds.bottom + stripH)

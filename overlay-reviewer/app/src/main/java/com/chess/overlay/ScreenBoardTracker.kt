@@ -90,7 +90,7 @@ class ScreenBoardTracker(
 
     private val switches = BatterySwitches.current
     private val vision = BoardVisionEngine()
-    private val clockReader = ClockReader()
+    private val clockReader = ClockReader(statusBarHeight())
     private val resultReader = GameResultReader(clockReader.recognizer)
     private val resultGate: ResultScanGate? = if (switches.resultTextOnlyWhenNew) ResultScanGate(statusBarHeight()) else null
     private val engine = ChessEngine(context.applicationContext) { state ->
