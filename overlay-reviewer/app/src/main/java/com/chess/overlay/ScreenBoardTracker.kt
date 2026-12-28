@@ -2335,7 +2335,8 @@ class ScreenBoardTracker(
             moves = moveList.toList(),
             userIsWhite = userIsWhite,
             activeConfig = activeConfig,
-            resultLogged = resultLoggedForCurrentGame,
+            // A finished game that is only looked back at has had its result (G9 opened it again in case it is played on).
+            resultLogged = resultLoggedForCurrentGame || (resultReopened && lookBackTail.isNotEmpty()),
             hasClock = hasClock,
             clockInitialMs = clockInitialMs,
             clockIncMs = clockIncMs,

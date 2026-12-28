@@ -1165,7 +1165,15 @@ object Fixes {
             val g = v.gameLog(); val told = appLines().filter { it.startsWith("app result") }
             if (trackerMoves() != moves) "app has ${trackerMoves()}" else if (known != listOf("false") || !g.startsWith("Opponent won/resignation") || g.contains("|") || told.lastOrNull() != "app result loss resignation")
                 "a queen held over a mating square and dropped elsewhere: game over=$known, Game Log: $g, engine told: $told" else null
-        })
+        }),
+        // Opus G, OG-5.
+        s("OGC1", "control-mate-then-next-game-as-black", white = false, clock = null, blink = true, noBase = LAST, script = { mateThenNextGame(false) }, check = { newGameFound() }),
+        s("OGC2", "mate-looked-back-at-then-next-game-as-black", white = false, clock = null, blink = true, noBase = LAST, script = { mateThenNextGame(true) }, check = { newGameFound() }),
+        s("OGC4", "control-the-same-with-clocks", white = false, blink = true, noBase = LAST, script = { mateThenNextGame(true) }, check = { newGameFound() }),
+        s("OGC3", "mate-looked-back-at-then-next-game-other-colour", clock = null, blink = true, noBase = LAST, script = {
+            pass(1000); line("f2f3", "e7e5", "g2g4", "d8h4"); pass(3000); setPosition(moves.take(3)); pass(1000); setPosition(moves.take(2)); pass(3000)
+            userWhite = false; newGame(); play("d2d4"); pass(20_000); waitMove(6000); pass(300)
+        }, check = { newGameFound() })
     )
 
     /** The page's status bar shows the minute; let it change now rather than inside the part that must stay still. */
@@ -1208,6 +1216,14 @@ object Fixes {
         if (took < 0 && main.isAlive) error("onDestroy hangs even with the text reader's answer")
         android.os.Looper.queue = Sim.mainQueue
         return took
+    }
+
+    /** Mated without any text on the page, [review]: then two steps back; the next game's first move is there at once. */
+    private fun Game.mateThenNextGame(review: Boolean) {
+        pass(1000); line("e2e4", "f7f6", "d2d4"); pass(15_000); line("g7g5"); pass(15_000); line("d1h5"); running = false; pass(3000)
+        if (log().none { it.startsWith("TERMINAL_BOARD ") }) error("the mate was not seen")
+        if (review) { val k = moves; setPosition(k.take(4)); pass(1000); setPosition(k.take(3)); pass(3000) }
+        newGame(); play("c2c4"); pass(20_000); waitMove(6000); pass(300)
     }
 
     private val LAST = "repaired for the last version, new code only"
