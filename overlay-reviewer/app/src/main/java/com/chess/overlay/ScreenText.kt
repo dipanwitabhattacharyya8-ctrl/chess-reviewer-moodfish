@@ -71,7 +71,7 @@ object ScreenText {
     fun brainLine(chosen: String?, there: Boolean, said: AppContract.FromEngine.Brain?): String? = when {
         chosen == null -> null
         said?.state == AppContract.BrainState.OK -> "New brain: plays"
-        said?.state == AppContract.BrainState.FAILED ->
+        said?.state == AppContract.BrainState.FAILED && chosen != "Classic" -> // the engine says "failed" for the old brain too
             "New brain: the stand-in plays" + if (said.reason.isEmpty()) "" else " (${said.reason})"
         said?.state == AppContract.BrainState.MISSING || !there -> "New brain: missing, so the stand-in plays"
         chosen == "Classic" -> "New brain: switched off, the old one plays"

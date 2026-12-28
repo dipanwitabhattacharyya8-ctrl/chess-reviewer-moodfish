@@ -71,6 +71,9 @@ class ScreenTextTest {
         assertEquals("New brain: missing, so the stand-in plays", ScreenText.brainLine("Classic", false, null))
         assertEquals("New brain: switched off, the old one plays", ScreenText.brainLine("Classic", true, null))
         assertEquals("New brain: on this phone", ScreenText.brainLine("Allie", true, null))
+        // what the running engine says when the old brain is chosen (APP-CONTRACT.md)
+        assertEquals("New brain: switched off, the old one plays",
+            ScreenText.brainLine("Classic", true, said(AppContract.BrainState.FAILED, "the old brain is chosen")))
     }
 
     @Test
