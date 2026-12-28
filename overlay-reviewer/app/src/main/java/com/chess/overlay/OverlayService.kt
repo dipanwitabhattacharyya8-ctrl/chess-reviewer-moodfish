@@ -616,9 +616,10 @@ class OverlayService : Service() {
         return try {
             windowManager.addView(hlView, hlParams)
             windowManager.addView(sPill, pillParams)
+            windowManager.addView(bView, bubbleParams)
+            // FP-5: above the bubble, whose empty edge otherwise takes the taps on their last button.
             windowManager.addView(rBanner, bannerParams)
             windowManager.addView(pBanner, pParams)
-            windowManager.addView(bView, bubbleParams)
             highlightView = hlView
             statusPillView = sPill
             resultBannerView = rBanner
@@ -632,6 +633,7 @@ class OverlayService : Service() {
             Log.e(tag, "Failed to attach overlay views", e)
             try { windowManager.removeView(hlView) } catch (_: Exception) {}
             try { windowManager.removeView(sPill) } catch (_: Exception) {}
+            try { windowManager.removeView(bView) } catch (_: Exception) {}
             try { windowManager.removeView(rBanner) } catch (_: Exception) {}
             try { windowManager.removeView(pBanner) } catch (_: Exception) {}
             false
