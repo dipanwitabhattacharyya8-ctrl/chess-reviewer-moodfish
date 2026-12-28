@@ -204,7 +204,8 @@ On the PC: unit tests, all replay sets, both battery ways, the engine's suite, `
 - [ ] App: `app/last` into `main`, tag `v2.0.0`. Engine: `app/last` into `engine`, so the PC gets it too (its own update tests it first).
 - [x] The engine repo's default branch on GitHub becomes `engine` (today it is `main`, from 11 December, 268,000 lines behind, and a new session would start there). `main` itself stays untouched.
   Done 28 December, still private; `main` untouched.
-- [ ] **A stranger can do it:** a sub-agent that gets only the sentence "Make a new engine file for my Moodfish app, GitHub repo moodfish" and an empty folder ends with a file that installs. If it had to ask or guess, repair the guide and the tool, not the sub-agent.
+- [x] **A stranger can do it:** a sub-agent that gets only the sentence "Make a new engine file for my Moodfish app, GitHub repo moodfish" and an empty folder ends with a file that installs. If it had to ask or guess, repair the guide and the tool, not the sub-agent.
+  Done 28 December: the file was made without a question or a repair (`efa4014`), and the OnePlus installed it.
 - [ ] Backup folder on the PC, `~/Moodfish-app-2.0.0/`: APK, engine file, brain file, signing key, all parts that aren't in git and are needed to build, a git bundle of both repos, `SHA256SUMS`, `RESTORE.md` (a new phone in ten steps; building the app again). **Tested:** build the app from this folder alone in an empty place and compare it with the released one. A copy on the Wyse if there's room; APK, engine file and brain file also in `Download/Moodfish` on both phones. The key stays on the PC and the Wyse. Nothing of this goes to GitHub.
 - [x] `FROZEN.md` in the app repo, one page: what the app does, sections 4 and 5 by reference, what only a new app could change (section 7), how to build and test it again. `memory/STATE.md` in ten lines.
   Done 28 December.

@@ -1,10 +1,10 @@
 # STATE: Moodfish app 2.0.0, the last app (28 December 2026)
 
 1. The app is finished and frozen: `FROZEN.md`. Everything new comes as an engine file: engine repo `moodfish`, branch `engine`, `ENGINE-UPDATE.md`, one command `tools/make_engine_file.py`.
-2. APK 2.0.0 (versionCode 9), 532,657,400 bytes, SHA-256 `e21f61cf296c4c053aaf1298779756628972b243a17969c512014a4764d9cd46`, certificate `812004c9...`, no INTERNET permission.
+2. APK 2.0.0 (versionCode 9), 532,658,213 bytes, SHA-256 `e77d1208a5d4ab00372c24083db0654bb3008519b4cc64e759dbb0926c2ea556`, certificate `812004c9...`, no INTERNET permission.
 3. Its own engine: commit `2046d2b`, native id `906c5518b337f090`, `libmfpy_engine.so` SHA-256 `2f77072783ff6f1d38ec8b03c230b365f7ec6aec89ae1946453a67269683055b`. Native parts and versions: engine repo, `android/app-2.0.0.json`; the lines the app sends: `android/app-2.0.0.transcript`.
-4. Engine file in use on the OnePlus: `moodfish-engine-2026-12-27-b82d852.zip`; brain file: `moodfish-brain-allie-2.2.zip` (799,686,425 bytes).
-5. PC checks: 146 unit tests, 133 fix replays, 153 games with the same totals as before; engine suite 1,386 pass, 4 fail only from the test setup (no Stockfish or Maia in the folder, heavy lock held).
+4. Engine file in use on the OnePlus: `moodfish-engine-2026-12-27-efa4014.zip`; brain file: `moodfish-brain-allie-2.2.zip` (799,686,425 bytes).
+5. PC checks: 146 unit tests, 135 fix replays, 153 games with the same totals as before but for one late move that is now used; engine suite 1,386 pass, 4 fail only from the test setup (no Stockfish or Maia in the folder, heavy lock held).
 6. OnePlus: installing and going back (U1 to U12), repairs R1 to R10, check suite, brain, settings, levels, arrows, nothing kept: pass. Known: `no_traces_check.py` fails on `book.pyc` and `polyglot.pyc`, two of the engine's own files inside the installed `engine.zip`; no game is in them.
 7. Known and left: an increment is learned from the clocks and can be 1 s off for a move or two.
 8. Not built in: T3's optional engine patch for cheap phones (threads by `cpu_capacity`). It could come later as an engine file.
