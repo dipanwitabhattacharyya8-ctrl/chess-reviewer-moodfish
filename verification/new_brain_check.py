@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """The installed app's engine with the new human brain (Allie 2.2), checked on the phone itself, without the screen.
 
-    PY verification/new_brain_check.py --serial S --out verification/results/new_brain_<phone>.json [--minutes 10] [--threads 4]
+    PY verification/new_brain_check.py --serial S --out verification/results/new_brain_<phone>.json [--minutes 10] [--threads 4] [--installed]
 
-Needs app 1.6 (debug build), the weights in place (tools/push_brain.py) and a Python with python-chess (Next Move's .venv-allie has it). The
+Needs app 1.6 or later (debug build), the weights in place (tools/push_brain.py) and a Python with python-chess (Next Move's .venv-allie has it). The
 overlay must be closed. Talks UCI to libstockfish.so as the app's own user, as the app does. Checks: the brain is there and alone (no Maia);
 whole games at 800, 1500, 2300 and 3000 with only legal moves, all by the new brain; low clocks and `go movetime` in time; a killed helper costs
 no move, is back in the next game, and the old brain that stood in is gone from memory; Brain Classic and an app without weights play as before; nothing is left running. Then --minutes of play
