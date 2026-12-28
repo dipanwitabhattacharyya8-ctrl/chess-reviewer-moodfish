@@ -1147,7 +1147,12 @@ object Fixes {
                 said.contains("newer") -> "the older engine failed, and the screen says: $said"
                 else -> null
             }
-        })
+        }),
+        // Opus G, OG-3.
+        s("OGK", "engine-lost-between-two-games", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", DyingEngine(7, true, 2, times = 1)), Installed("aaaaaaa", ThinkingEngine(7, true))) }, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(900); running = false
+            popup = Triple("White won by resignation", "top", 1); pass(6000); SimProcessBuilder.last.destroyForcibly(); pass(500); newGame(); pass(3000); waitMove()
+        }, check = { if (playingNow() != "1-aaaaaaa-000000") "after two failures within 20 moves ${playingNow()} still plays; ${engineLog()}" else null })
     ) + attack()
 
     /** Answers [answer] the first time it is asked at each ply of [plies], or dies there when [answer] is null. */
