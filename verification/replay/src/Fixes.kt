@@ -111,6 +111,11 @@ object Fixes {
 
     private val GRAPH = ByteArray(200_000) { (it * 31 + it / 977).toByte() }
 
+    private fun Game.pairSeen(take: String, back: String): String? {
+        val t = (v.get(v.tracker, "moveList") as List<*>).map { it.toString() }
+        return if (t.takeLast(2) != listOf(take, back)) "$take and $back came in one look: the app has $t (${log().filter { it.startsWith("NEEDS") || it.startsWith("TRANSIENT") || it.startsWith("MOVE_PAIR") }.takeLast(2).map { it.take(120) }})"
+        else if (shownMove() == null) "no arrow after $back" else null
+    }
     private fun appLines(): List<String> = FakeEngine.trace.map { it.substringAfter(' ') }.filter { it.startsWith("app ") }
     /** FB-5: the loss by Moodfish's resignation stays as the one game in the list, and the engine heard it once. */
     private fun Game.resignedOnce(): String? {
@@ -1227,6 +1232,48 @@ object Fixes {
                 val t = (v.get(v.tracker, "moveList") as List<*>).map { it.toString() }
                 if (t != moves) "back at the game the app has $t, the page $moves (${log().filter { it.startsWith("MOVE_CORRECTED") || it.startsWith("NEEDS") || it.startsWith("LOOKBACK_FORWARD") }.map { it.take(70) }})" else null
             })
+        }.toTypedArray(),
+        // FB-7
+        // His capture and the recapture in one look, where two capture squares look the same: Nxf8 Kxf8 or Nxe7 Kxe7 both
+        // empty g6 and e8 and leave a black piece on e7 and on f8.
+        *listOf(true, false).map { clocks ->
+            s("FBB7", "capture-and-recapture-at-once-two-squares-look-the-same${if (clocks) "" else "-no-clock"}", clock = if (clocks) 600_000 else null, blink = clocks, noBase = LAST, script = {
+                pass(1000); line("g1f3", "a7a6", "f3e5", "a6a5", "e5g6", "a5a4"); waitMove(); pass(300); play("g6f8"); play("e8f8"); pass(7000); waitMove()
+            }, check = {
+                val t = (v.get(v.tracker, "moveList") as List<*>).map { it.toString() }
+                if (t.takeLast(2) != listOf("g6f8", "e8f8")) "Nxf8 and Kxf8 came in one look: the app has $t (${log().filter { it.startsWith("NEEDS") || it.startsWith("TRANSIENT") || it.startsWith("MOVE_PAIR") }.takeLast(2).map { it.take(120) }})"
+                else if (shownMove() == null) "no arrow after Kxf8" else null
+            })
+        }.toTypedArray(),
+        // The other side of it: only one square fits (the rook on h8 can't be taken back by the king).
+        s("FBB7", "capture-and-recapture-at-once-one-reading", blink = true, noBase = LAST, script = {
+            pass(1000); line("g1f3", "g8f6", "f3e5", "a7a6", "e5g6", "a6a5"); waitMove(); pass(300); play("g6f8"); play("h8f8"); pass(7000); waitMove()
+        }, check = {
+            val t = (v.get(v.tracker, "moveList") as List<*>).map { it.toString() }
+            if (t.takeLast(2) != listOf("g6f8", "h8f8")) "Nxf8 and Rxf8 came in one look: the app has $t" else if (shownMove() == null) "no arrow after Rxf8" else null
+        }),
+        // FB-7, the other ways of telling: without a marked last move the piece that now stands there says which square.
+        *listOf("g6f8" to "e8f8", "g6e7" to "e8e7").map { (take, back) ->
+            s("FBB7", "unmarked-$take-$back-told-by-the-pieces", blink = true, noBase = LAST, script = {
+                unmarked = true; pass(1000); line("g1f3", "a7a6", "f3e5", "a6a5", "e5g6", "a5a4"); waitMove(); pass(300); play(take); play(back); pass(7000); waitMove()
+            }, check = { pairSeen(take, back) })
+        }.toTypedArray(),
+        // A pawn takes back where a pawn stood: the pictures say nothing, so only the mark can tell Nxc6 dxc6 from Nxe6 dxe6.
+        *listOf("c6", "e6").map { sq ->
+            s("FBB7", "same-kind-on-$sq-told-by-the-mark", blink = true, noBase = LAST, script = {
+                pass(1000); line("g1f3", "c7c6", "a2a3", "e7e6", "f3d4", "a7a6"); waitMove(); pass(300); play("d4$sq"); play("d7$sq"); pass(7000); waitMove()
+            }, check = { pairSeen("d4$sq", "d7$sq") })
+        }.toTypedArray(),
+        s("FBB7", "same-kind-and-no-mark-gives-up-without-a-guess", blink = true, noBase = LAST, script = {
+            unmarked = true; pass(1000); line("g1f3", "c7c6", "a2a3", "e7e6", "f3d4", "a7a6"); waitMove(); pass(300); play("d4c6"); play("d7c6"); pass(9000)
+        }, check = { if (log().any { it.startsWith("MOVE_PAIR") } || log().none { it.startsWith("NEEDS_NEW_GAME") }) "nothing tells the two squares apart, yet: ${log().filter { it.startsWith("MOVE_PAIR") || it.startsWith("NEEDS") }.map { it.take(100) }}" else null }),
+        // The arrow showed one capture and he plays the other.
+        *listOf(false, true).map { unmarkedPage ->
+            s("FBB7", "he-takes-another-piece-than-the-arrow-showed${if (unmarkedPage) "-unmarked" else ""}", blink = true, noBase = LAST, engine = { seed, quick -> IllegalMoveEngine(seed, quick, 6, "g6f8", 99) }, script = {
+                unmarked = unmarkedPage; pass(1000); line("g1f3", "a7a6", "f3e5", "a6a5", "e5g6", "a5a4"); waitMove(); pass(300)
+                if (shownMove() != "g6f8") error("the arrow is ${shownMove()}, not g6f8")
+                play("g6e7"); play("e8e7"); pass(7000)
+            }, check = { val t = (v.get(v.tracker, "moveList") as List<*>).map { it.toString() }; if (t.takeLast(2) != listOf("g6e7", "e8e7")) "Nxe7 and Kxe7 played against the arrow Nxf8: the app has $t" else null })
         }.toTypedArray(),
         s("S1a", "black-first-move-already-there", white = false, blink = true, noBase = LAST, script = {
             setPosition(listOf("e2e4")); running = true; pass(5000); waitMove(6000); pass(300)
