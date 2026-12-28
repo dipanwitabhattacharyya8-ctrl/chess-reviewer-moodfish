@@ -288,16 +288,22 @@ class ScreenBoardTracker(
         val reader = ImageReader.newInstance(screenWidth, screenHeight, PixelFormat.RGBA_8888, 2)
         imageReader = reader
 
-        virtualDisplay = mediaProjection.createVirtualDisplay(
-            "MoodfishOverlayCapture",
-            screenWidth,
-            screenHeight,
-            screenDensityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            reader.surface,
-            null,
-            null
-        )
+        virtualDisplay = try {
+            mediaProjection.createVirtualDisplay(
+                "MoodfishOverlayCapture",
+                screenWidth,
+                screenHeight,
+                screenDensityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                reader.surface,
+                null,
+                null
+            )
+        } catch (e: Exception) { // the permission was taken back between the yes and here
+            Log.e(TAG, "The screen reading could not start", e)
+            onProjectionStopped() // stops the overlay, which releases the rest
+            return
+        }
 
         startPollLoop(0L)
 
