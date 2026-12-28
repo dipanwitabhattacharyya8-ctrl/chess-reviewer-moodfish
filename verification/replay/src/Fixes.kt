@@ -1182,7 +1182,32 @@ object Fixes {
         // Opus G, OG-6.
         s("OGD1", "next-game-on-a-still-page-after-35s-away", white = false, clock = null, noBase = LAST, script = { awayThenNextGame(35_000) }, check = { newGameFound() }),
         s("OGD5", "control-same-colour-lobby-only", white = false, clock = null, blink = true, noBase = LAST, script = { awayThenNextGame(35_000); blink = true; pass(8000); waitMove(6000) }, check = { newGameFound() }),
-        s("OGD2", "control-next-game-on-a-still-page-after-5s-away", white = false, clock = null, noBase = LAST, script = { awayThenNextGame(5_000) }, check = { newGameFound() })
+        s("OGD2", "control-next-game-on-a-still-page-after-5s-away", white = false, clock = null, noBase = LAST, script = { awayThenNextGame(5_000) }, check = { newGameFound() }),
+        // Duet, 6b19ece.
+        s("D7", "finished-game-seen-again-after-a-while", blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); running = false; popup = Triple("White won by resignation", "top", 1); pass(8000)
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
+            boardGone = true; pass(130_000); boardGone = false; pass(6000)
+        }, check = { if (shownMove() != null) "an arrow ${shownMove()} is shown in a finished game" else null }),
+        s("D8", "wrong-result-left-and-played-on", blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "f1c4", "b8c6"); waitMove(); pass(400); running = false; popup = Triple("White won by resignation", "top", 1); pass(8000)
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
+            popup = null; boardGone = true; pass(130_000); boardGone = false; pass(3000); running = true
+            play("d1h5"); pass(900); play("g8f6"); pass(2000); play("h5f7"); pass(3000)
+        }, check = { val g = v.gameLog(); if (g.startsWith("Moodfish won/checkmate") && !g.contains("|")) null else "Game Log: $g" }),
+        // Opus G, OG-7.
+        s("OGD3", "back-to-the-finished-game-then-the-next-one", white = false, clock = null, noBase = LAST, script = { awayThenNextGame(35_000, backFirst = true) }, check = { newGameFound() }),
+        s("OGD4", "finished-game-again-after-another-page", noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); running = false; popup = Triple("White won by resignation", "top", 1); pass(6000)
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
+            elsewhere(35_000); markLog = log().size; pass(3000); waitMove(5000)
+        }, check = { log().drop(markLog).firstOrNull { it.startsWith("SHOW_MOVE ") }?.let { "an arrow in a finished game: $it, status over=${v.get(v.tracker, "gameOver")}" } }),
+        s("OGD6", "wrong-result-and-played-on-while-away", blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3"); running = false; popup = Triple("White won by resignation", "top", 1); pass(6000)
+            if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
+            elsewhere(35_000); play("b8c6"); pass(5000); waitMove(6000); pass(300); newGameFound()?.let { error(it) }
+            running = false; popup = Triple("Black won by resignation", "top", 1); pass(8000)
+        }, check = { val g = v.gameLog(); if (g.startsWith("Opponent won/resignation") && !g.contains("|")) null else "Game Log: $g" })
     )
 
     /** The page's status bar shows the minute; let it change now rather than inside the part that must stay still. */

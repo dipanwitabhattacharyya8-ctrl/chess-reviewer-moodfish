@@ -1852,7 +1852,9 @@ class ScreenBoardTracker(
         myLastClockMs = saved.myLastClockMs
         oppLastClockMs = saved.oppLastClockMs
         needsNewGame = false
-        gameOver = false
+        // A game whose end was seen is still over; a move played on takes that back (playedNewMove).
+        gameOver = saved.resultLogged
+        gameOverByText = saved.resultLogged
         gameEndedOnBoard = false
         gameResigned = false
 
@@ -1865,11 +1867,13 @@ class ScreenBoardTracker(
         pendingSavedGame = null
         pendingSavedSnapshot = null
 
+        if (!exactMatch) playedNewMove() // the move played on is there already
+
         gameActiveAtMs = System.currentTimeMillis()
         mostPlies = maxOf(mostPlies, moveList.size)
         // Per spec: NEVER send ucinewgame when resuming the same game after a crash!
         UciLogger.log("RESUMED_GAME reason=[$resumeReason] plies=${moveList.size} config=${activeConfig.displayLabel()} mode=${activeConfig.mode} [no ucinewgame]")
-        lastGameStatus = "Resumed game (${moveList.size} plies)"
+        lastGameStatus = if (gameOver) "Game over" else "Resumed game (${moveList.size} plies)"
         emitStatus()
         return true
     }
