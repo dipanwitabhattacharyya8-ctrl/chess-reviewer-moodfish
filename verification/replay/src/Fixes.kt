@@ -2255,6 +2255,22 @@ object Fixes {
             if (log().none { it.startsWith("NEEDS_NEW_GAME ") }) error("the game was not lost")
             setPosition(k); pass(3000); line("b1c3", "g8f6"); waitMove(); pass(400)
         }, check = { newGameFound() ?: appLines().drop(mark).let { if (it.any { l -> l == "app resumed" }) "the engine was told $it" else null } }),
+        // M403: an engine that doesn't listen to `quit` is killed, or it would go on using the phone's processor.
+        s("M403", "engine-that-stays-after-quit-is-killed", blink = true, noBase = PLANTED, prepare = { FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true), staysAfterQuit = true)) }, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); launched = SimProcessBuilder.last; lockPhone()
+            val end = System.nanoTime() + 5_000_000_000; while (launched!!.isAlive && System.nanoTime() < end) Thread.sleep(20) // its shutdown has a thread of its own
+        }, check = { if (launched!!.isAlive) "the engine still runs after the overlay's end" else null }),
+        // M405: Android ended the overlay, and at its next start he looks at the start position of the same game first.
+        s("M405", "started-again-on-a-look-at-the-start", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); running = false; val k = moves; markNow()
+            lockPhone(); setPosition(emptyList()); awayFor(60_000); startAgain(); pass(4000); setPosition(k); pass(3000); waitMove(); pass(400)
+        }, check = { keptGame(mark) }),
+        // M387: the same after some moves that nobody saw, with both clocks at 9:01. Equal clocks alone are no new game.
+        s("M387", "started-again-on-a-look-at-the-start-with-equal-clocks", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); running = false; val k = moves; markNow()
+            lockPhone(); setPosition(emptyList()); myMs = 541_000; oppMs = 541_000; awayFor(60_000); startAgain(); pass(4000)
+            setPosition(k + listOf("f1c4", "f8c5")); pass(3000); waitMove(); pass(400)
+        }, check = { keptGame(mark) }),
     )
 
     private val PLANTED = "a planted mistake, new code only"

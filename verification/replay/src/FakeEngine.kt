@@ -96,7 +96,9 @@ class Installed(val commit: String, val script: EngineScript, val names: String 
     /** From this start on (1 = the first) it never says a word: it hangs as it starts. */
     val silentFromStart: Int = Int.MAX_VALUE,
     /** It says an `app keep` line, as it is at its start, before `uciok` too (LAST-APP.md section 5 allows that moment). */
-    val keepBeforeUciok: Boolean = false) { var starts = 0 }
+    val keepBeforeUciok: Boolean = false,
+    /** It goes on running after `quit` and after a first, polite end, until it is killed. */
+    val staysAfterQuit: Boolean = false) { var starts = 0 }
 
 class FakeEngine(env: Map<String, String> = emptyMap()) : Process() {
     companion object {
@@ -183,6 +185,7 @@ class FakeEngine(env: Map<String, String> = emptyMap()) : Process() {
 
     private fun command(c: String) {
         trace.add("${Sim.now} $c")
+        if (c == "quit" && me?.staysAfterQuit == true) return
         if (silent) { if (c == "quit") end(); return }
         if (c == "isready" && !loaded) { loaded = true; if (loadMs > 0) { Sim.at(Sim.now + loadMs, Runnable { if (!ended) command(c) }); return } }
         if (me != null) {
@@ -224,6 +227,6 @@ class FakeEngine(env: Map<String, String> = emptyMap()) : Process() {
     override fun waitFor(t: Long, u: TimeUnit): Boolean = ended
     override fun exitValue(): Int = 0
     override fun isAlive(): Boolean = !ended
-    override fun destroy() { stopSearch(); end() }
-    override fun destroyForcibly(): Process { destroy(); return this }
+    override fun destroy() { if (me?.staysAfterQuit != true) destroyForcibly() }
+    override fun destroyForcibly(): Process { stopSearch(); end(); return this }
 }
