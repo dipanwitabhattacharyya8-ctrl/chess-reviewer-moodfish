@@ -87,7 +87,8 @@ class ChessEngine(
         const val STOPPED_TIMEOUT_MS = 5_000L
 
         /**
-         * How long a search may take before the engine counts as hung. It has to leave a part of the clock for the engine
+         * How long a search may take before the app sends `stop` itself; the engine counts as hung only when it then
+         * gives no move either ([STOPPED_TIMEOUT_MS], or 2 s on a short clock). It has to leave a part of the clock for the engine
          * that takes over: a third of the clock plus 30 s, and under a minute half of it (but 6 s for a restarted helper).
          */
         fun moveTimeoutMs(clockMs: Long): Long {
@@ -153,15 +154,20 @@ class ChessEngine(
         val w = writer ?: return
         synchronized(writeLock) {
             if (!isGoInFlight || stopSentForCurrentGo) return
-            stopSentAtMs = System.currentTimeMillis()
-            stopSentForCurrentGo = true
-            try {
-                UciLogger.log(">>> stop (board changed mid-search)")
-                w.write("stop\n")
-                w.flush()
-            } catch (e: Exception) {
-                UciLogger.log("WARN failed sending stop: ${e.message}")
-            }
+            sendStopLocked(w, "board changed mid-search")
+        }
+    }
+
+    /** Only inside `synchronized(writeLock)`, with a go in flight that has had no stop yet. */
+    private fun sendStopLocked(w: OutputStreamWriter, why: String) {
+        stopSentAtMs = System.currentTimeMillis()
+        stopSentForCurrentGo = true
+        try {
+            UciLogger.log(">>> stop ($why)")
+            w.write("stop\n")
+            w.flush()
+        } catch (e: Exception) {
+            UciLogger.log("WARN failed sending stop: ${e.message}")
         }
     }
 
@@ -549,7 +555,9 @@ class ChessEngine(
      * the interrupted `bestmove` (which the caller discards via generation check) before the next
      * `searchMove()` acquires `ioMutex`.
      *
-     * Timeout rule: [moveTimeoutMs]; 5 s once a `stop` was sent.
+     * Timeout rule: after [moveTimeoutMs] the app sends `stop` itself, and a `bestmove` that then comes in time is this
+     * turn's normal result. The engine is restarted only if none comes. After a `stop` for a changed board: 5 s, and
+     * never past [moveTimeoutMs].
      * Never sends `go movetime` below `2600 ms` (sends `3000 ms` without clock).
      */
     suspend fun searchMove(
@@ -712,11 +720,29 @@ class ChessEngine(
                         readBestMoveBlocking(r)
                     }
                     val sentAtMs = System.currentTimeMillis()
+                    // An engine still thinking at the limit gets this long to answer our stop. Only 2 s on a short clock:
+                    // just above a minute the limit leaves 10 s, and a restarted engine needs most of that.
+                    val graceMs = if (activeClockArgs != null && activeClockArgs.myActualClockMs < 75_000L) 2_000L else STOPPED_TIMEOUT_MS
+                    var ownStopAtMs = 0L
                     var result: EngineResult? = null
                     while (true) {
                         val now = System.currentTimeMillis()
-                        val until = if (stopSentForCurrentGo) minOf(sentAtMs + attemptTimeout, stopSentAtMs + STOPPED_TIMEOUT_MS) else sentAtMs + attemptTimeout
-                        if (now >= until) break
+                        val until = when {
+                            ownStopAtMs != 0L -> ownStopAtMs + graceMs
+                            stopSentForCurrentGo -> minOf(sentAtMs + attemptTimeout, stopSentAtMs + STOPPED_TIMEOUT_MS)
+                            else -> sentAtMs + attemptTimeout
+                        }
+                        if (now >= until) {
+                            // The time limit: ask for the move it has before calling it hung. After any stop, give up.
+                            synchronized(writeLock) {
+                                if (!stopSentForCurrentGo) {
+                                    sendStopLocked(w, "time limit")
+                                    ownStopAtMs = stopSentAtMs
+                                }
+                            }
+                            if (now >= (if (ownStopAtMs != 0L) ownStopAtMs + graceMs else until)) break
+                            continue
+                        }
                         // In short steps, because a stop can come at any time and shortens the wait.
                         withTimeoutOrNull(minOf(250L, until - now)) { deferred.join() }
                         if (deferred.isCompleted) {
