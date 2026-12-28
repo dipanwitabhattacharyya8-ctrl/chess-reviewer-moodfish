@@ -2,7 +2,7 @@
 
 One small mistake at a time was put into a copy of the app, both test suites were run (`--unit`, then `--what fixes`, or the other way round for `ChessEngine.kt` and `ScreenBoardTracker.kt`; the second only when the first noticed nothing), and the copy was thrown away. Started from `t3/together` at `d12c176`; the line numbers are that commit's. A failure counts only if it comes back when the same test class runs alone twice more: `EngineInstallerTest.killedAtAnyMoment...` compares files that carry the clock's time, so on a busy computer it fails now and then by itself.
 
-So far 60 planted, 28 noticed, 32 slipped through. Of those, 26 would hurt a game or an engine update and have a test now; for the others the table says why not. Every new test passes on the app as it is and was seen to fail with its mistake in. In the app itself nothing was changed.
+So far 100 planted, 45 noticed, 55 slipped through. Of those, 39 would hurt a game or an engine update and have a test now; for the others the table says why not. Every new test passes on the app as it is and was seen to fail with its mistake in. In the app itself nothing was changed.
 
 | Nr | File | Line | Mistake | Noticed | New test |
 |---|---|---|---|---|---|
@@ -66,3 +66,43 @@ So far 60 planted, 28 noticed, 32 slipped through. Of those, 26 would hurt a gam
 | M058 | `ChessEngine.kt` | 204 | an engine already lost for this run is tried once more | yes: `fix-OGK-engine-lost-between-two-games` |  |
 | M059 | `ScreenBoardTracker.kt` | 2506 | his own clock is estimated from a reading many turns old | yes: `fix-F28-unread-clock-after-pause` |  |
 | M060 | `ScreenBoardTracker.kt` | 2183 | a clock a moment above its last reading makes it another game | yes: `fix-OGA-capture-ended-while-the-clocks-are-read` |  |
+| M061 | `ScreenBoardTracker.kt` | 1885 | a game taken up again has forgotten that it has a clock | **no** | fix test `M061` |
+| M062 | `ChessEngine.kt` | 761 | an engine told to stop at the limit gets no time to answer | yes: `fix-S7c-engine-deaf-to-the-stop` |  |
+| M063 | `GameResultReader.kt` | 149 | the reason is looked for only on the result's own line | yes: `GameResultReaderTest.theReasonStandsBesideTheResult` |  |
+| M064 | `EngineInstaller.kt` | 267 | the manifest is read with zeros behind it | yes: `AfterFreezeTest.noSpaceForTheThirdStrike` |  |
+| M065 | `EngineTrial.kt` | 102 | an option with a space in its name isn't sent in the trial | **no** | `PlantedMistakesTest.m065` |
+| M066 | `ScreenBoardTracker.kt` | 628 | a resigned game is taken up again after a lock | **no** | none: does no harm. The resigned game can be played on after a lock, as it can after a time away (`RVC`) |
+| M067 | `EngineStore.kt` | 364 | the count of moves begins at 20 | **no** | none: no effect. Only the distance between two failures counts |
+| M068 | `ScreenBoardTracker.kt` | 2275 | a changed starting time needs only one changed clock | **no** | fix test `M068` |
+| M069 | `EngineTrial.kt` | 101 | the trial waits for `uciok` with the wrong limit | **no** | `PlantedMistakesTest.m069` |
+| M070 | `EngineStore.kt` | 348 | the last installation is read from the wrong file | yes: `EngineInstallerTest.moreThanTheManifestSaysIsNeverWritten` |  |
+| M071 | `EngineInstaller.kt` | 211 | his no to a shared file doesn't count | yes: `EngineInstallerTest.aSharedFileAsksFirst` |  |
+| M072 | `ScreenBoardTracker.kt` | 1135 | his thinking time isn't noted when his move repeats the start position | **no** | none: does no harm. One turn then says nothing about an increment |
+| M073 | `GameResultReader.kt` | 74 | 0-10 is read as 0-1 | **no** | none: no effect. The digit left over beside the score makes it no result |
+| M074 | `ChessEngine.kt` | 223 | the engine that took over isn't known as the one that plays | yes: `fix-H1-engine-dies-twice` |  |
+| M075 | `ScreenBoardTracker.kt` | 771 | a result text that has gone still counts as seen once | **no** | fix test `M075` |
+| M076 | `ScreenBoardTracker.kt` | 723 | the arrow counts as a change of the page | **no** | none: does no harm. The page's text is only read more often than needed |
+| M077 | `ChessEngine.kt` | 695 | the wait before a move is done when it isn't needed, and not when it is | yes: `fix-M019-isready-between-two-searches` |  |
+| M078 | `ChessEngine.kt` | 1042 | an engine still thinking is told to quit without a stop | **no** | none: does no harm. The engine and its helpers are killed right after |
+| M079 | `ChessEngine.kt` | 642 | the running engine gets three tries in a turn instead of two | yes: `fix-S8-engine-gives-no-move` |  |
+| M080 | `ScreenBoardTracker.kt` | 985 | a turn with the board out of sight still says something about an increment | **no** | fix test `M080` |
+| M081 | `GameResultReader.kt` | 140 | capital letters hide a result | yes: `FableBugCheckTest.aCheckmateIsNotCalledAResignation` |  |
+| M082 | `EngineStore.kt` | 147 | an unreadable `next` puts the app's own engine in charge | **no** | `PlantedMistakesTest.m082` |
+| M083 | `ScreenBoardTracker.kt` | 1958 | a first look at a board still counts after the board was gone | **no** | none: does no harm. The same picture seen twice still is two looks that agree |
+| M084 | `ChessEngine.kt` | 159 | the first look whether a stop went out already is left out | **no** | none: no effect. The same look is taken again two lines on |
+| M085 | `EngineInstaller.kt` | 87 | the PC's file is copied after it was renamed | yes: `EngineInstallerTest.inZipIsGoneWhateverCameOfIt` |  |
+| M086 | `EngineTrial.kt` | 177 | only one of the engine's processes is found | **no** | `PlantedMistakesTest.m086` |
+| M087 | `AppContract.kt` | 53 | the app speaks `app` to an engine that doesn't know it | yes: `AppContractTest.noneOrBrokenMeansTheBuiltInList` |  |
+| M088 | `AppContract.kt` | 110 | a choice without choices makes the whole APP.json unreadable | **no** | `PlantedMistakesTest.m088` |
+| M089 | `EngineStore.kt` | 306 | half-written `.tmp` files stay | yes: `AfterFreezeTest.noSpaceForTheThirdStrike` |  |
+| M090 | `ScreenBoardTracker.kt` | 1145 | after a repetition of the start position the wrong side is to move | **no** | fix test `M090` |
+| M091 | `ScreenBoardTracker.kt` | 1268 | a finished game taken up again gets a new arrow | yes: `fix-OGD4-finished-game-again-after-another-page` |  |
+| M092 | `ScreenBoardTracker.kt` | 190 | the mean of the increment starts with a turn too many | **no** | none: no effect. The count is set anew as soon as an increment is learned |
+| M093 | `EngineStore.kt` | 291 | the clean-up deletes the previous engine | yes: `AfterFreezeTest.noSpaceForTheThirdStrike` |  |
+| M094 | `ScreenBoardTracker.kt` | 445 | no move after a pause | yes: `fix-FB4-no-arrow-after-pause-and-resume` |  |
+| M095 | `GameResultReader.kt` | 217 | an abandoned game is noted as aborted | **no** | `PlantedMistakesTest.m095` |
+| M096 | `ChessEngine.kt` | 287 | what the engine says as it starts takes the place of its kept mood | **no** | fix test `M096` |
+| M097 | `AppContract.kt` | 156 | a kept choice the engine no longer has is sent | yes: `AppContractTest.aKeptValueThatIsGoneBecomesTheDefaultAndNumbersAreHeld` |  |
+| M098 | `ScreenBoardTracker.kt` | 2484 | the engine is asked for a move after his flag fell | **no** | fix test `M098` |
+| M099 | `AppContract.kt` | 84 | a switch's default true is lost | yes: `AppContractTest.aKeptValueThatIsGoneBecomesTheDefaultAndNumbersAreHeld` |  |
+| M100 | `ScreenBoardTracker.kt` | 1811 | the wrong pictures are read a second time through a copy | **no** | none: does no harm to a game. Every picture is read twice, which only costs battery |

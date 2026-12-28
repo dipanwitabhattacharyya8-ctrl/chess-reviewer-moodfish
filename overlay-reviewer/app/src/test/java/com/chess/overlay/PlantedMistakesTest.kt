@@ -65,6 +65,16 @@ class PlantedMistakesTest {
         assertEquals("allie-2.2", p.store.brainId())
     }
 
+    /** `next` can't be read: the change it holds is lost, but not the engine he plays with. */
+    @Test
+    fun m082_anUnreadableChangeLeavesTheCurrentEngine() {
+        val p = phone()
+        val a = p.put("aaaaaaa", 2000)
+        File(p.engines, "next").mkdirs()
+        assertEquals(a, p.store.currentName())
+        assertEquals("$a\n", File(p.engines, "current").readText())
+    }
+
     // ----- the installer -----------------------------------------------------------------------------------------
 
     /** Any zip tool may add entries for the folders themselves. */
@@ -151,9 +161,11 @@ class PlantedMistakesTest {
     // ----- the trial ---------------------------------------------------------------------------------------------
 
     /** The trial against a UCI engine in shell that answers `go` with [go]. */
-    private fun trial(go: String, options: (Set<String>) -> List<String> = { emptyList() }): TrialResult {
+    private fun trial(go: String, start: String = "", timing: EngineTrial.Timing = EngineTrial.Timing(2_000, 2_000, 1_500, 1_500, 1_000),
+                      options: (Set<String>) -> List<String> = { emptyList() }): TrialResult {
         val script = File(tmp(), "engine.sh")
         script.writeText("""
+            $start
             while read -r line; do case "${'$'}line" in
               uci) echo "info string build abc1234 of 2026-12-28"; echo "option name Board Delay type spin default 0"; echo uciok ;;
               isready) echo readyok ;;
@@ -162,7 +174,7 @@ class PlantedMistakesTest {
             esac; done
         """.trimIndent() + "\n")
         val kill = { pid: Int -> ProcessHandle.of(pid.toLong()).ifPresent { it.destroyForcibly() } }
-        return EngineTrial(EngineTrial.Timing(2_000, 2_000, 1_500, 1_500, 1_000), kill).run(EngineLaunch.Command(listOf("/bin/sh", script.path), emptyMap()), "abc1234", options)
+        return EngineTrial(timing, kill).run(EngineLaunch.Command(listOf("/bin/sh", script.path), emptyMap()), "abc1234", options)
     }
 
     @Test
@@ -179,12 +191,37 @@ class PlantedMistakesTest {
         assertEquals(listOf("Board Delay"), offered)
     }
 
+    /** Too slow for `uciok` is too slow, however long it may take to load afterwards: every real start gives up on it. */
+    @Test
+    fun m069_theTrialGivesUciokItsOwnLimit() {
+        val result = trial("echo bestmove e7e5", start = "sleep 2", timing = EngineTrial.Timing(700, 5_000, 1_500, 1_500, 1_000))
+        assertTrue("$result", !result.ok && result.why.contains("no uciok"))
+    }
+
+    @Test
+    fun m086_everyHelperThatStaysIsKilled() {
+        val pids = File(tmp(), "pids")
+        val result = trial("echo bestmove e7e5", start = "for i in 1 2 3 4; do sleep 60 & echo ${'$'}! >> ${pids.path}; done")
+        assertTrue("$result", !result.ok && result.why.contains("stays after quit"))
+        Thread.sleep(200)
+        val left = pids.readLines().filter { pid -> try { File("/proc/$pid/stat").readText().substringAfterLast(')').trim()[0] != 'Z' } catch (_: Exception) { false } }
+        left.forEach { pid -> ProcessHandle.of(pid.toLong()).ifPresent { it.destroyForcibly() } }
+        assertEquals("helpers left", emptyList<String>(), left)
+    }
+
     // ----- app and engine ----------------------------------------------------------------------------------------
 
     @Test
     fun m035_aStepOfZeroCostsNoSettings() {
         val spec = AppContract.parse("""{"app": 1, "options": [{"name": "N", "kind": "number", "min": 0, "max": 9, "step": 0, "default": 7}]}""")
         assertEquals("7", AppContract.values(spec, emptyMap(), true)["N"]?.value)
+    }
+
+    @Test
+    fun m088_aChoiceWithoutChoicesCostsOnlyItself() {
+        val spec = AppContract.parse("""{"app": 1, "options": [{"name": "A", "kind": "choice", "choices": []}, {"name": "B", "kind": "switch"}]}""")
+        assertEquals(listOf("B"), spec.options.map { it.name })
+        assertTrue(spec.speaksApp)
     }
 
     @Test
@@ -252,5 +289,12 @@ class PlantedMistakesTest {
         assertEquals("Moodfish won/checkmate", read("1-0 checkmate"))
         assertEquals("Opponent won/time out", read("Game over, 0 - 1 on time", "Rematch"))
         assertNull("a series score, and the game before ended by checkmate", read("Friend 1 - 0 You", "Checkmate"))
+    }
+
+    @Test
+    fun m095_anAbandonedGameIsNotAnAbortedOne() {
+        val found = GameResultReader.parseResultLines(listOf("Game abandoned", "Rematch"), true)!!
+        assertEquals("Abandoned/abandonment", "${found.resultLabel}/${found.endedBy}")
+        assertFalse(found.aborted)
     }
 }

@@ -1541,6 +1541,32 @@ object Fixes {
             var n = 0; while (log().none { it.startsWith("RESULT_SEEN_ONCE ") } && n++ < 40) tick()
             popup = null; if (n > 40) error("the text was not read"); pass(9000); newGame(); pass(8000); waitMove(); pass(400)
         }, check = { if (v.gameLog().isNotEmpty()) "Game Log: ${v.gameLog()}" else newGameFound() }),
+        // M080: he moves while the board is out of sight, and it comes back before the reply. The app sees his move seconds late.
+        s("M080", "no-increment-from-moves-seen-late", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)
+            for ((mine, his) in listOf("f1c4" to "f8c5", "d2d3" to "d7d6", "c2c3" to "a7a6")) {
+                boardGone = true; pass(800); play(mine); pass(5000); boardGone = false; pass(1200); play(his); pass(900); waitMove(); pass(400)
+            }
+            play("b1d2"); pass(900); play("h7h6"); pass(900); waitMove(); pass(400)
+        }, check = { falseIncrement() ?: newGameFound() }),
+        // M090: both knights go out and back, so the game stands at the start position again, and goes on.
+        s("M090", "knights-out-and-back-then-on", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("g1f3", "g8f6"); pass(4000); line("f3g1", "f6g8"); pass(1000); if (waitMove() == null) error("no arrow at the repeated start position"); line("e2e4", "e7e5"); waitMove(); pass(400)
+        }, check = { newGameFound() ?: if (newGames() > 1) "a new game was started from the repeated start position" else null }),
+        // M096: an engine says what it remembers as it starts, and then its start fails. The next one still gets what was kept before.
+        s("M096", "kept-mood-survives-a-failed-start", noBase = PLANTED, prepare = {
+            FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true), names = "ccccccc", keepBeforeUciok = true), Installed("aaaaaaa", ThinkingEngine(7, true)))
+        }, script = {
+            pass(1000); val e = newEngine(); v.set(e, "keep", "the old mood")
+            if (callSuspend(e, "startEngine", v.get(v.tracker, "activeConfig")) != true) error("no engine started: ${engineLog()}")
+        }, check = { if (keepsTold().lastOrNull() == "app restore the old mood") null else "the engine that took over was given ${keepsTold()}" }),
+        // M098: his flag has fallen when the clocks of his turn are read: the game is over, and no arrow may follow.
+        s("M098", "flag-fallen-as-his-turn-begins", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(3000); myMs = 0; markLog = log().size; play("b8c6"); pass(6000)
+        }, check = {
+            val shown = log().drop(markLog).firstOrNull { it.startsWith("SHOW_MOVE ") }
+            if (!v.gameLog().startsWith("Opponent won/time out")) "Game Log: ${v.gameLog()}" else if (shown != null || shownMove() != null) "an arrow after the loss on time: $shown" else null
+        }),
     )
 
     private val PLANTED = "a planted mistake, new code only"
