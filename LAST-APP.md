@@ -197,7 +197,8 @@ On the PC: unit tests, all replay sets, both battery ways, the engine's suite, `
   Done 28 December on the OnePlus: level, Mode, Moods, brain and permissions as before.
 - [x] Nothing kept: after five games with names on the test page, no name and no move in the app's whole folder or in logcat, debug mode off.
   Done 28 December: five games with names, nothing found.
-- [ ] After a restart of the phone: the installed engine plays, the settings are there, `settings_enable_monitor_phantom_procs` is still false.
+- [x] After a restart of the phone: the installed engine plays, the settings are there, `settings_enable_monitor_phantom_procs` is still false.
+  Done 29 December, 0:11, on the OnePlus with the final app (`f24bc47`) and the engine file of `932357d`: the phone was back after 21 s; app, engine file, brain, nine settings and all permissions as before, the watch on helper processes still off; then three moves shown and answered.
 - [ ] Endurance: 6 hours of games in a row on the OnePlus: no death, no missed move, memory not growing. Then `battery_run.py`, savings on against off, so the saving is known at last.
 
 ### Step 8. Freeze

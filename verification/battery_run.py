@@ -74,9 +74,9 @@ def summary(log, savings_on):
     if any(l.startswith("BATTERY_SWITCHES") for l in lines) != bool(savings_on):
         return None, "the savings were not as asked"
     stats = [l for l in lines if l.startswith("RESULT_SCAN_STATS")]
-    if not stats:
+    if not stats and savings_on:   # with the savings off nothing is skipped, so the app has nothing to count
         return None, "no RESULT_SCAN_STATS logged"
-    out = {k: int(v) for k, v in re.findall(r"(\w+)=(\d+)", stats[-1])}
+    out = {k: int(v) for k, v in re.findall(r"(\w+)=(\d+)", stats[-1])} if stats else {}
     out["go_lines"] = sum(l.startswith(">>> go") for l in lines)
     if not out["go_lines"]:
         return None, "no >>> go logged"

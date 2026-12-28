@@ -677,7 +677,7 @@ def test_engine_low_clock_and_restarts(dev: Device, restarts: int, new_brain: bo
                     ("b", 2000, "e2e4 e7e5 g1f3"),
                 ]
                 if new_brain:
-                    send(p, "debug on")   # only then the engine says that Allie chose the move
+                    send(p, "setoption name Debug value true")   # only then the engine says that Allie chose the move
                 for side, real_ms, moves in cases:
                     rep = compute_reported_clock_ms(real_ms)
                     assert rep > 0
@@ -695,7 +695,8 @@ def test_engine_low_clock_and_restarts(dev: Device, restarts: int, new_brain: bo
                     passed_case = ok and bm != "NONE" and dt_ms < float(real_ms) and not go_err and (not new_brain or allie_used)
                     if not passed_case:
                         a6_ok = False
-                    a6_details.append(f"side={side} real={real_ms}ms reported={rep}ms dt={dt_ms:.0f}ms {bm} allie={allie_used} ok={passed_case}")
+                    said = next((l for l in lines if l.startswith("info string moodfish ")), "").removeprefix("info string moodfish ")
+                    a6_details.append(f"side={side} real={real_ms}ms reported={rep}ms dt={dt_ms:.0f}ms {bm} allie={allie_used} ok={passed_case} {said[:70]}".rstrip())
                     # Verify post-bestmove readyok drain too
                     send(p, "isready")
                     rok, _ = read_until(p, "readyok", 10.0)
