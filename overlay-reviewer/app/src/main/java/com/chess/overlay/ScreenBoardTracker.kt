@@ -1520,7 +1520,8 @@ class ScreenBoardTracker(
 
         // 4. Undo / Back against history snapshots (checked only if not a legal single move for side to move; fixes M5)
         val undoIdx = findHistoryMatchIndex(detected)
-        if (undoIdx != -1) {
+        val repeated = if (undoIdx == -1) null else arrowPlayedAndAnswered(prev, detected, undoIdx)
+        if (undoIdx != -1 && repeated == null) {
             unrecognizedTransitionCount = 0
             val popped = history.size - 1 - undoIdx
             // G7: the history holds only the newest positions of a very long game, so count from the end of the moves.
@@ -1564,10 +1565,11 @@ class ScreenBoardTracker(
         }
 
         // 5. Simultaneous two-move interval
-        val twoMoves = vision.inferNextBoardForTwoMoves(prev.board, detected, userIsWhite, prev.sideToMoveIsWhite)
+        val twoMoves = repeated ?: vision.inferNextBoardForTwoMoves(prev.board, detected, userIsWhite, prev.sideToMoveIsWhite)
             ?.takeUnless { heldOnTheWay(it.first, it.second, detected) }
         if (twoMoves != null) {
-            if (vision.lastPairWasRecapture) UciLogger.log("MOVE_PAIR_RECAPTURE ${twoMoves.first.uci} ${twoMoves.second.uci} (plies=${moveList.size + 2})")
+            if (repeated != null) UciLogger.log("POSITION_REPEATED first at ply ${moveList.size - (history.size - 1 - undoIdx)}")
+            else if (vision.lastPairWasRecapture) UciLogger.log("MOVE_PAIR_RECAPTURE ${twoMoves.first.uci} ${twoMoves.second.uci} (plies=${moveList.size + 2})")
             unrecognizedTransitionCount = 0
             val (firstMove, secondMove, finalBoard) = twoMoves
             val actualFirstWhite = firstMove.piece.isUpperCase()
@@ -2381,6 +2383,28 @@ class ScreenBoardTracker(
         } else {
             null
         }
+    }
+
+    /**
+     * NX-4: his move and a quick reply, seen in one look, can bring back an earlier position. Taken as a look back, Moodfish
+     * never hears that the position was there before, and walks into the third repetition of a won game. It was played when
+     * he made the arrow's move and one legal reply explains the rest, unless the page marks the move that led to the
+     * earlier position: then he looks back at it. Without marks a look back may pass for play; the way back is found all the same.
+     */
+    private fun arrowPlayedAndAnswered(prev: BoardSnapshot, detected: DetectedBoard, earlierIdx: Int): Triple<MoveResult, MoveResult, Map<String, Char>>? {
+        if (prev.sideToMoveIsWhite != userIsWhite || lookBackTail.isNotEmpty() || gameOver || gameResigned) return null
+        val arrow = OverlayService.instance?.currentReview ?: return null
+        if (arrow.resigned || arrow.moveUci.length != 4 || arrow.boardSnapshot != prev.board) return null
+        val his = MoveResult(arrow.fromSquare, arrow.toSquare, arrow.moveUci, prev.board[arrow.fromSquare] ?: return null)
+        val between = ChessBoardState.applyMove(prev.board, his)
+        val after = vision.inferNextBoardForSingleMove(between, detected, userIsWhite, moverIsWhite = !userIsWhite) ?: return null
+        if (after != history[earlierIdx].board) return null
+        val reply = ChessBoardState.detectMove(between, after, moverIsWhite = !userIsWhite) ?: return null
+        val replySquares = listOf(reply.from, reply.to)
+        val ledThere = moveList.getOrNull(moveList.size - (history.size - 1 - earlierIdx) - 1)
+        val itsSquares = if (ledThere == null) emptyList() else listOf(ledThere.substring(0, 2), ledThere.substring(2, 4))
+        if ((itsSquares - replySquares.toSet()).any { old -> (replySquares - itsSquares.toSet()).any { vision.marksRather(old, it, detected, userIsWhite) } }) return null
+        return Triple(his, reply, after)
     }
 
     private fun findHistoryMatchIndex(detected: DetectedBoard): Int {

@@ -27,6 +27,16 @@ class ThinkingEngine(private val seed: Long, private val quick: Boolean) : Engin
     }
 }
 
+/** Thinks like [ThinkingEngine] but plays the first of [wishes] that is legal, so that positions come back. For fix tests. */
+class ShuttleEngine(seed: Long, quick: Boolean, private vararg val wishes: String) : EngineScript {
+    private val inner = ThinkingEngine(seed, quick)
+    override fun onGo(position: String, go: String): List<Pair<Long, String>> {
+        val out = inner.onGo(position, go)
+        val legal = Chess.replay(position.substringAfter("moves ", "").split(" ").filter { it.isNotEmpty() }).legalMoves()
+        return out.dropLast(1) + (out.last().first to "bestmove ${wishes.firstOrNull { it in legal } ?: return out}")
+    }
+}
+
 /** Thinks like [ThinkingEngine] but resigns (with its move) in positions with [plies] moves. For fix tests. */
 class ResigningEngine(seed: Long, quick: Boolean, private val plies: Int) : EngineScript {
     private val inner = ThinkingEngine(seed, quick)

@@ -226,6 +226,45 @@ object Fixes {
     }
     private var seenMoving = 0
 
+    private fun Game.arrowNow(): String? = shownMove()?.takeIf { it in pos.legalMoves() }
+
+    /** NXR: until the arrow stands that was asked for in this very position, and a moment longer, as he needs to see it. */
+    private fun Game.newArrow() {
+        val from = log().size; val end = Sim.now + 15_000
+        if (arrowNow() == null) while (Sim.now < end && (arrowNow() == null || log().drop(from).none { it.startsWith("SHOW_MOVE ") })) tick()
+        pass(400)
+    }
+
+    private fun Game.repeatTwice(vararg replies: String) {
+        pass(900)
+        for (n in 0..1) for (r in replies) { newArrow(); val m = arrowNow() ?: error("no arrow after $moves"); play(m); play(r); pass(1200) }
+        newArrow()
+    }
+
+    /** He plays the arrow, then the page's back button three times: his move, the last reply, his move before. Then the live game again. */
+    private fun Game.stepBackAfterTheArrow(seen: Boolean, oneByOne: Boolean, replied: Boolean) {
+        play(arrowNow() ?: error("no arrow after $moves")); if (seen) pass(900)
+        val live = moves; myMs = left(true); oppMs = left(false); running = false
+        if (oneByOne) for (n in 1..2) { setPosition(live.dropLast(n)); pass(700) }
+        setPosition(live.dropLast(3)); pass(6000)
+        setPosition(live); running = true
+        if (!replied) pass(2500)
+        play("d7d6"); pass(2500); newArrow()
+        wholeListTold()?.let { error("back at the live game: $it") }
+    }
+
+    /** The engine was last asked with every move of the page, the repeated ones too, and its arrow stands. */
+    private fun Game.wholeListTold(): String? {
+        val told = FakeEngine.trace.lastOrNull { it.contains("position ") }?.substringAfter("moves ", "")?.split(" ")
+        return if (told != moves) "the engine was told $told, the page has $moves" else newGameFound()
+    }
+
+    private fun Game.boardRight(): String? {
+        val told = FakeEngine.trace.lastOrNull { it.contains("position ") }?.substringAfter("moves ", "")?.split(" ") ?: return "never asked"
+        return if (Chess.replay(told).b.toList() != pos.b.toList()) "the engine was asked about another board: $told, the page has $moves"
+        else if (shownMove() == null) "no arrow" else if (log().any { it.startsWith("NEEDS_NEW_GAME ") }) "Needs a new game" else null
+    }
+
     /** NX: the next game with the other colour, White's first move there as soon as the board is. */
     private fun Game.quickFirstMove() {
         markNow(); userWhite = !userWhite; newGame(); play("e2e4"); shownAt = Sim.now
@@ -1917,6 +1956,71 @@ object Fixes {
             resignedOnce()?.let { error(it) }
             markNow(); val k = moves; for (n in 0..6) { setPosition(k.take(n)); pass(1500) }; pass(8000)
         }, check = { val g = v.gameLog(); if (newGames() != mark || g.contains("|")) "${newGames() - mark} new game(s) for the engine, games list: $g, told: ${appLines()}" else null }),
+        // NX-4: a real repetition, and what only looks like one. He plays the arrow; the bot's reply is there at the same look.
+        s("NXR", "bot-replies-at-once-and-repeats-twice-as-white", blink = true, noBase = LAST, engine = { a, q -> ShuttleEngine(a, q, "g1f3", "f3g1") }, script = {
+            pass(1000); play("e2e4"); pass(900); play("e7e5"); repeatTwice("b8c6", "c6b8")
+        }, check = { wholeListTold() }),
+        s("NXR", "bot-replies-at-once-and-repeats-twice-as-black", white = false, blink = true, noBase = LAST, engine = { a, q -> ShuttleEngine(a, q, "b8c6", "c6b8") }, script = {
+            pass(1000); play("e2e4"); pass(900); play("e7e5"); pass(900); play("d2d4"); repeatTwice("g1f3", "f3g1")
+        }, check = { wholeListTold() }),
+        s("NXR", "bot-replies-at-once-and-repeats-twice-no-clock-no-marks", clock = null, blink = true, noBase = LAST, engine = { a, q -> ShuttleEngine(a, q, "g1f3", "f3g1") }, script = {
+            unmarked = true; pass(1000); play("e2e4"); pass(900); play("e7e5"); repeatTwice("b8c6", "c6b8")
+        }, check = { wholeListTold() }),
+        s("NXR", "opponent-repeats-slowly", blink = true, noBase = LAST, engine = { a, q -> ShuttleEngine(a, q, "g1f3", "f3g1") }, script = {
+            pass(1000); play("e2e4"); pass(900); play("e7e5"); pass(900)
+            for (r in listOf("b8c6", "c6b8", "b8c6", "c6b8")) { newArrow(); play(arrowNow()!!); pass(2500); play(r); pass(900) }; newArrow()
+        }, check = { wholeListTold() }),
+        // The bot loses a move on the way: the same picture as before, but now it is his turn and not the bot's.
+        s("NXR", "same-picture-with-the-other-side-to-move", blink = true, noBase = LAST, engine = { a, q -> ShuttleEngine(a, q, "g1f3", "f3g1") }, script = {
+            pass(1000); play("e2e4"); pass(900); play("e7e5"); pass(900); newArrow(); play("g1f3"); pass(900)
+            for (r in listOf("f8e7", "e7d6")) { play(r); newArrow(); play(arrowNow()!!); if (r == "f8e7") Unit else { play("d6f8"); pass(900) } }
+            newArrow()
+        }, check = { wholeListTold() }),
+        // The arrow points back the way he came, and he looks back by two moves: the page marks the earlier position's own last move.
+        s("NXR", "really-looks-back-by-two-where-the-arrow-points-back", blink = true, noBase = LAST, engine = { a, q -> ShuttleEngine(a, q, "g1f3", "f3g1") }, script = {
+            pass(1000); play("e2e4"); pass(900); play("e7e5"); pass(900); newArrow(); play("g1f3"); pass(900); play("b8c6"); pass(900); newArrow()
+            lookBack(2, 6000); pass(3000); lookBack(2, 1000); pass(3000); play("f1c4"); pass(900); play("f8c5"); pass(900); newArrow()
+        }, check = { if (log().any { it.startsWith("POSITION_REPEATED ") }) "a look back was taken for a repetition" else wholeListTold() }),
+        s("NXR", "really-takes-back-two-where-the-arrow-points-back", clock = null, blink = true, noBase = LAST, engine = { a, q -> ShuttleEngine(a, q, "g1f3", "f3g1") }, script = {
+            pass(1000); play("e2e4"); pass(900); play("e7e5"); pass(900); newArrow(); play("g1f3"); pass(900); play("b8c6"); pass(900); newArrow()
+            setPosition(moves.dropLast(2)); pass(6000); play("f1c4"); pass(900); play("f8c5"); pass(900); newArrow()
+        }, check = { wholeListTold() }),
+        // The same on a page without marks: nothing tells the two apart there, but the game goes on with the right board.
+        s("NXR", "really-looks-back-by-two-where-the-arrow-points-back-no-marks", blink = true, noBase = LAST, engine = { a, q -> ShuttleEngine(a, q, "g1f3", "f3g1") }, script = {
+            unmarked = true; pass(1000); play("e2e4"); pass(900); play("e7e5"); pass(900); newArrow(); play("g1f3"); pass(900); play("b8c6"); pass(900); newArrow()
+            lookBack(2, 6000); pass(3000); lookBack(2, 1000); pass(3000); play("f1c4"); pass(900); play("f8c5"); pass(900); newArrow()
+        }, check = { boardRight() }),
+        // He plays the arrow and at once steps back with the page's own buttons, to the very position a reply would have brought
+        // back, on a page without marks. The app takes it for that reply; back at the live game it finds the right moves again.
+        // Left out: his move not seen yet, back one by one, the reply there meanwhile (findings/NX-4-left.patch): lost, before NX-4 too.
+        s("NXR", "arrow-played-and-seen-then-stepped-back-one-by-one-and-the-reply-came-meanwhile", blink = true, noBase = LAST, engine = { a, q -> ShuttleEngine(a, q, "g1f3", "f3g1") }, script = {
+            unmarked = true; pass(1000); play("e2e4"); pass(900); play("e7e5"); pass(900); newArrow(); play("g1f3"); pass(900); play("b8c6"); pass(900); newArrow()
+            stepBackAfterTheArrow(seen = true, oneByOne = true, replied = true); play("f1c4"); pass(900); play("g8f6"); pass(900); newArrow()
+        }, check = { wholeListTold() }),
+        s("NXR", "arrow-played-and-seen-then-stepped-back-one-by-one-and-back-before-the-reply", blink = true, noBase = LAST, engine = { a, q -> ShuttleEngine(a, q, "g1f3", "f3g1") }, script = {
+            unmarked = true; pass(1000); play("e2e4"); pass(900); play("e7e5"); pass(900); newArrow(); play("g1f3"); pass(900); play("b8c6"); pass(900); newArrow()
+            stepBackAfterTheArrow(seen = true, oneByOne = true, replied = false); play("f1c4"); pass(900); play("g8f6"); pass(900); newArrow()
+        }, check = { wholeListTold() }),
+        s("NXR", "arrow-played-not-seen-yet-then-stepped-back-one-by-one-and-back-before-the-reply", blink = true, noBase = LAST, engine = { a, q -> ShuttleEngine(a, q, "g1f3", "f3g1") }, script = {
+            unmarked = true; pass(1000); play("e2e4"); pass(900); play("e7e5"); pass(900); newArrow(); play("g1f3"); pass(900); play("b8c6"); pass(900); newArrow()
+            stepBackAfterTheArrow(seen = false, oneByOne = true, replied = false); play("f1c4"); pass(900); play("g8f6"); pass(900); newArrow()
+        }, check = { wholeListTold() }),
+        s("NXR", "arrow-played-and-seen-then-stepped-back-at-once-and-the-reply-came-meanwhile", blink = true, noBase = LAST, engine = { a, q -> ShuttleEngine(a, q, "g1f3", "f3g1") }, script = {
+            unmarked = true; pass(1000); play("e2e4"); pass(900); play("e7e5"); pass(900); newArrow(); play("g1f3"); pass(900); play("b8c6"); pass(900); newArrow()
+            stepBackAfterTheArrow(seen = true, oneByOne = false, replied = true); play("f1c4"); pass(900); play("g8f6"); pass(900); newArrow()
+        }, check = { wholeListTold() }),
+        s("NXR", "arrow-played-not-seen-yet-then-stepped-back-at-once-and-the-reply-came-meanwhile", blink = true, noBase = LAST, engine = { a, q -> ShuttleEngine(a, q, "g1f3", "f3g1") }, script = {
+            unmarked = true; pass(1000); play("e2e4"); pass(900); play("e7e5"); pass(900); newArrow(); play("g1f3"); pass(900); play("b8c6"); pass(900); newArrow()
+            stepBackAfterTheArrow(seen = false, oneByOne = false, replied = true); play("f1c4"); pass(900); play("g8f6"); pass(900); newArrow()
+        }, check = { wholeListTold() }),
+        s("NXR", "arrow-played-and-seen-then-stepped-back-at-once-and-back-before-the-reply", blink = true, noBase = LAST, engine = { a, q -> ShuttleEngine(a, q, "g1f3", "f3g1") }, script = {
+            unmarked = true; pass(1000); play("e2e4"); pass(900); play("e7e5"); pass(900); newArrow(); play("g1f3"); pass(900); play("b8c6"); pass(900); newArrow()
+            stepBackAfterTheArrow(seen = true, oneByOne = false, replied = false); play("f1c4"); pass(900); play("g8f6"); pass(900); newArrow()
+        }, check = { wholeListTold() }),
+        s("NXR", "arrow-played-not-seen-yet-then-stepped-back-at-once-and-back-before-the-reply", blink = true, noBase = LAST, engine = { a, q -> ShuttleEngine(a, q, "g1f3", "f3g1") }, script = {
+            unmarked = true; pass(1000); play("e2e4"); pass(900); play("e7e5"); pass(900); newArrow(); play("g1f3"); pass(900); play("b8c6"); pass(900); newArrow()
+            stepBackAfterTheArrow(seen = false, oneByOne = false, replied = false); play("f1c4"); pass(900); play("g8f6"); pass(900); newArrow()
+        }, check = { wholeListTold() }),
         // The page said he lost, but he took that back or it was no result: play goes on, and the real end takes the place of the loss.
         s("NXH", "resigned-the-page-says-so-too-but-play-goes-on-and-he-wins", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", ResigningEngine(7, true, 6))) }, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(2000); myMs = left(true); running = false; popup = Triple("White resigned", "strip", 1); pass(8000)
