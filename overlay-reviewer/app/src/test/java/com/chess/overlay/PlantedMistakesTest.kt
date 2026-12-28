@@ -53,6 +53,18 @@ class PlantedMistakesTest {
         assertEquals("at every 20th good move", listOf(20, 40, 60), (1..60).filter { run.moved("a") })
     }
 
+    /** Cut off after the new brain was in place: the old one is 0.8 GB that nothing would ever delete. */
+    @Test
+    fun m051_theOldBrainIsGoneOnceTheNewOneIsThere() {
+        val p = phone()
+        p.pushBrain()
+        val old = File(p.brain.path + ".old").apply { mkdirs() }
+        File(old, "model.safetensors").writeText("old")
+        p.store.cleanUp()
+        assertFalse(old.exists())
+        assertEquals("allie-2.2", p.store.brainId())
+    }
+
     // ----- the installer -----------------------------------------------------------------------------------------
 
     /** Any zip tool may add entries for the folders themselves. */
@@ -81,21 +93,76 @@ class PlantedMistakesTest {
         assertEquals("book", File(p.engines, "$a/data/libbook.so").readText())
     }
 
+    /** Its folder got damaged, so he installs the same file again: the engine from before stays the one to go back to. */
+    @Test
+    fun m042_theCurrentEngineInstalledAgainKeepsThePreviousOne() {
+        val p = phone()
+        val a = p.put("aaaaaaa", 2000)
+        val file = Phone.engine("bbbbbbb", 3000)
+        assertTrue(p.install(file).ok)
+        val b = p.store.currentName()
+        File(p.engines, "$b/engine.zip").delete()
+        assertTrue(p.install(file).ok)
+        assertEquals(b to a, p.store.currentName() to p.store.previousName())
+    }
+
+    @Test
+    fun m043_anEngineInstalledAgainBeginsWithoutStrikes() {
+        val p = phone()
+        val file = Phone.engine("aaaaaaa", 2000)
+        assertTrue(p.install(file).ok)
+        val a = p.store.currentName()
+        p.put("bbbbbbb", 3000)
+        repeat(2) { p.store.strike(a) }
+        assertTrue(p.install(file) { true }.ok)
+        assertEquals(a, p.store.currentName())
+        assertEquals(0, p.store.strikes(a))
+    }
+
+    /** From the PC nothing is copied, so the look at the space before unpacking is the only one. */
+    @Test
+    fun m023_noSpaceToUnpackSaysSo() {
+        val p = phone()
+        p.engines.mkdirs()
+        File(p.engines, "in.zip").writeBytes(Phone.engine("aaaaaaa", 2000, mapOf("data/zeros" to ByteArray(1 shl 20))))
+        p.space = (100L shl 20) + (1L shl 19) // what is always left free, and half of what the file unpacks to
+        assertEquals(EngineInstaller.NO_SPACE, p.installer.installFromPc()!!.sentence)
+    }
+
+    @Test
+    fun m052_aDamagedBrainIsRepairedByItsOwnFile() {
+        val p = phone()
+        val file = Phone.brainFile("allie-2.2", "weights")
+        assertTrue(p.install(file).ok)
+        File(p.brain, "model.safetensors").apply { setWritable(true); writeText("") }
+        assertNull(p.store.brainId())
+        assertTrue(p.install(file).ok)
+        assertEquals("allie-2.2", p.store.brainId())
+    }
+
+    /** The commit becomes part of a folder's name. */
+    @Test
+    fun m053_aCommitThatIsNoPlainWordIsRefused() {
+        val p = phone()
+        for (commit in listOf("a/../../../out", "a b", "a.part", "")) assertEquals(commit, EngineInstaller.NOT_OURS, p.install(Phone.engine(commit, 2000)).sentence)
+        assertEquals("own", p.store.currentName())
+    }
+
     // ----- the trial ---------------------------------------------------------------------------------------------
 
     /** The trial against a UCI engine in shell that answers `go` with [go]. */
-    private fun trial(go: String, commit: String = "abc1234"): TrialResult {
+    private fun trial(go: String, options: (Set<String>) -> List<String> = { emptyList() }): TrialResult {
         val script = File(tmp(), "engine.sh")
         script.writeText("""
             while read -r line; do case "${'$'}line" in
-              uci) echo "info string build abc1234 of 2026-12-28"; echo uciok ;;
+              uci) echo "info string build abc1234 of 2026-12-28"; echo "option name Board Delay type spin default 0"; echo uciok ;;
               isready) echo readyok ;;
               go*) $go ;;
               quit) exit 0 ;;
             esac; done
         """.trimIndent() + "\n")
         val kill = { pid: Int -> ProcessHandle.of(pid.toLong()).ifPresent { it.destroyForcibly() } }
-        return EngineTrial(EngineTrial.Timing(2_000, 2_000, 1_500, 1_500, 1_000), kill).run(EngineLaunch.Command(listOf("/bin/sh", script.path), emptyMap()), commit)
+        return EngineTrial(EngineTrial.Timing(2_000, 2_000, 1_500, 1_500, 1_000), kill).run(EngineLaunch.Command(listOf("/bin/sh", script.path), emptyMap()), "abc1234", options)
     }
 
     @Test
@@ -104,7 +171,21 @@ class PlantedMistakesTest {
         assertTrue("$result", !result.ok && result.why.contains("no bestmove"))
     }
 
+    /** Every option a real start would send has to go out in the trial, also one with a space in its name. */
+    @Test
+    fun m065_theTrialKnowsOptionsByTheirWholeName() {
+        val offered = ArrayList<String>()
+        assertTrue(trial("echo bestmove e7e5") { offered.addAll(it); emptyList() }.ok)
+        assertEquals(listOf("Board Delay"), offered)
+    }
+
     // ----- app and engine ----------------------------------------------------------------------------------------
+
+    @Test
+    fun m035_aStepOfZeroCostsNoSettings() {
+        val spec = AppContract.parse("""{"app": 1, "options": [{"name": "N", "kind": "number", "min": 0, "max": 9, "step": 0, "default": 7}]}""")
+        assertEquals("7", AppContract.values(spec, emptyMap(), true)["N"]?.value)
+    }
 
     @Test
     fun m006_aSettingBehindAHiddenSettingIsHiddenInAnyOrder() {
@@ -115,6 +196,15 @@ class PlantedMistakesTest {
               {"name": "A", "kind": "switch"}]}"""
         )
         assertEquals(mapOf("C" to false, "B" to false, "A" to true), AppContract.values(spec, emptyMap(), true).mapValues { it.value.shown })
+    }
+
+    /** Else the trial refuses a good engine: it would have to say `brain ok` for a setting it was never sent. */
+    @Test
+    fun m045_aHiddenSettingAsksForNoBrain() {
+        val spec = AppContract.parse("""{"app": 1, "options": [{"name": "A", "kind": "switch"},
+            {"name": "Deep", "kind": "switch", "default": true, "needs_brain": [true], "only_if": {"A": true}}]}""")
+        assertFalse(AppContract.sendsBrainValue(spec, AppContract.values(spec, emptyMap(), true), listOf("A", "Deep")))
+        assertTrue(AppContract.sendsBrainValue(spec, AppContract.values(spec, mapOf("A" to "true"), true), listOf("A", "Deep")))
     }
 
     /** What the text on the screen says about the end reaches the engine as one of its words. */
@@ -153,5 +243,14 @@ class PlantedMistakesTest {
             for (l in listOf("White won", "Black lost", "Black resigned", "Black timed out")) assertEquals(l, if (white) "Moodfish won" else "Opponent won", read(l, white))
             for (l in listOf("Black won", "White lost", "White resigned", "White timed out")) assertEquals(l, if (white) "Opponent won" else "Moodfish won", read(l, white))
         }
+    }
+
+    /** The words on the score's own line decide; only a score that stands alone is judged by the lines around it. */
+    @Test
+    fun m047_theWordsBesideAScoreDecide() {
+        fun read(vararg lines: String) = GameResultReader.parseResultLines(lines.toList(), true)?.let { "${it.resultLabel}/${it.endedBy}" }
+        assertEquals("Moodfish won/checkmate", read("1-0 checkmate"))
+        assertEquals("Opponent won/time out", read("Game over, 0 - 1 on time", "Rematch"))
+        assertNull("a series score, and the game before ended by checkmate", read("Friend 1 - 0 You", "Checkmate"))
     }
 }

@@ -1513,6 +1513,34 @@ object Fixes {
             }
             play("b1d2"); pass(900); play("h7h6"); pass(900); waitMove(); pass(400)
         }, check = { falseIncrement() ?: newGameFound() }),
+        // M039: words like a result stand on the page while his clock runs on; the other clock stands still, as it does in any turn.
+        s("M039", "result-text-while-one-clock-runs", noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); popup = Triple("White won by resignation", "top", 1); pass(9000); popup = null
+            line("g1f3", "b8c6"); waitMove(); pass(400)
+        }, check = { falseResult() }),
+        // M049: `info string resign` may give a reason.
+        s("M049", "resignation-with-a-reason", blink = true, noBase = PLANTED, engine = { seed, quick -> object : EngineScript {
+            private val inner = ResigningEngine(seed, quick, 4)
+            override fun onGo(position: String, go: String) = inner.onGo(position, go).map { (at, l) -> at to if (l == "info string resign") "$l the game is lost" else l }
+        } }, script = { pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400) }, check = {
+            if (log().none { it.startsWith("RESIGN_SHOWN ") }) "the resignation was not shown: ${v.gameLog()}" else null
+        }),
+        // M061: by the starting time a new game is told from this one, so a lock must not make a later reading the start.
+        s("M061", "starting-time-after-a-lock", noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(20_000); lockPhone(); awayFor(30_000); startAgain(); pass(3000); waitMove(); pass(400)
+        }, check = { newGameFound() ?: v.get(v.tracker, "clockInitialMs").let { if (it == 600_000L) null else "a 10-minute game counts as one of $it ms after the lock" } }),
+        // M068: in a 10-minute game both clocks pass 5:00 together, just as he looks at the start position for a moment.
+        s("M068", "start-looked-at-with-both-clocks-at-5-minutes", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); myMs = 301_500; oppMs = 306_000; play("b8c6"); waitMove(); play("f1c4")
+            while (left(false) > 300_900) tick(); oppMs = left(false)
+            markNow(); glimpseStart(); pass(1000); line("f8c5"); waitMove(); pass(400)
+        }, check = { keptGame(mark) ?: if (log().drop(markLog).none { it.startsWith("STARTPOS_IGNORED_CLOCKS my=300000 opp=300000 ") }) "the clocks were not what this test needs" else null }),
+        // M075: words like a result flash by once. When the next game starts, they must not end the one before.
+        s("M075", "result-text-flashes-by-then-a-new-game", clock = null, blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); popup = Triple("White won by resignation", "top", 1)
+            var n = 0; while (log().none { it.startsWith("RESULT_SEEN_ONCE ") } && n++ < 40) tick()
+            popup = null; if (n > 40) error("the text was not read"); pass(9000); newGame(); pass(8000); waitMove(); pass(400)
+        }, check = { if (v.gameLog().isNotEmpty()) "Game Log: ${v.gameLog()}" else newGameFound() }),
     )
 
     private val PLANTED = "a planted mistake, new code only"
