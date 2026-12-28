@@ -1230,7 +1230,16 @@ object Fixes {
         }, check = {
             val told = FakeEngine.trace.map { it.substringAfter(' ') }.filter { it.startsWith("app res") || it == "ucinewgame" }
             if (newGames() < 2) "the start position started no new game, so this shows nothing: $told" else if (told.last() != "app resumed") "the engine was told $told" else null
-        })
+        }),
+        // Duet, d9ccf5d.
+        s("D5", "no-memory-for-one-text-read", blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(4000)
+            val frame = java.lang.reflect.Proxy.newProxyInstance(v.loader, arrayOf(v.loader.loadClass("com.chess.overlay.ScreenFrame"))) { _, _, _ -> throw OutOfMemoryError("test") }
+            v.set(v.tracker, "resultGate", null)
+            val scan = v.tracker.javaClass.declaredMethods.first { it.name == "triggerScreenResultScan" }.apply { isAccessible = true }
+            try { scan.invoke(v.tracker, frame, null, null, "test") } catch (_: java.lang.reflect.InvocationTargetException) {}
+            pass(1000); running = false; popup = Triple("White won by resignation", "top", 1); shownAt = Sim.now; pass(12_000)
+        }, check = { resultWithin(8000) })
     )
 
     /** The page's status bar shows the minute; let it change now rather than inside the part that must stay still. */

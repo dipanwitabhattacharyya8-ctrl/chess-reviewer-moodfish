@@ -725,12 +725,10 @@ class ScreenBoardTracker(
         lastResultScanAtMs = System.currentTimeMillis()
         val worth = if (pendingResult != null) null else askResultGate(frame, bubbleRect, arrowMask)
         if (worth != null && !worth.readText && !worth.readClocks) return
-        resultScanInFlight = true
 
         val copy = if (worth != null && !worth.readText) null else try {
             frame.copy()
         } catch (_: Exception) {
-            resultScanInFlight = false
             return
         }
         // F29: F8 compares the clocks of the two pictures a result is read from, so they are cut out even when C1 needs no look
@@ -745,6 +743,8 @@ class ScreenBoardTracker(
         val gameMoves = moveList.size
         val clockActive = hasClock
 
+        // Only now: cutting the pictures can run out of memory, and then nothing would ever take this back.
+        resultScanInFlight = true
         trackerScope.launch {
             try {
                 // F6 with C2+C3: the copy may be kept for a second look on a still screen, so it is freed below, not by the reader.
