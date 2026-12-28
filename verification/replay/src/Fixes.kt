@@ -1070,6 +1070,26 @@ object Fixes {
             if (log().none { it.startsWith("GAME_LOG_ADDED ") }) error("result not read")
             markNow(); popup = null; clockHidden = true; setPosition(moves.take(2)); pass(5000)
         }, check = { if (newGames() != mark) "looking back at a finished game started a new one" else null })
+    ) + attack()
+
+    /** Answers [answer] the first time it is asked at each ply of [plies], or dies there when [answer] is null. */
+    private class FailsOnceAt(private val plies: Set<Int>, private val answer: String? = null) : EngineScript {
+        private val inner = ThinkingEngine(7, true)
+        private val done = HashSet<Int>()
+        override fun onGo(position: String, go: String): List<Pair<Long, String>> {
+            val n = position.substringAfter("moves ", "").split(" ").count { it.isNotEmpty() }
+            if (n !in plies || !done.add(n)) return inner.onGo(position, go)
+            if (answer != null) return listOf(500L to answer)
+            Sim.at(Sim.now + 500, Runnable { SimProcessBuilder.last?.destroy() })
+            return listOf(1_000_000_000L to "bestmove a2a3")
+        }
+    }
+
+    /** DUET-JOB.md: faults found after bd21754. */
+    private fun attack(): List<Spec> = listOf(
+        s("D1", "engine-fails-again-in-a-later-turn", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", FailsOnceAt(setOf(4, 6))), Installed("aaaaaaa", ThinkingEngine(7, true))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(400)
+        }, check = { if (playingNow() != "1-aaaaaaa-000000") "after its second failure the same engine was started again: ${playingNow()} ${engineLog()}" else newGameFound() })
     )
 
     /** The page's status bar shows the minute; let it change now rather than inside the part that must stay still. */
