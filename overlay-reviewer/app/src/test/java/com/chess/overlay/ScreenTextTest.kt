@@ -15,6 +15,11 @@ class ScreenTextTest {
         ScreenText.problem(overlay, notes, failed, status, status?.boardNotFound == true)?.card
 
     @Test
+    fun noEngineCardWhileAnEngineInstalls() {
+        assertEquals(null, card(status = status(EngineState.NOT_RUNNING, game = "Installing the new engine\u2026")))
+    }
+
+    @Test
     fun theMostPressingProblemWins() {
         val lost = status(needs = true, noBoard = true)
         assertEquals(ScreenText.Card.OVERLAY_PERMISSION, card(overlay = false, notes = false, failed = "x", status = lost))

@@ -30,7 +30,7 @@ object ScreenText {
 
     /** The engine gave no move, or doesn't start. */
     fun engineFailed(status: TrackerStatus): Boolean =
-        status.engineState == EngineState.NOT_RUNNING && status.gameStatus != NOTHING_YET && !status.gameOver
+        status.engineState == EngineState.NOT_RUNNING && status.gameStatus != NOTHING_YET && status.gameStatus != INSTALLING && !status.gameOver
 
     /** What the engine is doing, in a few words. */
     fun doing(status: TrackerStatus?, paused: Boolean, moveReady: Boolean): String = when {
