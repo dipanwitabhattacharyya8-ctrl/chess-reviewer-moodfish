@@ -98,4 +98,28 @@ esac; done
         val outcome = Engines.installer(android.content.Context()).install(EngineInstaller.Way.BUTTON, file)
         assertEquals(outcome.detail, EngineInstaller.FAILED_TRIAL, outcome.sentence)
     }
+
+    /** The PC's engine file is being tried at the overlay's start when a new game is found. */
+    @Test
+    fun aNewGameWaitsForTheInstallation() {
+        val phone = shellPhone(readySeconds = 3)
+        phone.engines.mkdirs()
+        File(phone.engines, "in.zip").writeBytes(Phone.engine("aaaaaaa", 2000))
+        com.google.mlkit.vision.text.TextRecognition.shared = object : com.google.mlkit.vision.text.TextRecognizer {
+            override fun process(i: com.google.mlkit.vision.common.InputImage) = null
+            override fun close() {}
+        }
+        val tracker = ScreenBoardTracker(android.content.Context(), android.media.projection.MediaProjection(), 544, 1170, 200, {}, {})
+        tracker.start()
+        try {
+            val until = System.currentTimeMillis() + 20_000
+            while ("start installed" !in events && System.currentTimeMillis() < until) Thread.sleep(50)
+            tracker.javaClass.declaredMethods.first { it.name == "resetGameState" }.apply { isAccessible = true }
+                .invoke(tracker, ChessBoardState.replayMoves(emptyList())!!.board, true, true)
+            while (events.count { it.startsWith("start") } < 2 && System.currentTimeMillis() < until) Thread.sleep(50)
+            assertEquals(listOf("start installed", "end installed", "start installed"), events)
+        } finally {
+            tracker.stop()
+        }
+    }
 }

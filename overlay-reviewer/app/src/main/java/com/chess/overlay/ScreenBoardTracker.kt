@@ -271,8 +271,7 @@ class ScreenBoardTracker(
             lastGameStatus = "Loading Moodfish…"
             emitStatus(engineStateOverride = EngineState.LOADING)
             OverlayService.instance?.showLoadingMessage("Loading Moodfish…")
-            installWaitingEngine()
-            val started = engine.startEngine(activeConfig)
+            val started = engine.startEngine(activeConfig, first = ::installWaitingEngine)
             if (started && lastGameStatus == "Loading Moodfish…") {
                 lastGameStatus = "Waiting for a new game"
             } else if (!started) {
