@@ -59,7 +59,8 @@ class ScreenTextTest {
         val ready = ScreenText.notice(status(game = "Moodfish's move: e2e4"), paused = false, moveReady = true)
         assertEquals("Moodfish's move is ready", ready.title)
         assertTrue("e2e4" !in ready.title + ready.text)
-        assertEquals("No board found on the screen", ScreenText.notice(status(noBoard = true), false, true).title)
+        // before the first move; in a game the shade hides the board (FP-3, below)
+        assertEquals("No board found on the screen", ScreenText.notice(status(noBoard = true).copy(moveCount = 0), false, true).title)
         assertEquals("Moodfish is paused", ScreenText.notice(status(), paused = true, moveReady = false).title)
         assertEquals("Installing the new engine",
             ScreenText.notice(status(EngineState.LOADING, "Installing the new engine…"), false, false).title)
