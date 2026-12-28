@@ -132,7 +132,8 @@ class ChessEngine(
     private val store = Engines.store(context)
     private val run = RunFailures()
     // `app` lines that wait for the engine to be free. A line leaves when the engine has answered it.
-    private val tells = java.util.concurrent.ConcurrentLinkedQueue<String>()
+    private val tells = java.util.concurrent.ConcurrentLinkedQueue<Pair<Long, String>>()
+    private val tellCount = java.util.concurrent.atomic.AtomicLong()
     @Volatile
     var currentState: EngineState = EngineState.NOT_RUNNING
         private set
@@ -409,7 +410,7 @@ class ChessEngine(
      * out before the next new game or move.
      */
     fun tell(line: String) {
-        tells.add(line)
+        tells.add(tellCount.incrementAndGet() to line)
         engineScope.launch {
             ioMutex.withLock {
                 if (isEngineReady && process?.isAlive == true && !isShuttingDown) tellLocked()
@@ -418,13 +419,15 @@ class ChessEngine(
         }
     }
 
-    private suspend fun tellLocked(): Boolean {
+    /** Sends what waits, up to line number [upTo]. */
+    private suspend fun tellLocked(upTo: Long = Long.MAX_VALUE): Boolean {
         if (playing?.spec?.speaksApp != true) {
             tells.clear()
             return true
         }
         while (true) {
-            val line = tells.peek() ?: return true
+            val (n, line) = tells.peek() ?: return true
+            if (n > upTo) return true
             val w = writer ?: return false
             val r = reader ?: return false
             try {
@@ -505,13 +508,15 @@ class ChessEngine(
     /** Sends `ucinewgame`, once per real new game. An engine that fails here is replaced like one that fails at a move. */
     suspend fun newGame(config: EngineConfig): Boolean = withContext(Dispatchers.IO) {
         isShuttingDown = false
+        // What is said from now on is about this new game: on a slow engine it must not overtake it.
+        val before = tellCount.get()
         ioMutex.withLock {
             val tries = ArrayDeque(store.line(run.lost))
             if (isEngineReady && process?.isAlive == true) {
                 if (playing?.let { wantsAiChip(config, it) != startedForChip } == true) {
                     // The AI chip's server is chosen at an engine's start, so a change of the brain needs a new one.
                     UciLogger.log("ENGINE_RESTART why=brain_or_chip_changed")
-                    tellLocked()
+                    tellLocked(before)
                     destroyProcessTreeLocked()
                 } else {
                     tries.removeFirstOrNull() // it is the one that runs
@@ -526,7 +531,7 @@ class ChessEngine(
                 val ok = try {
                     val w = writer
                     val r = reader
-                    if (w == null || r == null || !tellLocked()) false else {
+                    if (w == null || r == null || !tellLocked(before)) false else {
                         at("new game")
                         applyConfigOptionsLocked(w, config)
                         writeLineLocked(w, "ucinewgame")
