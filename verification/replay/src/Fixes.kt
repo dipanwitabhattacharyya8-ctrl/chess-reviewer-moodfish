@@ -1154,7 +1154,18 @@ object Fixes {
             pass(1000); line("e2e4", "e7e5"); running = false; pass(1000); newGame(); pass(1200)
             if (log().none { it.startsWith("STARTPOS_IGNORED_CLOCKS ") }) error("the start position isn't being waited on")
             shownAt = endedByAndroidWhileReading()
-        }, check = { if (shownAt < 0) "Android ended the capture while the clocks were being read: 10 s later onDestroy still holds the main thread" else null })
+        }, check = { if (shownAt < 0) "Android ended the capture while the clocks were being read: 10 s later onDestroy still holds the main thread" else null }),
+        // Opus G, OG-1.
+        s("OGB", "held-over-a-mating-square", blink = true, noBase = LAST, prepare = { FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true))) }, script = {
+            pass(1000); line("e2e4", "f7f6", "d2d4", "g7g5"); waitMove(); pass(400)
+            drag = "d1h5"; pass(1500); drag = null; play("d1g4"); pass(1500); known = listOf("${v.get(v.tracker, "gameOver")}")
+            play("d7d5"); pass(1000); waitMove(); pass(400); play("g4f3"); pass(900); play("e7e5"); pass(900); waitMove(); pass(400)
+            running = false; popup = Triple("Black won by resignation", "top", 1); pass(8000)
+        }, check = {
+            val g = v.gameLog(); val told = appLines().filter { it.startsWith("app result") }
+            if (trackerMoves() != moves) "app has ${trackerMoves()}" else if (known != listOf("false") || !g.startsWith("Opponent won/resignation") || g.contains("|") || told.lastOrNull() != "app result loss resignation")
+                "a queen held over a mating square and dropped elsewhere: game over=$known, Game Log: $g, engine told: $told" else null
+        })
     )
 
     /** The page's status bar shows the minute; let it change now rather than inside the part that must stay still. */

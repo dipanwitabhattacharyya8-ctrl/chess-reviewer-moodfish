@@ -1548,6 +1548,16 @@ class ScreenBoardTracker(
                 history.removeLast()
                 moveList.removeAt(moveList.lastIndex)
                 currentSnapshot = before
+                if (gameEndedOnBoard) {
+                    // The held piece gave mate or stalemate there: the game never ended. As after a takeback (G9).
+                    gameOver = false
+                    gameEndedOnBoard = false
+                    if (resultLoggedForCurrentGame) {
+                        resultLoggedForCurrentGame = false
+                        resultReopened = true
+                        UciLogger.log("RESULT_REOPENED plies=${moveList.size}")
+                    }
+                }
                 unrecognizedTransitionCount = 0
                 pendingBoardSignature = sig // two looks already agree on this board
                 return processBoard(frame, detected, bubbleRect, arrowMask)
