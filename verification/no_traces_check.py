@@ -22,7 +22,8 @@ FEN = re.compile(r"(?:[pnbrqkPNBRQK1-8]{1,8}/){7}[pnbrqkPNBRQK1-8]{1,8}")
 RESULT = re.compile(r"Moodfish won|Opponent won|won by|won on time", re.I)
 PORT = 8766
 # Not the app's doing: weights and graphs, and an engine-against-engine test someone put there on 20 December.
-NOT_SEARCHED = ("files/allie/", "files/levels_check/", ".graph", ".onnx")
+NOT_SEARCHED_PREFIX = ("./files/allie/", "./files/levels_check/")
+NOT_SEARCHED_SUFFIX = (".graph", ".onnx")
 
 
 def page(source: Path, folder: Path) -> None:
@@ -69,7 +70,7 @@ class Check:
         return self.app(f'sha256sum "{path}"').split()[:1] == [listed]
 
     def look(self, when: str) -> None:
-        names = [f for f in self.app("find . -type f").split("\n") if f and not any(s in f for s in NOT_SEARCHED)]
+        names = [f for f in self.app("find . -type f").split("\n") if f and not f.startswith(NOT_SEARCHED_PREFIX) and not f.endswith(NOT_SEARCHED_SUFFIX)]
         found, engines = {}, 0
         for f in names:
             own = self.as_installed(f)
@@ -79,7 +80,7 @@ class Check:
                 found[f] = hits
         left_out = f" ({engines} engine.zip as installed, so not searched)" if engines else ""
         self.say(bool(names) and not found, f"{when}: no name, move or result in {len(names)} files" + left_out + (f"  {found}" if found else ""))
-        old = [f for f in names if f.rsplit("/", 1)[-1] in ("active_game.json", "game_log.json", "moodfish_uci.log")]
+        old = [f for f in names if any(f.rsplit("/", 1)[-1] in (n, n + ".tmp") for n in ("active_game.json", "game_log.json", "moodfish_uci.log"))]
         self.say(not old, f"{when}: the old game files are gone {old or ''}")
         log = self.dev.logcat_since(self.since)
         uid = self.dev.sh("run-as", PKG, "id", "-u").stdout.strip()
@@ -127,7 +128,7 @@ def main() -> int:
             a.shot.write_bytes(subprocess.run(dev.base + ["exec-out", "screencap", "-p"], capture_output=True, timeout=30).stdout)
         dump = dev.command(f"dumpsys activity service {PKG}/.OverlayService", timeout=20)
         c.say("plies=6" in dump, "game 1 was followed for 6 plies with the names on the page")
-        c.say(not private_in(dump), f"debug off: the state shown over adb has none of it {private_in(dump) or ''}")
+        c.say(bool(dump.strip()) and not private_in(dump), f"debug off: the state shown over adb has none of it {private_in(dump) or ''}")
         pid = dev.launcher_pids()
         dev.sh("run-as", PKG, "kill", "-9", str(pid[0]))
         for m in ("d2d3", "f8c5"):
@@ -145,7 +146,7 @@ def main() -> int:
         c.look("after game 2, debug on")
         dev.events.debug(False)
         dump = dev.command(f"dumpsys activity service {PKG}/.OverlayService", timeout=20)
-        c.say(not private_in(dump), f"debug off again: the moves are gone from the events {private_in(dump) or ''}")
+        c.say(bool(dump.strip()) and not private_in(dump), f"debug off again: the moves are gone from the events {private_in(dump) or ''}")
     finally:
         dev.bring_main_to_front()
         stop = dev.find_button_center("Stop overlay")

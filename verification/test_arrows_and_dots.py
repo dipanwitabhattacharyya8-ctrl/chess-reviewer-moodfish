@@ -69,6 +69,7 @@ def shot(name):
 
 
 def dump_xml():
+    sh("rm", "-f", "/sdcard/ui.xml")
     sh("uiautomator", "dump", "/sdcard/ui.xml")
     return sh("cat", "/sdcard/ui.xml").stdout
 
@@ -136,8 +137,10 @@ def main():
     l2 = len(read_log())
     time.sleep(4.0)
     c2 = read_log()[l2:]
-    s1_clean = ("TRANSIENT_DIFF" not in c2) and ("NEEDS_NEW_GAME" not in c2)
-    print(f"[2] Arrow S1 self-interference (4 s idle): clean={s1_clean}")
+    up2 = "OverlayService" in sh("dumpsys", "activity", "services", PKG).stdout
+    st2 = command(f"dumpsys activity service {PKG}/.OverlayService json")
+    s1_clean = up2 and ('"seen":true' in st2) and ('"arrow":"shown"' in st2) and ("TRANSIENT_DIFF" not in c2) and ("NEEDS_NEW_GAME" not in c2)
+    print(f"[2] Arrow S1 self-interference (4 s idle): clean={s1_clean} up={up2}")
     ok_all &= s1_clean
 
     # 3a. Short mid-game blip (< 3.2 s effective grace) keeps the current game going, then 6 Chess.com-style 14% dots stay clean
@@ -146,9 +149,11 @@ def main():
     open_url(f"{BASE}?tc=5+5&dots=e3,e4,d3,d4,c3,c4&ts={int(time.time())}_dots_blip", 2.0)
     time.sleep(1.2)
     c3a = read_log()[l3a:]
-    blip_kept = ("NEEDS_NEW_GAME" not in c3a) and ("NEW_GAME" not in c3a)
+    up3a = "OverlayService" in sh("dumpsys", "activity", "services", PKG).stdout
+    st3a = command(f"dumpsys activity service {PKG}/.OverlayService json")
+    blip_kept = up3a and ('"seen":true' in st3a) and ("NEEDS_NEW_GAME" not in c3a) and ("NEW_GAME" not in c3a)
     shot("xi_dots_startpos.png")
-    print(f"[3a] Short blip (<3.2 s) + 6 legal-move dots keeps game: ok={blip_kept} transient={'TRANSIENT_DIFF' in c3a} needs_new={'NEEDS_NEW_GAME' in c3a}")
+    print(f"[3a] Short blip (<3.2 s) + 6 legal-move dots keeps game: ok={blip_kept} up={up3a} transient={'TRANSIENT_DIFF' in c3a} needs_new={'NEEDS_NEW_GAME' in c3a}")
     ok_all &= blip_kept
 
     # 3b. Longer mid-game board (3.5 s; tight vs ~3.2 s effective grace + render) triggers "Needs a new game" (or stash recovery if plies > 0),
@@ -164,7 +169,7 @@ def main():
     time.sleep(1.2)
     c3b_tail = read_log()[l3b_back:]
     after_ng = c3b_tail[c3b_tail.find("NEW_GAME"):] if "NEW_GAME" in c3b_tail else ""
-    dots_clean = ok_triggered and ok_ng_dots and ok_d and bool(after_ng) and ("NEEDS_NEW_GAME" not in after_ng)
+    dots_clean = ok_triggered and ok_ng_dots and ok_d and bool(after_ng) and ("SHOW_MOVE" in after_ng) and ("NEEDS_NEW_GAME" not in after_ng)
     print(f"[3b] Long mid-game (3.5 s) -> NEEDS_NEW_GAME/stash + fresh dots NEW_GAME: ok={dots_clean} triggered={ok_triggered} new_game={ok_ng_dots} show_move={ok_d}")
     ok_all &= dots_clean
 
@@ -178,7 +183,8 @@ def main():
     shot("xi_arrow_black.png")
     time.sleep(3.5)
     c4_end = read_log()[l4:]
-    blk_clean = ok_ng_b and ok_bm and ("NEEDS_NEW_GAME" not in c4_end) and ("TRANSIENT_DIFF" not in c4_end)
+    up4 = "OverlayService" in sh("dumpsys", "activity", "services", PKG).stdout
+    blk_clean = up4 and ok_ng_b and ok_bm and bool(re.search(r"SHOW_MOVE \S+ plies=1\b", c4_bm)) and ("NEEDS_NEW_GAME" not in c4_end) and ("TRANSIENT_DIFF" not in c4_end)
     print(f"[4] Black startpos + arrow + 3.5 s idle: ok={blk_clean} lines={[l for l in c4_end.splitlines() if 'NEW_GAME' in l or 'MOVE_OPP' in l or 'SHOW_MOVE' in l]}")
     ok_all &= blk_clean
 

@@ -30,7 +30,10 @@ GAME = ("e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 d7d6 c
 
 def set_savings(dev, on):
     dev.sh("run-as", PKG, "rm" if on else "touch", *(["-f"] if on else []), "files/battery_off")
-    have = dev.sh("run-as", PKG, "ls", "files").stdout
+    r = dev.sh("run-as", PKG, "ls", "files")
+    if r.returncode != 0:
+        sys.exit(f"Could not list files to verify savings: {r.stderr.strip()}")
+    have = r.stdout
     if ("battery_off" in have.split()) == on:
         sys.exit(f"Could not switch the savings {'on' if on else 'off'}: {have}")
 
@@ -71,8 +74,12 @@ def summary(log, savings_on):
     if any(l.startswith("BATTERY_SWITCHES") for l in lines) != bool(savings_on):
         return None, "the savings were not as asked"
     stats = [l for l in lines if l.startswith("RESULT_SCAN_STATS")]
-    out = {k: int(v) for k, v in re.findall(r"(\w+)=(\d+)", stats[-1])} if stats else {}
+    if not stats:
+        return None, "no RESULT_SCAN_STATS logged"
+    out = {k: int(v) for k, v in re.findall(r"(\w+)=(\d+)", stats[-1])}
     out["go_lines"] = sum(l.startswith(">>> go") for l in lines)
+    if not out["go_lines"]:
+        return None, "no >>> go logged"
     return out, ""
 
 
