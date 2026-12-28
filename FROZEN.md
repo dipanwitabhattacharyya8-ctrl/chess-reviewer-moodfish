@@ -27,7 +27,7 @@ the phones, and Android would remove the brain with the old app.
     overlay-reviewer/gradlew --offline assembleDebug          # Java 21; certificate 812004c9..., no INTERNET permission
     python3 verification/replay/run_replay.py --unit          # unit tests
     python3 verification/replay/run_replay.py --what fixes    # one replayed game per repaired fault
-    python3 verification/replay/run_replay.py --what random   # random games against the app before
+    python3 verification/replay/run_replay.py --what random --base HEAD --sets on   # random games: your change against the last commit
 
 `verification/replay/README.md` explains the replays, `verification/*.py` are the checks with a phone. If the engine inside the
 APK or a native part changes, record it again: `make_engine_file.py --record-app` in `moodfish`.
