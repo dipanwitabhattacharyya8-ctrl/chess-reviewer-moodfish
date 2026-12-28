@@ -802,7 +802,7 @@ class MainActivity : AppCompatActivity() {
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         row(
             binding.tvBatteryStatus, binding.btnBatteryExempt, pm.isIgnoringBatteryOptimizations(packageName),
-            "Battery saving won't stop Moodfish.", "Android's battery saving may stop Moodfish during a game."
+            "Android's battery saving is off for Moodfish.", "Android's battery saving may stop Moodfish during a game."
         )
     }
 }
