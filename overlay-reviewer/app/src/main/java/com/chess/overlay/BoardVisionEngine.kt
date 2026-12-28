@@ -993,7 +993,12 @@ class BoardVisionEngine {
         return (0..7).count { c ->
             floatArrayOf(0.08f, 0.92f).any { ox ->
                 val x = (left + (c + ox) * s).toInt().coerceIn(0, w - 1)
-                colorDist(at(outside * stride + x), at(inside * stride + x)) < 45
+                val next = (left + ((c xor 1) + ox) * s).toInt().coerceIn(0, w - 1)
+                val out = at(outside * stride + x)
+                val own = at(inside * stride + x)
+                val other = at(inside * stride + next)
+                // REVIEW-5: nearer to its own column than to the next one, else a page whose colour lies between the squares' would count
+                colorDist(out, own) < 45 && (colorDist(out, own) < colorDist(out, other) || colorDist(own, other) < 20)
             }
         } >= 6
     }

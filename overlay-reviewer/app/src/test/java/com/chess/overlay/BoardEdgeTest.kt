@@ -50,6 +50,17 @@ class BoardEdgeTest {
         val d = BoardVisionEngine().detectBoard(b, null)
         assertTrue("The app found it at ${d?.bounds}", d != null && abs(d.bounds.top - 900) <= 4)
     }
+
+    /** REVIEW-5: a page whose colour lies between the two squares' is no row of the board, also where the board has little contrast. */
+    @Test fun aPageOfOneColourIsNoRowOfTheBoard() {
+        for ((light, dark, page) in listOf(Triple(0x5a5a5a, 0x464646, 0x505050), Triple(0xebecd0, 0xdadbb8, 0xe3e4c4))) {
+            fun c(x: Int) = x or 0xFF000000.toInt()
+            val b = DrawnBoard.draw(start, 1440, 3168, top = 900, light = c(light), dark = c(dark))
+            val px = b.raw(); for (i in px.indices) if (px[i] == 0xFF302E2B.toInt()) px[i] = c(page)
+            val d = BoardVisionEngine().detectBoard(b, null)
+            assertTrue("page ${Integer.toHexString(page)}: the app found it at ${d?.bounds}", d != null && abs(d.bounds.top - 900) <= 4)
+        }
+    }
 }
 
 /** FP-6: the clock strip of a board close to the top stops at the status bar, where the time of day stands. */
