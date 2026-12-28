@@ -1125,7 +1125,11 @@ object Fixes {
             val scan = v.tracker.javaClass.declaredMethods.first { it.name == "triggerScreenResultScan" }.apply { isAccessible = true }
             try { scan.invoke(v.tracker, frame, null, null, "test") } catch (_: java.lang.reflect.InvocationTargetException) {}
             pass(1000); running = false; popup = Triple("White won by resignation", "top", 1); shownAt = Sim.now; pass(12_000)
-        }, check = { resultWithin(8000) })
+        }, check = { resultWithin(8000) }),
+        s("D6", "something-over-the-board-after-a-lock", noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); lockPhone(); awayFor(30_000)
+            val k = moves; blink = true; setPosition(listOf("d2d4", "d7d5", "c2c4", "e7e6", "b1c3", "g8f6")); startAgain(); pass(6000); setPosition(k); pass(3000); waitMove()
+        }, check = { newGameFound() })
     )
 
     /** The page's status bar shows the minute; let it change now rather than inside the part that must stay still. */
