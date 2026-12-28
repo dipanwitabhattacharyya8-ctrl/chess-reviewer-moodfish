@@ -24,7 +24,7 @@ The engines, weights and Android's build tools aren't in git. They are in the ba
 (copy on the home server), with the signing key; `RESTORE.md` there has the steps. Without that key a build can't replace the app on
 the phones, and Android would remove the brain with the old app.
 
-    overlay-reviewer/gradlew --offline assembleDebug          # Java 21; certificate 812004c9..., no INTERNET permission
+    (cd overlay-reviewer && ./gradlew --offline assembleDebug)   # Java 21; certificate 812004c9..., no INTERNET permission
     python3 verification/replay/run_replay.py --unit          # unit tests
     python3 verification/replay/run_replay.py --what fixes    # one replayed game per repaired fault
     python3 verification/replay/run_replay.py --what random --base HEAD --sets on   # random games: your change against the last commit
