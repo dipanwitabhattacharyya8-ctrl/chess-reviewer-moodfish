@@ -1926,7 +1926,6 @@ class ScreenBoardTracker(
         if (boardUnseenSinceMs == 0L) boardUnseenSinceMs = System.currentTimeMillis()
         emptyGameInterrupted = moveList.isEmpty()
         unknownBoardSinceMs = 0L
-        savedResumeMismatchCount = 0
         pendingBoardSignature = null
         midGameStartposFirstSeenMs = 0L
         midGameStartposLogged = false
@@ -1980,7 +1979,7 @@ class ScreenBoardTracker(
             startposClocksSince != 0L -> "startpos_clocks"
             arrowWaitsForSteadyBoard -> "arrow_place"
             unknownBoardSinceMs != 0L && !needsNewGame && snap == null -> "unknown_board"
-            savedResumeMismatchCount > 0 && pendingSavedGame != null && snap == null -> "saved_game" // ends at the fifth look
+            savedResumeMismatchCount > 0 && pendingSavedGame != null && snap == null && consecutiveNoBoardScans == 0 -> "saved_game" // ends at the fifth look
             else -> null
         }
     }
