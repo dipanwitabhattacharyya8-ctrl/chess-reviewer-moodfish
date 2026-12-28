@@ -1597,6 +1597,25 @@ object Fixes {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); popup = Triple("White won by resignation", "top", 1); pass(8000)
             if (log().none { it.startsWith("RESULT_TEXT_ON_PAGE ") }) error("the text was not taken for the page's"); newGame(); pass(8000); waitMove(); pass(400)
         }, check = { if (v.gameLog().isNotEmpty()) "Game Log: ${v.gameLog()}" else newGameFound() }),
+        // M176: a line that one of the app's own windows only touches is half hidden. What it says is looked at again, not believed.
+        s("M176", "half-hidden-result", clock = null, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); popup = Triple("White won by resignation", "top", 1); pass(300)
+            val picture = android.graphics.Bitmap.createBitmap(spec.w, spec.h, android.graphics.Bitmap.Config.ARGB_8888).apply { setPixels(page.px, 0, spec.w, 0, 0, spec.w, spec.h) }
+            val at = FakeOcr.read(picture).textBlocks.flatMap { it.lines }.first { it.text.startsWith("White won") }.boundingBox!!
+            val reader = v.get(v.tracker, "resultReader")!!
+            fun read(window: android.graphics.Rect) = "${callSuspend(reader, "scanFullScreen", picture, listOf(window), true, false) != null} ${v.get(reader, "lastReadFailed")}"
+            known = listOf(read(android.graphics.Rect(0, 0, 1, 1)), read(android.graphics.Rect(at.left, at.bottom - 4, at.right, at.bottom + 40)))
+        }, check = { if (known == listOf("true false", "false true")) null else "found and failed, in the open and half hidden: $known" }),
+        // M182: the text reader fails just as the result appears on a still page. The picture has to be read again.
+        s("M182", "text-read-fails-as-the-result-appears", clock = null, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3"); pass(6000); v.ocr.failures = 1; popup = Triple("White won by resignation", "top", 1); shownAt = Sim.now; pass(15_000)
+            if (v.ocr.failures > 0) error("no read of the text failed")
+        }, check = { resultWithin(12_000) }),
+        // M183: two short looks at a start position, far apart, are not one long one.
+        s("M183", "two-glimpses-of-a-start-position-without-clocks", clock = null, blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(400); markNow()
+            glimpseStart(); pass(6000); glimpseStart(); waitMove(); pass(400)
+        }, check = { if (log().count { it.startsWith("STARTPOS_HOLDING_NO_CLOCK ") } != 2) "the start position was not held back twice" else keptGame(mark) }),
     )
 
     private val PLANTED = "a planted mistake, new code only"
