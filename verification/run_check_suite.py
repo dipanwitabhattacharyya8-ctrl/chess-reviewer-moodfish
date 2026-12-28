@@ -676,6 +676,8 @@ def test_engine_low_clock_and_restarts(dev: Device, restarts: int, new_brain: bo
                     ("b", 1500, "e2e4"),
                     ("b", 2000, "e2e4 e7e5 g1f3"),
                 ]
+                if new_brain:
+                    send(p, "debug on")   # only then the engine says that Allie chose the move
                 for side, real_ms, moves in cases:
                     rep = compute_reported_clock_ms(real_ms)
                     assert rep > 0
