@@ -2507,9 +2507,12 @@ class ScreenBoardTracker(
             }
 
             val fromPiece = snapshot.board[result.from]
-            if (fromPiece == null || fromPiece.isUpperCase() != userIsWhite) {
+            val ownPiece = fromPiece != null && fromPiece.isUpperCase() == userIsWhite
+            val legal = ownPiece && ChessBoardState.detectMove(snapshot.board,
+                ChessBoardState.applyMove(snapshot.board, MoveResult(result.from, result.to, result.bestMoveUci, fromPiece!!)), userIsWhite) != null
+            if (!legal) {
                 UciLogger.log("REJECT_BAD_ARROW move=${result.bestMoveUci} from=${result.from} piece=${fromPiece ?: "EMPTY"} userIsWhite=$userIsWhite")
-                onFault?.invoke("MOVE_DOES_NOT_FIT why=no_own_piece_there plies=${movesSoFar.size}")
+                onFault?.invoke("MOVE_DOES_NOT_FIT why=${if (ownPiece) "illegal" else "no_own_piece_there"} plies=${movesSoFar.size}")
                 moveRejected = true
                 lastGameStatus = "Moodfish's move didn't fit the board. Tap the bubble to ask again."
                 emitStatus()

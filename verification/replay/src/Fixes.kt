@@ -1103,7 +1103,11 @@ object Fixes {
             val other = cfg.javaClass.constructors.first { it.parameterCount == 3 }.newInstance(900, false, emptyMap<String, String>())
             if (callSuspend(e, "startEngine", other) != true) error("no engine after a start with other settings: ${engineLog()}")
             newGame(); pass(8000); waitMove()
-        }, check = { newGameFound() })
+        }, check = { newGameFound() }),
+        s("D3", "engine-answers-an-illegal-move", blink = true, noBase = LAST, engine = { _, _ -> FailsOnceAt(setOf(4), "bestmove f1f5") }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); pass(3000); known = listOfNotNull(shownMove())
+            v.service.javaClass.getDeclaredMethod("onBubbleClicked").apply { isAccessible = true }.invoke(v.service); Sim.drain(); pass(8000)
+        }, check = { if (known.isNotEmpty()) "an arrow for the illegal move $known was shown" else newGameFound() })
     )
 
     /** The page's status bar shows the minute; let it change now rather than inside the part that must stay still. */
