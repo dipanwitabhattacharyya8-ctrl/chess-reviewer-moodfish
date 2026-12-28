@@ -2,7 +2,7 @@
 """Repeatable regression check suite for CHECK.md High & Medium findings.
 
 Runs on Android device over adb against com.chess.overlay (debug build) and
-verification/clock_test.html served locally on 127.0.0.1:8765 (adb reverse).
+verification/clock_test.html (not in git) served locally on 127.0.0.1:8765 (adb reverse).
 
 Safety rules:
 - Uses only local clock_test.html (never live sites, never signs in).
