@@ -53,6 +53,7 @@ This app bundles or runs alongside the third-party software, models, and data li
 - **Licence:** Google's ML Kit terms, `https://developers.google.com/ml-kit/terms`; not open source.
 
 ## 11. AndroidX, Material and Kotlin runtime libraries (`overlay-reviewer/app/build.gradle`)
+- **Licence:** Apache License 2.0, `https://www.apache.org/licenses/LICENSE-2.0`
 - `androidx.core:core-ktx:1.15.0`
 - `androidx.appcompat:appcompat:1.7.0`
 - `com.google.android.material:material:1.12.0`
