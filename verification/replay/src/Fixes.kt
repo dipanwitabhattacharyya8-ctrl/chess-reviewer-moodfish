@@ -309,7 +309,91 @@ object Fixes {
                 }))
     }
 
-    fun all(): List<Spec> = if (System.getenv("REVIEW2") != null) reviewTwo() else if (System.getenv("SUSPECTS") != null) suspects() else listOf(
+    private fun Game.heard() = appLines().filter { it.startsWith("app result") || it == "app noresult" || it.startsWith("app no") }
+    private fun Game.listed() = log().filter { it.startsWith("GAME_LOG_") }.map { it.replace(Regex("id=\\S+ "), "").take(75) }
+
+    /** Review part 3: FB-5, FB-6 and FB-7 pushed at. */
+    private fun reviewThree(): List<Spec> = buildList {
+        val resign: (File) -> Unit = { FakeEngine.install(it, Installed("fab1e5b", ResigningEngine(7, true, 4))) }
+        fun Game.fix(label: String) { v.tracker.javaClass.getMethod("fixLoggedResult", String::class.java).invoke(v.tracker, label); Sim.drain() }
+        fun Game.resigned() { pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); pass(3000); if (log().none { it.startsWith("RESIGN_SHOWN") }) error("no resignation: ${log().takeLast(4)}") }
+        fun five(name: String, clock: Long? = 600_000, blink: Boolean = true, want: List<String>, games: Int = 1, script: Game.() -> Unit) =
+            add(s("R3A", name, clock = clock, blink = blink, prepare = resign, script = script, check = {
+                val g = v.gameLog().split("|").count { it.isNotBlank() }
+                println("R3 $name: heard=${heard()} list=${listed()} log=[${v.gameLog()}]")
+                if (heard() != want || g != games) "engine heard ${heard()}, wanted $want; list=${v.gameLog()}" else null
+            }))
+        val loss = "app result loss resignation"
+        // His own word, given before the page is read.
+        five("manual-fix-then-page-says-draw", want = listOf(loss, "app result win unknown")) { resigned(); fix("Moodfish won"); pass(1000); running = false; popup = Triple("Draw by agreement", "strip", 1); pass(8000) }
+        five("page-says-draw-then-manual-fix", want = listOf(loss, "app result draw agreement", "app result win unknown")) { resigned(); running = false; popup = Triple("Draw by agreement", "strip", 1); pass(8000); fix("Moodfish won"); pass(8000) }
+        // A line of an older game stands on the page all the time.
+        for (old in listOf("White won by resignation", "Black resigned", "Draw by agreement", "1-0 White wins"))
+            five("old-line-'$old'-then-he-resigns", want = listOf(loss)) { topLine = old; resigned(); pass(5000); running = false; popup = Triple("White resigned", "strip", 1); pass(12_000) }
+        five("old-line-no-clock-then-he-resigns", clock = null, want = listOf(loss)) { resigned(); topLine = "Last game: White won by resignation"; popup = Triple("White resigned", "strip", 1); pass(12_000) }
+        for (chat in listOf("Friend offers a rematch", "White wins a piece", "Friend 1 - 0 You", "Rematch?", "You won't get away", "Draw offered"))
+            five("then-'$chat'", want = listOf(loss)) { resigned(); running = false; popup = Triple(chat, "strip", 1); pass(12_000) }
+        five("game-abandoned", want = listOf(loss)) { resigned(); running = false; popup = Triple("Game abandoned", "strip", 1); pass(12_000) }
+        // The page's result while the engine is still thinking about the move it answers with a resignation.
+        for (ms in listOf(200L, 400L, 800L, 1200L, 1600L, 2000L))
+            five("result-${ms}ms-after-the-move", want = listOf("app result draw agreement")) {
+                pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); play("b8c6"); pass(ms); running = false; popup = Triple("Draw by agreement", "strip", 1); pass(12_000) }
+        // Locked in between.
+        five("lock-then-draw", want = listOf(loss)) { resigned(); lockPhone(); awayFor(20_000); running = false; popup = Triple("Draw by agreement", "strip", 1); startAgain(); pass(12_000) }
+        // The next game at once, with and without the old result still on the page.
+        for (gap in listOf(200L, 1000L, 1600L, 3000L)) for (stays in listOf(false, true))
+            five("draw-$gap-then-next-game${if (stays) "-text-stays" else ""}", want = listOf(loss, "app result draw agreement")) {
+                resigned(); running = false; popup = Triple("Draw by agreement", "strip", 1); pass(gap); val p = popup; newGame(); if (stays) popup = p; pass(3000); waitMove(); line("d2d4", "d7d5"); popup = null; line("c2c4", "e7e6"); pass(5000) }
+        five("draw-read-then-taken-back-and-played-on-then-win", want = listOf(loss, "app result draw agreement", "app result win resignation")) {
+            resigned(); running = false; popup = Triple("Draw by agreement", "strip", 1); pass(8000); popup = null; play("f1c4"); pass(3000); play("g8f6"); pass(5000)
+            running = false; popup = Triple("Black resigned", "strip", 1); pass(12_000) }
+        five("loss-read-then-looks-back-and-forward", want = listOf(loss, loss)) {
+            resigned(); running = false; popup = Triple("White resigned", "strip", 1); pass(8000); val k = moves; setPosition(k.dropLast(2)); pass(5000); setPosition(k); pass(12_000) }
+        // What stays switched on.
+        for (how in listOf("clocks-run", "clocks-stand", "still", "blinks", "loss-on-page")) add(s("R3C", "cost-$how", blink = how == "blinks", prepare = resign, script = {
+            resigned(); if (how != "clocks-run") running = false; if (how == "loss-on-page") { blink = true; popup = Triple("White resigned", "strip", 1) }
+            pass(15_000); val a = v.ocr.fullCalls; val b = v.ocr.calls; pass(60_000); println("R3COST $how: whole=${v.ocr.fullCalls - a} all=${v.ocr.calls - b} in 60 s")
+        }, check = { null }))
+        add(s("R3C", "cost-whole-page-moves", prepare = resign, script = { resigned(); running = false; flicker = true; pass(15_000); val a = v.ocr.fullCalls; val b = v.ocr.calls; pass(60_000); println("R3COST flicker: whole=${v.ocr.fullCalls - a} all=${v.ocr.calls - b} in 60 s") }, check = { null }))
+        add(s("R3C", "cost-normal-game-whole-page-moves", script = { pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); pass(3000); running = false; flicker = true; pass(15_000); val a = v.ocr.fullCalls; val b = v.ocr.calls; pass(60_000); println("R3COST normal flicker: whole=${v.ocr.fullCalls - a} all=${v.ocr.calls - b} in 60 s") }, check = { null }))
+
+        // FB-6: he steps back through the game move by move; one piece is seen halfway for [looks] looks.
+        fun Game.looks(n: Int) { repeat(n) { tick() } }
+        for (white in listOf(true, false)) for (clock in listOf(600_000L, null)) for (whose in listOf("w", "b")) for (n in listOf(1, 2, 3, 5)) for (dir in listOf("back", "forward"))
+            add(s("R3B", "$dir-${if (white) "White" else "Black"}-${if (clock == null) "noclock" else "clock"}-bishop-$whose-$n-looks", clock = clock, white = white, script = {
+                pass(1000); line("e2e4", "e7e5", "f1c4", "f8c5", "d2d3", "g8f6", "b1c3", "d7d6"); pass(2500); val k = moves; val at = if (whose == "w") 2 else 3
+                val half = k.take(at) + if (whose == "w") "f1e2" else "f8e7"
+                flicker = true
+                for (m in k.size - 1 downTo at + 1) { setPosition(k.take(m)); pass(900) }
+                if (dir == "back") { setPosition(half); looks(n); setPosition(k.take(at)); pass(900) }
+                else { setPosition(k.take(at)); pass(900); setPosition(half); looks(n); setPosition(k.take(at + 1)); pass(900) }
+                setPosition(k); pass(6000)
+            }, check = { if (trackerMoves() != moves) "the app has ${trackerMoves()} (${log().filter { it.startsWith("MOVE_CORRECTED") || it.startsWith("NEEDS") || it.startsWith("LOOKBACK_FORWARD") }.map { it.take(60) }})" else null }))
+
+        // FB-7: other squares coloured too.
+        val red = 0xFFEB6150.toInt(); val blue = 0xFF5A78C8.toInt(); val faint = 0xFFD8D080.toInt()
+        for ((take, back, wrong) in listOf(Triple("g6f8", "e8f8", "e7"), Triple("g6e7", "e8e7", "f8"))) for ((cn, col) in listOf("red" to red, "blue" to blue, "faint" to faint)) for (um in listOf(false, true))
+            add(s("R3D", "$take-with-$wrong-$cn${if (um) "-unmarked" else ""}", blink = true, script = {
+                unmarked = um; pass(1000); line("g1f3", "a7a6", "f3e5", "a6a5", "e5g6", "a5a4"); waitMove(); pass(300)
+                marks = mapOf(Chess.sq(wrong) to col); play(take); play(back); pass(7000); waitMove()
+            }, check = { pairSeen(take, back)?.let { (if (trackerMoves().size == 8) "WRONG GUESS " else "no guess ") + it } }))
+        for ((sq, wrong) in listOf("c6" to "e6", "e6" to "c6")) for ((cn, col) in listOf("red" to red, "faint" to faint)) for (um in listOf(false, true))
+            add(s("R3D", "same-kind-$sq-with-$wrong-$cn${if (um) "-unmarked" else ""}", blink = true, script = {
+                unmarked = um; pass(1000); line("g1f3", "c7c6", "a2a3", "e7e6", "f3d4", "a7a6"); waitMove(); pass(300)
+                marks = mapOf(Chess.sq(wrong) to col); play("d4$sq"); play("d7$sq"); pass(7000); waitMove()
+            }, check = { pairSeen("d4$sq", "d7$sq")?.let { (if (trackerMoves().size == 8) "WRONG GUESS " else "no guess ") + it } }))
+        // Legal-move dots of a piece he touches at once on the other square, and the bubble or the arrow on one of the two.
+        for ((take, back, wrong) in listOf(Triple("g6f8", "e8f8", "e7"), Triple("g6e7", "e8e7", "f8"))) for (um in listOf(false, true)) for (what in listOf("dots", "dots-both", "bubble-wrong", "bubble-right", "arrow-wrong", "arrow-right"))
+            add(s("R3D", "$take-$what${if (um) "-unmarked" else ""}", blink = true, engine = { seed, quick -> IllegalMoveEngine(seed, quick, 6, if (what == "arrow-wrong") "g6$wrong" else take, if (what.startsWith("arrow")) 99 else 0) }, script = {
+                unmarked = um; pass(1000); line("g1f3", "a7a6", "f3e5", "a6a5", "e5g6", "a5a4"); waitMove(); pass(300)
+                val right = back.substring(2, 4)
+                if (what.startsWith("dots")) dots = listOf(Chess.sq(wrong)) + if (what == "dots-both") listOf(Chess.sq(right)) else emptyList()
+                if (what.startsWith("bubble")) { val i = Chess.sq(if (what.endsWith("wrong")) wrong else right); v.bubble.screenX = (page.left + i % 8 * page.sq).toInt() - 10; v.bubble.screenY = (top + (7 - i / 8) * page.sq).toInt() - 10 }
+                play(take); play(back); pass(7000); waitMove()
+            }, check = { pairSeen(take, back)?.let { (if (trackerMoves().size == 8) "WRONG GUESS " else "no guess ") + it } }))
+    }
+
+    fun all(): List<Spec> = if (System.getenv("REVIEW3") != null) reviewThree() else if (System.getenv("REVIEW2") != null) reviewTwo() else if (System.getenv("SUSPECTS") != null) suspects() else listOf(
         // SC-4: the last line of a stalemate text sits where the status message is while it is first read. With the battery
         // savings on (the normal way) the still screen was then never read again, and the result was lost.
         Spec("fix-SC4-result-touching-the-status-message", 571, w = 610, h = 1328, theme = 1, userWhite = true, clockMs = null, plies = 59,
