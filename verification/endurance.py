@@ -9,7 +9,10 @@ the next game in the same tab), starts the overlay once and plays: mixed time co
 user following the shown move and the other side any legal one. One line per game, in --out/endurance.log, and at the
 end PASS or FAIL: no death of the app or an engine, no missed move, a result noted, memory not growing. A dropped adb
 connection is waited for; the game it broke doesn't count. Ctrl-C (or TERM) stops after the current move, stops the
-overlay and prints the result. The level he had is chosen again at the end."""
+overlay and prints the result. The level he had is chosen again at the end.
+
+The board is tapped where the app says it is, and the page only while the browser is in front; test_endurance.py tries
+this without a phone."""
 from __future__ import annotations
 
 import argparse
@@ -40,6 +43,9 @@ TIMES = {"10+0": ("tc=10%2B0", 600, 0), "5+5": ("tc=5%2B5", 300, 5), "3+2": ("tc
          "3+0": ("tc=10%2B0&my=3:00&opp=3:00", 180, 0), "1+0": ("tc=10%2B0&my=1:00&opp=1:00", 60, 0), "none": ("tc=none", 0, 0)}
 LEVELS = ("400", "900", "1500", "2200", "3000", "full")
 RESULTS = ("YW-R", "YL-T")
+SCREEN = (1440, 3168)   # the OnePlus 13, for which the swipes below are written; other screens get them to scale
+# Taps only while the browser is in front, asked and tapped in one go on the phone.
+FOCUS = 'case "$(dumpsys window | grep mCurrentFocus)" in *org.mozilla.firefox*) '
 # What the copy of the page gets: a pawn on the last rank becomes a queen (a tap can't choose), and the two buttons.
 ADDED = """<div style="position:fixed;bottom:4px;left:0;right:0;display:flex;justify-content:space-around;z-index:99">
 <button style="padding:14px" onclick="fetch('/result?'+Date.now()).then(r=>r.text()).then(t=>{const lost=t==='YL-T';showBanner(lost?'You lost on time':'You won by resignation',lost===userIsWhite?'0-1':'1-0');running=false;})">END GAME</button>
@@ -63,6 +69,21 @@ class Halt(Exception):
     pass
 
 
+class Elsewhere(Exception):
+    """Something else than the test page is in front."""
+
+
+def board_place(state: str) -> tuple[int, int, float] | None:
+    """(left, top, side of a square) of the board in the app's state; None when it names none."""
+    m = re.search(r'"place":"(\d+),(\d+),(\d+),(\d+)"', state)
+    if not m:
+        return None
+    left, top, right, bottom = map(int, m.groups())
+    if right - left < 320 or abs((right - left) - (bottom - top)) >= 12:
+        return None
+    return left, top, (right - left) / 8
+
+
 class Page(http.server.SimpleHTTPRequestHandler):
     next_query, result = "", "YW-R"
 
@@ -84,6 +105,7 @@ class Phone:
     def __init__(self, serial: str, port: int):
         self.serial, self.port = serial, port
         self.events = AppEvents(self.sh)
+        self.size: tuple[int, int] | None = None
 
     def adb(self, *args: str, timeout: float = 40.0) -> str:
         try:
@@ -133,20 +155,41 @@ class Phone:
         self.sh(f"input tap {x} {y}")
         time.sleep(wait)
 
+    def page_tap(self, x: int, y: int, wait: float = 0.12):
+        who: list[str] = []
+        for _ in range(5):
+            if "TAPPED" in self.sh(f"{FOCUS}input tap {x} {y}; echo TAPPED;; esac"):
+                time.sleep(wait)
+                return
+            who = re.findall(r"u0 ([\w.]+)", self.sh("dumpsys window | grep mCurrentFocus"))
+            time.sleep(4)
+            if who and all(w == PKG for w in who):
+                self.browser()                      # the app's own screen is left over: back to the page
+        raise Elsewhere(f"something else is in front of the test page: {who}")
+
+    def scaled(self, x: int, y: int) -> tuple[int, int]:
+        """A point of the OnePlus 13's screen on this one."""
+        if not self.size:
+            sizes = re.findall(r"size: (\d+)x(\d+)", self.sh("wm size"))     # an override comes last and counts
+            self.size = (int(sizes[-1][0]), int(sizes[-1][1])) if sizes else SCREEN
+        return x * self.size[0] // SCREEN[0], y * self.size[1] // SCREEN[1]
+
     def find(self, pattern: str, swipes: int = 8):
+        (x0, y0), (_, y1), (_, lowest) = self.scaled(700, 2300), self.scaled(700, 1300), self.scaled(0, 3000)
         for _ in range(swipes):
             for text, x, y in self.nodes():
-                if re.match(pattern, text) and y < 3000:
+                if re.match(pattern, text) and y < lowest:
                     return x, y
-            self.sh("input swipe 700 2300 700 1300 300")
+            self.sh(f"input swipe {x0} {y0} {x0} {y1} 300")
             time.sleep(0.6)
         return None
 
     def app_screen(self):
         self.sh(f"am start -n {PKG}/.MainActivity")
         time.sleep(1.2)
+        (x, y0), (_, y1) = self.scaled(700, 900), self.scaled(700, 2900)
         for _ in range(4):
-            self.sh("input swipe 700 900 700 2900 120")
+            self.sh(f"input swipe {x} {y0} {x} {y1} 120")
         time.sleep(0.6)
 
     def browser(self):
@@ -222,6 +265,7 @@ class Run:
         self.level = None
         self.buttons: dict[str, tuple[int, int]] = {}
         self.tab = False                          # the browser shows our page
+        self.place: tuple[int, int, float] = (0, a.board_top, a.sq)
 
     def say(self, text: str):
         line = f"{time.strftime('%H:%M:%S')} {text}"
@@ -290,11 +334,19 @@ class Run:
             time.sleep(0.4)
         return None
 
+    def look_for_the_board(self):
+        """Where the app sees the board, once it follows a game; --board-top and --sq when it doesn't say."""
+        found = board_place(self.phone.sh(f"dumpsys activity service {PKG}/.OverlayService json"))
+        if not found:
+            self.say("the app doesn't say where the board is; using --board-top and --sq")
+        self.place = found or (0, self.a.board_top, self.a.sq)
+
     def move_tap(self, move: chess.Move, white: bool):
+        left, top, sq = self.place
         for square in (move.from_square, move.to_square):
             f, r = chess.square_file(square), chess.square_rank(square)
             col, row = (f, 7 - r) if white else (7 - f, r)
-            self.phone.tap(int((col + 0.5) * self.a.sq), int(self.a.board_top + (row + 0.5) * self.a.sq), 0.12)
+            self.phone.page_tap(int(left + (col + 0.5) * sq), int(top + (row + 0.5) * sq))
 
     def open_page(self, query: str):
         self.phone.sh(f"am start -a android.intent.action.VIEW -d 'http://127.0.0.1:{self.a.port}/page.html?{query}' org.mozilla.firefox")
@@ -326,13 +378,14 @@ class Run:
         Page.next_query, Page.result = "?" + query, rng.choice(RESULTS)
         p.browser()
         if self.tab:                                   # the same tab, so hours don't pile up tabs
-            p.tap(*self.buttons["NEXT GAME"], 0.8)
+            p.page_tap(*self.buttons["NEXT GAME"], 0.8)
         else:
             self.open_page(query)
         if not self.wait(r"NEW_GAME count", start, 30):
             self.tab = False
             row.update(missed=1, end="no new game seen")
             return row
+        self.look_for_the_board()
         board = chess.Board()
         plies_wanted = rng.randint(a.min_plies, a.max_plies)
         while not board.is_game_over(claim_draw=True) and board.ply() < plies_wanted:
@@ -378,7 +431,7 @@ class Run:
         if not row["end"]:
             row["end"] = "mate" if board.is_checkmate() else "draw on the board" if board.is_game_over(claim_draw=True) else "ended"
         if not row["missed"]:
-            p.tap(*self.buttons["END GAME"], 0.8)
+            p.page_tap(*self.buttons["END GAME"], 0.8)
             row["result"] = bool(self.wait(r">>> app result", start, 20))
         p.events.read()
         times = thinks(p.events.text[start:])
@@ -503,8 +556,8 @@ def main() -> int:
     ap.add_argument("--max-plies", type=int, default=90)
     ap.add_argument("--seed", type=int, default=int(time.time()) % 100000)
     ap.add_argument("--port", type=int, default=8767)
-    ap.add_argument("--board-top", type=int, default=1173, help="OnePlus 13")
-    ap.add_argument("--sq", type=float, default=180.0, help="OnePlus 13")
+    ap.add_argument("--board-top", type=int, default=1173, help="only if the app doesn't say (OnePlus 13)")
+    ap.add_argument("--sq", type=float, default=180.0, help="only if the app doesn't say (OnePlus 13)")
     return Run(ap.parse_args()).run()
 
 
