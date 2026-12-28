@@ -6,9 +6,9 @@ repo `moodfish`, branch `engine`. If the job is "a new engine for my app", you a
 
 ## What it does
 It looks at the chess board on the phone's screen, follows the game, asks the engine inside the app for Moodfish's move and
-draws it as an arrow. A bubble shows the state (tap: arrow on/off, red: ask again, hold: pause). It works without internet; the
+draws it as an arrow. A bubble shows the state (tap: arrow on/off, red "problem": ask again, red "new game": retry banner, hold: pause). It works without internet; the
 app has no permission for it. It is used on the user's own site with friends who know it's Moodfish, in local games and
-against bots, nowhere else. It keeps no game, name or move after the overlay stops.
+against bots, nowhere else. It keeps no game, name or move on disk, and forgets them when you stop the overlay (if Android stops it, game and mood stay in memory for 15 minutes).
 
 - What an engine file is, how it is installed, tried and taken back: `LAST-APP.md` section 4.
 - What app and engine say to each other: `LAST-APP.md` section 5 (`android/engine/APP-CONTRACT.md` in `moodfish`). Final.
@@ -29,8 +29,8 @@ the phones, and Android would remove the brain with the old app.
     python3 verification/replay/run_replay.py --what fixes    # one replayed game per repaired fault
     python3 verification/replay/run_replay.py --what random --base HEAD --sets on   # random games: your change against the last commit
 
-`verification/replay/README.md` explains the replays, `verification/*.py` are the checks with a phone. If the engine inside the
-APK or a native part changes, record it again: `make_engine_file.py --record-app` in `moodfish`.
+`verification/replay/README.md` explains the replays, `verification/*.py` are the checks with a phone (except `test_*.py` and `app_events.py`). If the engine inside the
+APK or a native part changes, record it again: `tools/make_engine_file.py --record-app APKDIR` in `moodfish`.
 
 `no_traces_check.py` leaves an installed `engine.zip` out only while it is byte for byte the one its `manifest.json` lists (the
 engine's opening books and python-chess hold moves of their own). Any hit is a real one.
