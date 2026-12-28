@@ -286,6 +286,14 @@ class PlantedMistakesTest {
         assertEquals(listOf("Calm" to "Calm", "Wild" to "Wild", "Odd" to "Strange"), spec.options.single().choices.map { it.value to it.label })
     }
 
+    /** An option with a line break in it would send the engine a second command. */
+    @Test
+    fun m372_nothingWithALineBreakIsSentToTheEngine() {
+        val spec = AppContract.parse("""{"app": 1, "options": [{"name": "A\nquit", "kind": "switch"}, {"name": "B", "kind": "choice", "choices": ["Calm", "Wild\nquit"]}]}""")
+        assertEquals(listOf("B"), spec.options.map { it.name })
+        assertEquals(listOf("Calm"), spec.options.single().choices.map { it.value })
+    }
+
     @Test
     fun m006_aSettingBehindAHiddenSettingIsHiddenInAnyOrder() {
         val spec = AppContract.parse(
