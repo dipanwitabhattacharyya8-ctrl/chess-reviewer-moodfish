@@ -75,9 +75,29 @@ class PlantedMistakesTest {
         assertEquals("$a\n", File(p.engines, "current").readText())
     }
 
+    /** The change is written down in `next`, but there is no space to carry it out: it counts all the same. */
+    @Test
+    fun m302_aChangeThatCannotBeFinishedCounts() {
+        val p = phone()
+        val a = p.put("aaaaaaa", 2000)
+        val b = p.put("bbbbbbb", 3000)
+        File(p.engines, "current.tmp").mkdirs()
+        try { p.store.swap() } catch (_: java.io.IOException) {}
+        assertEquals(a to b, p.store.currentName() to p.store.previousName())
+    }
+
     // ----- the installer -----------------------------------------------------------------------------------------
 
     /** Any zip tool may add entries for the folders themselves. */
+    @Test
+    fun m322_theAppsOwnEngineAsAFileIsAlreadyThere() {
+        val p = phone()
+        val own = p.store.own()
+        assertEquals(EngineInstaller.ALREADY, p.install(Phone.engine(own.commit, own.at)) { true }.sentence)
+        val rebuilt = p.install(Phone.engine(own.commit, own.at + 1)) { true }
+        assertTrue(rebuilt.sentence, rebuilt.ok)
+    }
+
     @Test
     fun m003_aZipWithEntriesForItsFoldersIsInstalled() {
         val p = phone()
@@ -258,6 +278,12 @@ class PlantedMistakesTest {
         val spec = AppContract.BUILT_IN
         assertEquals(listOf(false, false), AppContract.values(spec, emptyMap(), true).values.map { it.heldBackForBrain })
         assertEquals(listOf(true, false), AppContract.values(spec, emptyMap(), false).values.map { it.heldBackForBrain })
+    }
+
+    @Test
+    fun m251_aChoiceWithoutALabelShowsItsValue() {
+        val spec = AppContract.parse("""{"app": 1, "options": [{"name": "A", "kind": "choice", "choices": [["Calm"], "Wild", ["Odd", "Strange"]]}]}""")
+        assertEquals(listOf("Calm" to "Calm", "Wild" to "Wild", "Odd" to "Strange"), spec.options.single().choices.map { it.value to it.label })
     }
 
     @Test

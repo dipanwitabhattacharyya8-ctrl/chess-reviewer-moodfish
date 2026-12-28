@@ -1616,6 +1616,35 @@ object Fixes {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(400); markNow()
             glimpseStart(); pass(6000); glimpseStart(); waitMove(); pass(400)
         }, check = { if (log().count { it.startsWith("STARTPOS_HOLDING_NO_CLOCK ") } != 2) "the start position was not held back twice" else keptGame(mark) }),
+        // M239: something covers the board for a second, again and again. Each time the game is there afterwards.
+        s("M239", "short-disturbances-do-not-add-up", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); markNow(); val k = moves
+            repeat(8) { setPosition(listOf("d2d4", "d7d5", "c2c4", "e7e6", "b1c3", "g8f6")); pass(1000); setPosition(k); pass(1500) }
+            waitMove(); pass(400)
+        }, check = { log().drop(markLog).firstOrNull { it.startsWith("NEEDS_NEW_GAME ") } ?: if (log().drop(markLog).none { it.startsWith("TRANSIENT_DIFF ") }) "the disturbances were not noticed" else keptGame(mark) }),
+        // M240: Moodfish resigned, he was away, and the game went on to another end: one game in the list, with that end.
+        s("M240", "resigned-then-away-then-another-end", noBase = PLANTED, blink = true, engine = { seed, quick -> ResigningEngine(seed, quick, 4) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)
+            if (!log().any { it.startsWith("RESIGN_SHOWN ") }) error("Moodfish did not resign")
+            running = false; elsewhere(40_000); pass(3000); running = true; line("f1c4", "f8c5"); waitMove(); pass(400)
+            running = false; popup = Triple("White won by checkmate", "top", 1); pass(8000)
+        }, check = { val g = v.gameLog(); if (g.startsWith("Moodfish won/checkmate") && !g.contains("|")) null else "Game Log: $g" }),
+        // M246: his capture and the recapture come as one picture, and the recapture is taken back. It is still the opponent's turn then.
+        s("M246", "pair-of-moves-then-one-taken-back", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "d7d5"); waitMove(); pass(400); play("e4d5"); play("d8d5"); pass(1500); waitMove(); pass(400)
+            setPosition(moves.dropLast(1)); pass(6000); shownMove()?.let { error("the arrow $it is shown on the opponent's turn") }
+            play("g8f6"); pass(900); waitMove(); pass(400)
+        }, check = { newGameFound() }),
+        // M255: the overlay starts while he looks at the first move of a long game. One clock near a usual starting time is not enough.
+        s("M255", "opening-position-with-clocks-of-another-long-game", white = false, blink = true, noBase = PLANTED, script = {
+            myMs = 315_000; oppMs = 322_000; setPosition(listOf("e2e4")); running = true; pass(6000)
+        }, check = { if (newGames() != 0 || shownMove() != null) "a game was started although the clocks are those of a long game" else null }),
+        // M287: with another brain the AI chip isn't wanted any more: the next game needs an engine that is started anew.
+        s("M287", "other-brain-then-a-new-game", noBase = PLANTED, blink = true, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400)
+            v.set(v.get(v.tracker, "engine")!!, "startedForChip", true)
+            markNow(); newGame(); pass(4000); waitMove(); pass(400)
+        }, check = { if (log().drop(markLog).none { it.startsWith("LAUNCH ") }) "the engine of the old brain goes on" else if (shownMove() == null) "no arrow" else null }),
     )
 
     private val PLANTED = "a planted mistake, new code only"
