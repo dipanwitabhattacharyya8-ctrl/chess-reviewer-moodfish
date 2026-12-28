@@ -2223,6 +2223,13 @@ object Fixes {
             v.set(v.get(v.tracker, "engine")!!, "startedForChip", true)
             markNow(); newGame(); pass(4000); waitMove(); pass(400)
         }, check = { if (log().drop(markLog).none { it.startsWith("LAUNCH ") }) "the engine of the old brain goes on" else if (shownMove() == null) "no arrow" else null }),
+        // M329: the app has lost sight of the game and Android ends the overlay. The next start still knows the unfinished game.
+        s("M329", "locked-while-it-needs-a-new-game", noBase = PLANTED, blink = true, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); val k = moves
+            setPosition(k + listOf("f1c4", "f8c5", "d2d3")); pass(14000)
+            if (log().none { it.startsWith("NEEDS_NEW_GAME ") }) error("the game was not lost")
+            lockPhone(); setPosition(k); awayFor(60_000); startAgain(); pass(3000); waitMove(); pass(400); line("f1c4", "f8c5"); waitMove(); pass(400)
+        }, check = { newGameFound() }),
     )
 
     private val PLANTED = "a planted mistake, new code only"

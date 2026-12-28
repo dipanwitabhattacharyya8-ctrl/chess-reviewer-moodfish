@@ -1,8 +1,8 @@
 # Planted mistakes: do the app's tests notice one?
 
-One small mistake at a time was put into a copy of the app, both test suites were run (`--unit`, then `--what fixes`, or the other way round for `ChessEngine.kt` and `ScreenBoardTracker.kt`; the second only when the first noticed nothing), and the copy was thrown away. Started from `t3/together` at `d12c176`; the line numbers are that commit's. A failure counts only if it comes back when the same test class runs alone twice more: `EngineInstallerTest.killedAtAnyMoment...` compares files that carry the clock's time, so on a busy computer it fails now and then by itself.
+One small mistake at a time was put into a copy of the app, both test suites were run (`--unit`, then `--what fixes`, or the other way round for `ChessEngine.kt` and `ScreenBoardTracker.kt`; the second only when the first noticed nothing), and the copy was thrown away. Started from `t3/together` at `d12c176`; the line numbers up to M334 are that commit's. From M335 on they are those of `t3/together` at `02d6e23`, which was merged in here on 29 December. A failure counts only if it comes back when the same test class runs alone twice more: `EngineInstallerTest.killedAtAnyMoment...` compares files that carry the clock's time, so on a busy computer it fails now and then by itself.
 
-So far 285 planted, 163 noticed, 122 slipped through. Of those, 60 would hurt a game or an engine update and have a test now; for the others the table says why not. Every new test passes on the app as it is and was seen to fail with its mistake in. In the app itself nothing was changed.
+So far 315 planted, 181 noticed, 134 slipped through. Of those, 63 would hurt a game or an engine update and have a test now; for the others the table says why not. Every new test passes on the app as it is and was seen to fail with its mistake in. In the app itself nothing was changed.
 
 | Nr | File | Line | Mistake | Noticed | New test |
 |---|---|---|---|---|---|
@@ -291,3 +291,33 @@ So far 285 planted, 163 noticed, 122 slipped through. Of those, 60 would hurt a 
 | M301 | `ScreenBoardTracker.kt` | 2521 | `val wholeTurn = !clockGapTainted && movesSoFar.size - lastClockPlies…`: && becomes \|\| | yes: `fix-M020-no-increment-from-turns-out-of-sight` |  |
 | M302 | `EngineStore.kt` | 161 | `…getOrNull(0)?.takeIf { it == OWN \|\| isFolderName(it) }`: \|\| becomes && | **no** | `PlantedMistakesTest.m302` |
 | M303 | `ScreenBoardTracker.kt` | 2076 | `…bs(drawnFor.bottom - now.bottom) > 4`: > off by one | **no** | none: does no harm. A window 4 pixels off is drawn again |
+| M304 | `ChessEngine.kt` | 118 | `private var isGoInFlight = false`: false turned round | **no** | none: does no harm. One `stop` before the first move, which an engine ignores |
+| M305 | `ChessEngine.kt` | 312 | `isEngineReady = true`: skipped | yes: `fix-H3-engine-hangs-twice` |  |
+| M306 | `AppContract.kt` | 155 | `o.kind == Kind.SWITCH -> if (mine == "true…`: == becomes != | yes: `AppContractTest.setOptionLinesForWhatTheEngineListsInItsSpelling` |  |
+| M307 | `GameResultReader.kt` | 236 | `…= l.removeRange(m.range).trim { !it.isLetterOrDigit() }`: a `!` is missing | yes: `GeminiBugCheckTest.g5_falseResultPhrasesIgnored` |  |
+| M308 | `ScreenBoardTracker.kt` | 1929 | `if (currentSnapshot != null && moveList.isNotEmpty() && !gameOv…`: && becomes \|\| | yes: `fix-RVH-given-up-game-then-black-with-the-first-move-made` |  |
+| M309 | `AppContract.kt` | 53 | `Limits(), speaksApp = false`: false turned round | yes: `AppContractTest.noneOrBrokenMeansTheBuiltInList` |  |
+| M310 | `EngineStore.kt` | 291 | `…&& it.name != current && it.name != previous }.forEach {`: != becomes == | yes: `AfterFreezeTest.noSpaceForTheThirdStrike` |  |
+| M311 | `ChessEngine.kt` | 625 | `…sEngineReady \|\| process?.isAlive != true) {`: != becomes == | yes: `fix-H1-engine-dies-twice` |  |
+| M312 | `ScreenBoardTracker.kt` | 1788 | `…, advanceSnapshot(before, move, !before.sideToMoveIsWhite, board)…`: a `!` is missing | yes: `fix-S1c-rematch-as-black-first-move-after-300ms` |  |
+| M313 | `ScreenBoardTracker.kt` | 732 | `pictureWaitsForScan = false`: false turned round | **no** | ? |
+| M314 | `ScreenBoardTracker.kt` | 2190 | `…Ms) && goesOn(opp, g.oppLastMs)) \|\| (goesOn(my, g.oppLastMs) && goes…`: \|\| becomes && | yes: `fix-F24-glimpse-at-five-minutes` |  |
+| M315 | `EngineStore.kt` | 56 | `…uble()?.takeIf { it % 1.0 == 0.0 && it >= Int.MIN_VALUE && it <= Int…`: && becomes \|\| | yes: `EngineFileFindingsTest.gf2_gf4_anUnreadableAppOrFormatIsRefusedAsTooNew` |  |
+| M316 | `EngineTrial.kt` | 120 | `if (needsBrain(offered) && brain != AppContract.BrainState.…`: && becomes \|\| | yes: `EngineTrialTest.aHelperThatStaysAfterQuitFailsAndIsKilled` |  |
+| M318 | `ScreenBoardTracker.kt` | 2366 | `gameOver = false`: skipped | yes: `fix-F8-play-goes-on` |  |
+| M319 | `ScreenBoardTracker.kt` | 2183 | `…l margin = maxOf(3_000L, g.incMs + 1_000L) + 2_000L`: + turned round | **no** | none: does no harm. It takes an increment of 3 s or more, a move within one second and a look back at the start before the next clock reading |
+| M320 | `EngineInstaller.kt` | 203 | `val sameEngine = engine && (inUse?.dir?.let { Manifest.read…`: && becomes \|\| | yes: `AfterFreezeTest.noSpaceForTheThirdStrike` |  |
+| M321 | `ScreenBoardTracker.kt` | 2006 | `…ntTimeMillis() - lastPictureAtMs >= OWN_TURN_STILL_MS -> "first_matc…`: >= off by one | **no** | none: no effect. A thousandth of a second |
+| M322 | `EngineInstaller.kt` | 204 | `…it == store.own().commit && m.at == store.own().at))`: == becomes != | **no** | `PlantedMistakesTest.m322` |
+| M323 | `ScreenBoardTracker.kt` | 1353 | `…ntTarget = prev.enPassantTarget) == null &&`: == becomes != | yes: `fix-OGD3-back-to-the-finished-game-then-the-next-one` |  |
+| M324 | `GameResultReader.kt` | 50 | `if (txt.isEmpty() \|\| box != null && excludeRects.any { it.co…`: != becomes == | **no** | none: does no harm. A line behind one of our own windows is still left out; the text is only read once more |
+| M325 | `ScreenBoardTracker.kt` | 206 | `private var startposGone = false`: false turned round | **no** | none: no effect. The first look at a game sets it |
+| M326 | `GameResultReader.kt` | 56 | `…tLines(withTouched, userIsWhite) != null`: != becomes == | yes: `fix-SC4-result-touching-the-status-message` |  |
+| M327 | `EngineInstaller.kt` | 164 | `…hes(Regex("[A-Za-z0-9+]{1,40}")) \|\| m.at <= 0) throw Refused(NOT_OUR…`: \|\| becomes && | yes: `PlantedMistakesTest.m053_aCommitThatIsNoPlainWordIsRefused` |  |
+| M328 | `ScreenBoardTracker.kt` | 1585 | `if (mover != userIsWhite) {`: != becomes == | **no** | none: does no harm. The move found next ends the old search itself |
+| M329 | `ScreenBoardTracker.kt` | 631 | `…ame.Kept(lastLostGame?.takeIf { !it.resultLogged }, lastLostSnaps…`: a `!` is missing | **no** | fix test `M329` |
+| M330 | `AppContract.kt` | 91 | `…ng) = s.isNotBlank() && s.length <= 200 && s.none { it < ' ' }`: <= off by one | **no** | none: no effect. No engine has a name of exactly 200 characters |
+| M331 | `GameResultReader.kt` | 175 | `…score, means) -> means != winner && scoreOfResult(near, score) != nu…`: && becomes \|\| | yes: `FableBugCheckTest.aCheckmateIsNotCalledAResignation` |  |
+| M332 | `EngineInstaller.kt` | 160 | `if (m.format > 1 \|\| m.app > AppContract.VERSION…`: > off by one | yes: `AfterFreezeTest.noSpaceForTheThirdStrike` |  |
+| M333 | `ChessEngine.kt` | 1126 | `…r.listFiles { f -> f.isDirectory && f.name.all { it.isDigit() } } ?:…`: && becomes \|\| | **no** | none: no effect. The phone has no such files, and one is passed over right after |
+| M334 | `ScreenBoardTracker.kt` | 1710 | `…n.math.abs(clk.myClockMs - init) >= 5_000L`: >= off by one | **no** | none: no effect. A thousandth of a second |
