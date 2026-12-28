@@ -272,6 +272,7 @@ class OverlayService : Service() {
                 val prevEngineState = lastStatus?.engineState
                 lastStatus = status
                 mainHandler.post {
+                    if (instance !== this) return@post // the engine's end comes after this overlay's own
                     bubbleView?.engineState = status.engineState
                     syncBubbleVisualState(status)
                     if (status.needsNewGame) {

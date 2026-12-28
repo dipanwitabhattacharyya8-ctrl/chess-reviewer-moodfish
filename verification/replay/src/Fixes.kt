@@ -1148,7 +1148,16 @@ object Fixes {
         }, check = {
             val told = FakeEngine.trace.map { it.substringAfter(' ') }.filter { it.startsWith("app res") || it == "ucinewgame" }
             if (newGames() < 2) "the start position started no new game, so this shows nothing: $told" else if (told.last() != "app resumed") "the engine was told $told" else null
-        })
+        }),
+        s("D10", "stopped-with-the-app-on-the-screen", blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); known = emptyList()
+            v.call(v.service, "onDestroy")
+            val screen = v.service.javaClass.getDeclaredField("onStatusChanged").apply { isAccessible = true }
+            screen.set(null, { status: Any -> known = listOf("${v.get(status, "engineState")}, ${v.get(status, "gameStatus")}") })
+            Thread.getAllStackTraces().keys.filter { it.name == "MoodfishStop" }.forEach { it.join(20_000) }
+            Sim.drain(); screen.set(null, null)
+        }, check = { if (known.isEmpty()) null else "after the overlay's end the app's screen is told: $known" })
+
     )
 
     /** The page's status bar shows the minute; let it change now rather than inside the part that must stay still. */
