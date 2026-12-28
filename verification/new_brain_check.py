@@ -114,7 +114,7 @@ def game(e: Engine, clock: tuple[int, int], plies: int, every=None) -> dict:
 
 
 def main() -> int:
-    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("--serial", required=True); a.add_argument("--out", type=Path, required=True); a.add_argument("--minutes", type=float, default=10); a.add_argument("--threads", type=int); a.add_argument("--plies", type=int, default=80); a.add_argument("--installed", action="store_true", help="the engine now installed in files/engine, with its own bin/"); a = a.parse_args()
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument("--serial", required=True); a.add_argument("--out", type=Path, required=True); a.add_argument("--minutes", type=float, default=10); a.add_argument("--threads", type=int); a.add_argument("--plies", type=int, default=80); a.add_argument("--installed", action="store_true", help="the engine now installed in files/engine, with its own bin/ if it brings one"); a = a.parse_args()
     global INSTALLED; INSTALLED = a.installed
     phone = Phone(a.serial); res: dict = {}; checks: dict[str, bool] = {}
 
@@ -125,7 +125,7 @@ def main() -> int:
     e = Engine(phone, threads=a.threads); lines, s = e.begin("UCI_LimitStrength value true", "UCI_Elo value 1500", "Mode value Persistent", "SimulateTime value true")
     names = list(phone.procs().values()); count = lambda x: sum(x in n for n in names)              # noqa: E731
     check("starts", any(x.startswith("option name Brain ") for x in lines) and count("liballie_sidecar") == 1 and count("libmaia") == 0, seconds=round(s, 2), processes=len(names), names=[n.split("/")[-1][:40] for n in names])
-    if INSTALLED:
+    if INSTALLED and "liballie_sidecar" in phone.app("ls files/engine/" + phone.app("cat files/engine/current").strip() + "/bin 2>/dev/null; true"):
         own = [n for n in names if "/files/engine/" in n and "/bin/liballie_sidecar" in n]
         check("own_helper_through_linker", own and all(n.split()[0].endswith("linker64") for n in own), found=own)
     for level, clock in ((800, (300, 0)), (1500, (60, 0)), (2300, (180, 2)), (3000, (600, 0))):
