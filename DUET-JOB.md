@@ -21,6 +21,10 @@ answers late, twice or nonsense, an engine file that is nearly right.
 - A fault you can't prove with a test goes into the report, not into the code. At most about 400 changed lines.
 - One commit for each fault; its message says what goes wrong and with which input.
 
+## How long
+You run on the account Claude 8, whose promotional Duet credit has no daily limit, and the owner wants it used: only that credit, no usage credits. When
+the list above is done, start again with fresh eyes on the files you looked at least, and go on until a whole round finds nothing new.
+
 ## Leave alone
 - Others are repairing these right now: how long the app waits for a move (`ChessEngine.moveTimeoutMs`, `searchMove`), and a result that is missed when
   the arrow lies over its text.
