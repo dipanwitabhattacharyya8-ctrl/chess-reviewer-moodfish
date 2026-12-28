@@ -86,6 +86,8 @@ class Game(val spec: Spec, val classes: File, private val dir: File, private val
     var topLine: String? = null
     var marks = mapOf<Int, Int>()
     var flicker = false
+    /** Something that moves below the board, where a result could stand. */
+    var mover = false
     var userWhite = spec.userWhite
     private var lastKey = ""
     private var lastState = ""
@@ -151,6 +153,7 @@ class Game(val spec: Spec, val classes: File, private val dir: File, private val
         region("status", minute) { page.text(8, 4, small, "14:%02d".format(minute.toInt()), white, th.page) }
         if (blink) region("blink", (Sim.now / 700 % 2).toString()) { page.fill(spec.w - 30, 6, spec.w - 22, 14, if (Sim.now / 700 % 2 == 0L) white else th.page) }
         if (flicker) region("flicker", ticks.toString()) { page.fill(spec.w - 60, 6, spec.w - 40, 14, 0xFF000000.toInt() or (ticks * 40503 and 0xFFFFFF)) }
+        if (mover) region("mover", ticks.toString()) { page.fill(40, spec.h - 60, 120, spec.h - 30, 0xFF000000.toInt() or (ticks * 40503 and 0xFFFFFF)) }
         topLine?.let { region("topLine", it) { page.text(12, (spec.h * 0.06).toInt(), (sq * 0.4).toInt().coerceAtLeast(18), it, white, th.page) } }
         if (boardGone) { region("home", "x") { page.text(40, 400, small, "Home screen", white, th.page) }; return }
         val last = moves.lastOrNull()?.let { listOf(Chess.sq(it.substring(0, 2)), Chess.sq(it.substring(2, 4))) } ?: emptyList()

@@ -357,6 +357,12 @@ object Fixes {
         add(s("R3C", "cost-whole-page-moves", prepare = resign, script = { resigned(); running = false; flicker = true; pass(15_000); val a = v.ocr.fullCalls; val b = v.ocr.calls; pass(60_000); println("R3COST flicker: whole=${v.ocr.fullCalls - a} all=${v.ocr.calls - b} in 60 s") }, check = { null }))
         add(s("R3C", "cost-normal-game-whole-page-moves", script = { pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); pass(3000); running = false; flicker = true; pass(15_000); val a = v.ocr.fullCalls; val b = v.ocr.calls; pass(60_000); println("R3COST normal flicker: whole=${v.ocr.fullCalls - a} all=${v.ocr.calls - b} in 60 s") }, check = { null }))
 
+        for (w in listOf("resigned", "resigned-loss-read", "normal", "won-read")) add(s("R3M", "cost-mover-$w", prepare = if (w.startsWith("resigned")) resign else null, script = {
+            if (w.startsWith("resigned")) resigned() else { pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); pass(3000) }
+            running = false; mover = true; if (w == "resigned-loss-read") popup = Triple("White resigned", "strip", 1); if (w == "won-read") popup = Triple("Black resigned", "strip", 1)
+            pass(15_000); val a = v.ocr.fullCalls; val b = v.ocr.calls; pass(60_000); println("R3COST mover $w: whole=${v.ocr.fullCalls - a} all=${v.ocr.calls - b} in 60 s")
+        }, check = { null }))
+
         // FB-6: he steps back through the game move by move; one piece is seen halfway for [looks] looks.
         fun Game.looks(n: Int) { repeat(n) { tick() } }
         for (white in listOf(true, false)) for (clock in listOf(600_000L, null)) for (whose in listOf("w", "b")) for (n in listOf(1, 2, 3, 5)) for (dir in listOf("back", "forward"))
@@ -382,6 +388,13 @@ object Fixes {
                 unmarked = um; pass(1000); line("g1f3", "c7c6", "a2a3", "e7e6", "f3d4", "a7a6"); waitMove(); pass(300)
                 marks = mapOf(Chess.sq(wrong) to col); play("d4$sq"); play("d7$sq"); pass(7000); waitMove()
             }, check = { pairSeen("d4$sq", "d7$sq")?.let { (if (trackerMoves().size == 8) "WRONG GUESS " else "no guess ") + it } }))
+        // The bubble anywhere near the two squares.
+        for ((take, back) in listOf("g6f8" to "e8f8", "g6e7" to "e8e7")) for (um in listOf(false, true)) for (dx in -1..3) for (dy in -1..3)
+            add(s("R3S", "$take-bubble-$dx-$dy${if (um) "-unmarked" else ""}", blink = true, script = {
+                unmarked = um; pass(1000); line("g1f3", "a7a6", "f3e5", "a6a5", "e5g6", "a5a4"); waitMove(); pass(300)
+                v.bubble.screenX = (page.left + (3.5f + dx * 0.5f) * page.sq).toInt(); v.bubble.screenY = (top + (-0.5f + dy * 0.5f) * page.sq).toInt()
+                pass(500); play(take); play(back); pass(7000); waitMove()
+            }, check = { pairSeen(take, back)?.let { (if (trackerMoves().size == 8) "WRONG GUESS " else "no guess ") + it } }))
         // Legal-move dots of a piece he touches at once on the other square, and the bubble or the arrow on one of the two.
         for ((take, back, wrong) in listOf(Triple("g6f8", "e8f8", "e7"), Triple("g6e7", "e8e7", "f8"))) for (um in listOf(false, true)) for (what in listOf("dots", "dots-both", "bubble-wrong", "bubble-right", "arrow-wrong", "arrow-right"))
             add(s("R3D", "$take-$what${if (um) "-unmarked" else ""}", blink = true, engine = { seed, quick -> IllegalMoveEngine(seed, quick, 6, if (what == "arrow-wrong") "g6$wrong" else take, if (what.startsWith("arrow")) 99 else 0) }, script = {
