@@ -929,7 +929,7 @@ object Fixes {
             val state = v.get(v.get(v.tracker, "engine")!!, "currentState")
             if (shownMove() == null) "60 s after the next turn began there is still no arrow (engine state $state, my clock ${left(true) / 1000} s; log since: ${log().drop(markLog).filter { !it.startsWith("CLOCK_OCR") && !it.startsWith("<<< info") && !it.startsWith("FRAME_STATS") }.take(6)})" else null
         }),
-        s("S7", "engine-hangs", blink = true, noBase = "repaired for 2.0.0, new code only", engine = { seed, quick -> HangingEngine(seed, quick, 4) }, script = {
+        s("S7", "engine-hangs", blink = true, noBase = "repaired for 2.0.0, new code only", engine = { seed, quick -> HangingEngine(seed, quick, 4, deaf = true) }, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); play("b8c6"); shownAt = Sim.now; val n = log().size
             var t = 0L; while (t < 620_000 && log().drop(n).none { it.startsWith("TIMEOUT/EOF") }) { pass(1000); t += 1000 }
             markLog = (t / 1000).toInt()

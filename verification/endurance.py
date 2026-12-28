@@ -42,7 +42,7 @@ LEVELS = ("400", "900", "1500", "2200", "3000", "full")
 RESULTS = ("YW-R", "YL-T")
 # What the copy of the page gets: a pawn on the last rank becomes a queen (a tap can't choose), and the two buttons.
 ADDED = """<div style="position:fixed;bottom:4px;left:0;right:0;display:flex;justify-content:space-around;z-index:99">
-<button style="padding:14px" onclick="fetch('/result?'+Date.now()).then(r=>r.text()).then(t=>{showBanner(t==='YL-T'?'You lost on time':'You won by resignation','1-0');running=false;})">END GAME</button>
+<button style="padding:14px" onclick="fetch('/result?'+Date.now()).then(r=>r.text()).then(t=>{const lost=t==='YL-T';showBanner(lost?'You lost on time':'You won by resignation',lost===userIsWhite?'0-1':'1-0');running=false;})">END GAME</button>
 <button style="padding:14px" onclick="fetch('/next?'+Date.now()).then(r=>r.text()).then(q=>{location.search=q})">NEXT GAME</button></div>
 <script>
 const plainApply = applyUci;
@@ -386,6 +386,7 @@ class Run:
             row["think_max"] = round(max(t for t, _ in times), 1)
             row["think_share"] = round(max(t / limit for t, limit in times), 2)
         row["new_engine_deaths"] = p.events.text[start:].count("ENGINE_ENDED")
+        row["limit_stops"] = p.events.text[start:].count(">>> stop (time limit)")   # the app asked for the move, no fault
         (a.out / f"game{n:04d}.log").write_text(p.events.text[start:], encoding="utf-8")
         p.events.text = ""                                        # hours of games: keep only the running one
         return row

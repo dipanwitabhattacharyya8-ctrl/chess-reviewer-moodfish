@@ -48,11 +48,12 @@ class DeafEngine(seed: Long, quick: Boolean, private val plies: Int) : EngineScr
 }
 
 /** Thinks for ever in positions with [plies] moves, but answers a "stop". */
-class HangingEngine(seed: Long, quick: Boolean, private val plies: Int) : EngineScript {
+class HangingEngine(seed: Long, quick: Boolean, private val plies: Int, private val deaf: Boolean = false) : EngineScript {
     private val inner = ThinkingEngine(seed, quick)
     override fun onGo(position: String, go: String): List<Pair<Long, String>> {
         val n = position.substringAfter("moves ", "").split(" ").count { it.isNotEmpty() }
         val out = inner.onGo(position, go)
+        if (n == plies && deaf) return listOf(1_000_000_000L to "info string still thinking") // really hung: no answer to a stop either
         return if (n == plies) listOf(1_000_000_000L to out.last().second) else out
     }
 }
