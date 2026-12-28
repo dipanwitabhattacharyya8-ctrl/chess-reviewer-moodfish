@@ -1330,6 +1330,12 @@ object Fixes {
             clockHidden = true; setPosition(listOf("d2d4", "d7d5", "c2c4", "e7e6", "b1c3", "g8f6")); pass(9000); clockHidden = false
             setPosition(emptyList()); myMs = 58_000; oppMs = 60_000; running = true; pass(8000)
         }, check = { newGameFound() }),
+        // The same without clocks, as Black, the next game's first move there at once: the given-up game doesn't stand in its way.
+        s("RVH", "given-up-game-then-black-with-the-first-move-made", clock = null, blink = true, noBase = LAST, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); elsewhere(40_000)
+            setPosition(listOf("d2d4", "d7d5", "c2c4", "e7e6", "b1c3", "g8f6")); pass(9000)
+            userWhite = false; newGame(); play("c2c4"); pass(9000); waitMove(6000)
+        }, check = { newGameFound() }),
         // The clocks of the finished game stay for 3 s in the next game.
         s("RVE", "old-clocks-stay-3s-in-the-next-game", noBase = LAST, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(20_000); myMs = left(true); running = false; popup = Triple("White won by resignation", "top", 1); pass(8000)
