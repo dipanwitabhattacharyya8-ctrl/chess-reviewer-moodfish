@@ -223,7 +223,7 @@ object Fixes {
         else -> arrowOffSquare()
     }
 
-    fun all(): List<Spec> = if (System.getenv("SUSPECTS") != null) suspects() else listOf(
+    fun all(): List<Spec> = if (System.getenv("SUSPECTS") == "OW2") OwnSite.open() else if (System.getenv("SUSPECTS") != null) suspects() else listOf(
         // SC-4: the last line of a stalemate text sits where the status message is while it is first read. With the battery
         // savings on (the normal way) the still screen was then never read again, and the result was lost.
         Spec("fix-SC4-result-touching-the-status-message", 571, w = 610, h = 1328, theme = 1, userWhite = true, clockMs = null, plies = 59,

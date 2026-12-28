@@ -126,13 +126,27 @@ class GameResultReader(
             statements.any { it.matches(c) } || (c.startsWith("game over") || c == "checkmate")
         }
 
-        private val reasonResignRegex = Regex("""\b(resign|resigned|resignation|resigns)\b""")
-        private val reasonTimeRegex = Regex("""\b(on\s+time|time\s*out|timed\s+out|flagged)\b""")
+        // OW-3: not the bare word: "Resign" is what the button beside a result says, on any page.
+        private val reasonResignRegex = Regex("""\b(resigned|resignation|resigns)\b""")
+        private val reasonTimeRegex = Regex("""\b(on\s+time|time\s*out|timed\s+out|flagged|ran\s+out\s+of\s+time)\b""")
         private val reasonMateRegex = Regex("""\b(checkmate|checkmated|by\s+mate)\b""")
         private val reasonStalemateRegex = Regex("""\bstalemate\b""")
         private val reasonAgreementRegex = Regex("""\b(agreement|agreed)\b""")
         private val reasonRepetitionRegex = Regex("""\b(repetition|threefold)\b""")
         private val reasonInsufficientRegex = Regex("""\binsufficient\s+material\b""")
+
+        // OW-1: Moodfish Online, the owner's own site, says how a game ended in sentences of its own (online/static/game.js,
+        // resultText), and a phone breaks the longer ones in two. So these are looked for in the lines taken as one text; the
+        // sentence has to end its line. Each stands with the label and the reason it means.
+        private fun sentence(words: String) = Regex(words.replace(" ", """\s+""") + """\b(?=[^\w\n]*(?:\n|$))""")
+        private val ownPageSentences = listOf(
+            Triple(sentence("""the same position came up three times\W{0,2} draw"""), "Draw", "repetition"),
+            Triple(sentence("""neither side can checkmate\W{0,2} draw"""), "Draw", "insufficient material"),
+            Triple(sentence("""fifty moves without a capture or pawn move\W{0,2} draw"""), "Draw", ""),
+            Triple(sentence("""time ran out\W{0,2} but the other side can.?t checkmate\W{0,2} draw"""), "Draw", "time out"),
+            Triple(sentence("""(?:resigned|resigns)\. you win"""), "Moodfish won", "resignation"),
+            Triple(sentence("""ran out of time\. you win"""), "Moodfish won", "time out")
+        )
 
         /** "you" always refers to Moodfish (the bottom side of the board). */
         fun parseResultLines(lines: List<String>, userIsWhite: Boolean): DetectedGameResult? {
@@ -218,6 +232,11 @@ class GameResultReader(
                     displayLabel = "Game abandoned",
                     matchedText = "game abandoned"
                 )
+            }
+
+            for ((words, label, reason) in ownPageSentences) {
+                val phrase = words.find(norm)?.value?.replace(Regex("""\s+"""), " ") ?: continue
+                return if (label == "Draw") buildDraw(phrase, reason) else buildWin(label, phrase, reason)
             }
 
             return null

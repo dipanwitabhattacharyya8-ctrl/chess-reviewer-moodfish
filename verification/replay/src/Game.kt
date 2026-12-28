@@ -148,7 +148,11 @@ class Game(val spec: Spec, val classes: File, private val dir: File, private val
         lastKey = ""
     }
 
+    /** Real pictures of the owner's site with their times, shown instead of the drawn page. */
+    var film: SiteFilm? = null
+
     private fun drawPage() {
+        film?.let { it.show(page); return }
         val th = page.theme
         val shape = "$boardGone|$popup|$userWhite"
         if (drawn["shape"] != shape) { drawn.clear(); drawn["shape"] = shape; page.fill(0, 0, spec.w, spec.h, th.page) }

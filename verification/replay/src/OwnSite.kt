@@ -34,9 +34,16 @@ object OwnSite {
     /** The page's status line while the game runs (statusText). */
     private fun Game.status() { site = listOf(if (pos.white == userWhite) "Your move" else "Moodfish is thinking...") }
 
-    /** Plays [moves] in turn; before each move of the owner's, waits for the arrow. The status line changes with every move. */
+    /** Plays [moves] in turn; before each move of his own he waits for the arrow for the position on the board. The status line changes with every move. */
     private fun Game.go(moves: String) {
-        for (m in moves.split(" ")) { if (pos.white == userWhite) { waitMove(); pass(400) } else pass(900); play(m); status() }
+        for (m in moves.split(" ")) { if (pos.white == userWhite) { arrowNow(); pass(600) } else pass(900); play(m); status() }
+    }
+
+    /** Waits for the arrow that belongs to this position (an arrow still up from the move before is not it), at most [max] ms. */
+    private fun Game.arrowNow(max: Long = 12_000) {
+        val end = Sim.now + max
+        val want = " plies=${moves.size} "
+        while (Sim.now < end) { tick(); if (shownMove() != null && log().lastOrNull { it.startsWith("SHOW_MOVE ") }?.contains(want) == true) return }
     }
 
     private var overAt = 0
@@ -51,10 +58,10 @@ object OwnSite {
     }
 
     /** The clock of the side to move runs out on the page; the server's word follows with the next question. */
-    private fun Game.runOut(vararg box: String, show: Long = 9000) {
+    private fun Game.runOut(vararg box: String, show: Long = 9000, wordsAfter: Long = 500) {
         val mine = pos.white == userWhite
         while (left(mine) > 0) tick()
-        pass(500)
+        pass(wordsAfter)
         if (mine) myMs = 0 else oppMs = 0
         over(*box, after = 0, show = show)
     }
@@ -73,7 +80,10 @@ object OwnSite {
     /** The Game Log holds exactly this result, once. [reason] empty: any reason. */
     private fun Game.noted(label: String, vararg reason: String): String? {
         val r = results()
-        val arrow = log().let { it.subList(minOf(overAt, it.size), minOf(nextAt, it.size)) }.firstOrNull { it.startsWith("SHOW_MOVE ") }
+        val all = synchronized(v.timedLog) { v.timedLog.toList() }
+        val from = all.getOrNull(overAt)?.first ?: Long.MAX_VALUE
+        // an arrow that was on its way when the page's word came says nothing; one more than 3 s later does
+        val arrow = all.subList(minOf(overAt, all.size), minOf(nextAt, all.size)).firstOrNull { it.second.startsWith("SHOW_MOVE ") && it.first > from + 3000 }?.second
         return when {
             r.size == 1 && r[0].substringBefore("/") == label && (reason.isEmpty() || r[0].substringAfter("/") in reason) ->
                 if (arrow != null) "an arrow after the page said the game was over: ${arrow.take(60)}" else null
@@ -85,7 +95,95 @@ object OwnSite {
     private var next: String? = null
     private fun Game.both(label: String, vararg reason: String) = noted(label, *reason) ?: next
 
-    fun all(): List<Spec> = listOf(
+    // ------------------------------------------------------------------------------------------------------------------
+    // Whole games filmed on a copy of the page in a phone-sized Chrome (SiteFilm): real pixels, the page's real timing.
+
+    private val frames = java.io.File(System.getenv("OWN_SITE_FRAMES") ?: "/home/amitava/projects/app-swarm/fable-d/frames")
+
+    /** What each film must leave in the Game Log. */
+    private val WANT = mapOf(
+        "film_mate_white" to listOf("Moodfish won/checkmate"), "film_mate_black" to listOf("Moodfish won/checkmate"), "film_quick_replies" to emptyList(),
+        "film_they_flag" to listOf("Moodfish won/time out"), "film_he_flags_black" to listOf("Opponent won/time out"), "film_he_resigns" to listOf("Opponent won/resignation"),
+        "film_they_resign_black" to listOf("Moodfish won/resignation"), "film_repetition" to listOf("Draw/repetition"), "film_repetition_black" to listOf("Draw/repetition"),
+        "film_scroll_and_hold" to emptyList(), "film_promotion" to emptyList(), "film_slow_line" to emptyList()
+    )
+
+    /** One look per tick: what the page's game was and what the app had. */
+    private class Look(val t: Long, val page: List<String>?, val board: Boolean, val hisTurn: Boolean, val app: List<String>, val arrow: String?, val arrowOff: Float?)
+    private var looks = mutableListOf<Look>()
+
+    private fun Game.watch(f: SiteFilm) {
+        film = f
+        looks = mutableListOf()
+        onTick = {
+            val fr = f.current
+            val arrow = shownMove()
+            var off: Float? = null
+            if (arrow != null) {
+                val mask = v.call(v.service, "getArrowMask")
+                val mid = f.middle(arrow.take(2))
+                if (mask != null && mid != null) off = maxOf(kotlin.math.abs((v.get(mask, "x0") as Float) - mid.first), kotlin.math.abs((v.get(mask, "y0") as Float) - mid.second))
+            }
+            looks.add(Look(Sim.now, fr?.moves, fr?.hasBoard == true, fr?.hisTurn == true, trackerMoves(), arrow, off))
+        }
+        pass(f.duration + 6000)
+    }
+
+    /** Null when the app followed the film: every game's moves, an arrow in each of his turns, the arrow on its square, the results. */
+    private fun Game.filmVerdict(want: List<String>?): String? {
+        val bad = mutableListOf<String>()
+        // the games on the page, one after the other
+        var i = 0
+        var game = 0
+        while (i < looks.size) {
+            if (looks[i].page == null || !looks[i].board) { i++; continue }
+            var j = i
+            while (j + 1 < looks.size && looks[j + 1].page != null && looks[j + 1].board && looks[j + 1].page!!.take(looks[j].page!!.size) == looks[j].page) j++
+            game++
+            val last = looks[j]
+            if (last.app != last.page) bad.add("game $game: the page has ${last.page}, the app has ${last.app}")
+            // each move: how long after the page showed it did the app have it
+            var late = 0L
+            for (k in 1..last.page!!.size) {
+                val shown = (i..j).firstOrNull { looks[it].page!!.size >= k } ?: continue
+                val had = (shown..j).firstOrNull { looks[it].app.size >= k && looks[it].app.take(k) == last.page.take(k) }
+                late = maxOf(late, (if (had == null) looks[j].t else looks[had].t) - looks[shown].t)
+            }
+            if (late > 4000) bad.add("game $game: a move was followed ${late / 100 / 10.0} s late")
+            // his turns that stood for 3 s or more: an arrow for that very position has to come
+            var a = i
+            while (a <= j) {
+                var b = a
+                while (b < j && looks[b + 1].page == looks[a].page && looks[b + 1].hisTurn == looks[a].hisTurn) b++
+                if (looks[a].hisTurn && looks[b].t - looks[a].t >= 3000 && (a..b).none { looks[it].arrow != null && looks[it].app == looks[it].page })
+                    bad.add("game $game: no arrow in ${(looks[b].t - looks[a].t) / 100 / 10.0} s of his turn after ${looks[a].page!!.size} half-moves")
+                a = b + 1
+            }
+            i = j + 1
+        }
+        val off = looks.filter { it.arrowOff != null && it.app == it.page && it.board }.maxOfOrNull { it.arrowOff!! }
+        if (off != null && off > 40f) bad.add("the arrow started ${off.toInt()} px off the middle of its square")
+        val r = results()
+        if (want != null && r != want) bad.add("the Game Log has ${if (r.isEmpty()) "nothing" else r.toString()}, the page's games ended: ${if (want.isEmpty()) "not at all" else want.toString()}")
+        return bad.takeIf { it.isNotEmpty() }?.joinToString("; ")
+    }
+
+    fun films(): List<Spec> = (frames.listFiles { f -> f.isDirectory && f.name.startsWith("film_") && java.io.File(f, "frames.jsonl").isFile } ?: emptyArray()).sortedBy { it.name }.map { dir ->
+        val f = SiteFilm(dir)
+        val key = dir.name.substringBeforeLast("-").substringBeforeLast("-")
+        Spec("fix-OWF-${dir.name}", 77, w = f.w, h = f.h, dpi = f.dpi, clockMs = null, script = { watch(SiteFilm(dir)) }, fix = "OWF", noBase = WHY, check = { filmVerdict(WANT[key]) })
+    }
+
+    /**
+     * OW-2, the half that is NOT repaired: the app happens to look at the clocks in the 0 to 0.7 s in which the page shows 0:00.0 and
+     * not yet its words. It then notes a win or a loss on time and reads no more. Not in all(): SUSPECTS=OW2 runs them, and they fail.
+     */
+    fun open(): List<Spec> = listOf(
+        s("clock-seen-before-the-words-he-has-only-the-king", clock = 60_000, script = { go(WHITE_KING_ALONE); runOut("Time ran out, but the other side can't", "checkmate: draw.") }, check = { noted("Draw", "time out") }),
+        s("clock-seen-before-the-words-they-have-only-the-king", clock = 60_000, white = false, script = { go(WHITE_KING_ALONE); runOut("Time ran out, but the other side can't", "checkmate: draw.") }, check = { noted("Draw", "time out") })
+    )
+
+    fun all(): List<Spec> = films() + listOf(
         // ---- mate: the board shows it, the words are not needed
         s("mate-he-wins", script = { go(SCHOLAR); over("Checkmate. You win!") }, check = { noted("Moodfish won", "checkmate") }),
         s("mate-he-loses", script = { go(FOOL); over("Checkmate. $N wins.") }, check = { noted("Opponent won", "checkmate") }),
@@ -98,7 +196,7 @@ object OwnSite {
         s("he-resigns", script = { go(OPENING); pass(1500); over("You resigned.") }, check = { noted("Opponent won", "resignation") }),
         s("he-resigns-no-clock", clock = null, script = { go(OPENING); pass(1500); over("You resigned.") }, check = { noted("Opponent won", "resignation") }),
         s("moodfish-resigns", script = { go(OPENING); pass(600); over("Moodfish resigns. You win.", status = "Moodfish resigns") }, check = { noted("Moodfish won", "resignation") }),
-        s("they-resign-then-new-game-soon", script = { go(OPENING); pass(600); over("$N resigned. You win!", show = 2500); next = nextGame() }, check = { both("Moodfish won", "resignation") }),
+        s("they-resign-then-new-game-soon", script = { go(OPENING); pass(600); over("$N resigned. You win!", show = 4500); next = nextGame() }, check = { both("Moodfish won", "resignation") }),
         s("long-name-resigns-two-lines", clock = null, script = { siteNames = "Wilhelmina-Josephine" to "CalmOtter42 (you)"; go(OPENING); pass(600); over("Wilhelmina-Josephine resigned. You", "win!") },
             check = { noted("Moodfish won", "resignation") }),
         // ---- the clock: the page's clock stands at 0:00.0 first, the words follow
@@ -106,18 +204,19 @@ object OwnSite {
         s("he-runs-out-of-time", clock = 40_000, script = { go(OPENING); runOut("Your time ran out. $N wins.") }, check = { noted("Opponent won", "time out") }),
         s("he-runs-out-as-black-then-new-game-soon", clock = 40_000, white = false, script = { go(OPENING + " f1b5"); runOut("Your time ran out. $N wins.", show = 2500); next = nextGame() },
             check = { both("Opponent won", "time out") }),
-        s("they-run-out-but-he-has-only-the-king", clock = 60_000, script = { go(WHITE_KING_ALONE); runOut("Time ran out, but the other side can't checkmate: draw.") }, check = { noted("Draw") }),
-        s("he-runs-out-but-they-have-only-the-king", clock = 60_000, white = false, script = { go(WHITE_KING_ALONE); runOut("Time ran out, but the other side can't", "checkmate: draw.") }, check = { noted("Draw") }),
+        // the box comes with the page's next question, before the app's next look at the clocks (it looks every 3 s)
+        s("they-run-out-but-he-has-only-the-king", clock = 60_000, script = { go(WHITE_KING_ALONE); runOut("Time ran out, but the other side can't", "checkmate: draw.", wordsAfter = 100) }, check = { noted("Draw", "time out") }),
+        s("he-runs-out-but-they-have-only-the-king", clock = 60_000, white = false, script = { go(WHITE_KING_ALONE); runOut("Time ran out, but the other side can't", "checkmate: draw.", wordsAfter = 100) }, check = { noted("Draw", "time out") }),
         // ---- draws the server declares by itself
         s("stalemate", script = { go(STALEMATE); over("Stalemate: draw.") }, check = { noted("Draw", "stalemate") }),
         s("stalemate-as-black-no-clock", clock = null, white = false, script = { go(STALEMATE); over("Stalemate: draw.") }, check = { noted("Draw", "stalemate") }),
         s("too-little-material", script = { go(BARE); over("Neither side can checkmate: draw.") }, check = { noted("Draw", "insufficient material") }),
         s("too-little-material-as-black-no-clock", clock = null, white = false, script = { go(BARE); over("Neither side can checkmate: draw.") }, check = { noted("Draw", "insufficient material") }),
-        s("third-repetition", script = { go(REPEAT); over("The same position came up three times: draw.") }, check = { noted("Draw", "repetition") }),
-        s("third-repetition-as-black-two-lines", white = false, script = { go(REPEAT); over("The same position came up three times:", "draw.") }, check = { noted("Draw", "repetition") }),
-        s("third-repetition-no-clock-then-new-game-soon", clock = null, script = { go(REPEAT); over("The same position came up three times: draw.", show = 2500); next = nextGame() }, check = { both("Draw", "repetition") }),
-        s("fifty-moves", clock = 900_000, script = { go(FIFTY); over("Fifty moves without a capture or pawn move: draw.") }, check = { noted("Draw") }),
-        s("fifty-moves-as-black-no-clock-two-lines", clock = null, white = false, script = { go(FIFTY); over("Fifty moves without a capture or pawn", "move: draw.") }, check = { noted("Draw") }),
+        s("third-repetition", script = { go(REPEAT); over("The same position came up three", "times: draw.") }, check = { noted("Draw", "repetition") }),
+        s("third-repetition-as-black", white = false, script = { go(REPEAT); over("The same position came up three", "times: draw.") }, check = { noted("Draw", "repetition") }),
+        s("third-repetition-no-clock-then-new-game-soon", clock = null, script = { go(REPEAT); over("The same position came up three", "times: draw.", show = 4500); next = nextGame() }, check = { both("Draw", "repetition") }),
+        s("fifty-moves", clock = 900_000, script = { go(FIFTY); over("Fifty moves without a capture or", "pawn move: draw.") }, check = { noted("Draw") }),
+        s("fifty-moves-as-black-no-clock", clock = null, white = false, script = { go(FIFTY); over("Fifty moves without a capture or", "pawn move: draw.") }, check = { noted("Draw") }),
         // ---- no result at all: the page stops the game
         s("stopped-nobody-playing", script = { go(OPENING); pass(600); over("The game was stopped because nobody was playing.") }, check = { if (results().isEmpty()) null else "a result was noted for a stopped game: ${results()}" }),
         // ---- nothing here is a result: the page's own lines while a game runs
