@@ -27,5 +27,8 @@ public class Paint {
     public void setFakeBoldText(boolean b) { bold = b; }
     public float ascent() { return -0.9f * textSize; }
     public float descent() { return 0.25f * textSize; }
-    public float measureText(String t) { return t.length() * 0.55f * textSize; }
+    private float textScaleX = 1f;
+    public void setTextScaleX(float s) { textScaleX = s; }
+    public float getTextScaleX() { return textScaleX; }
+    public float measureText(String t) { return t.length() * 0.55f * textSize * textScaleX; }
 }

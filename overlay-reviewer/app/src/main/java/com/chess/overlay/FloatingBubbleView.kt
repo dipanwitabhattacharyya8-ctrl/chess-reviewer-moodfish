@@ -264,6 +264,9 @@ class FloatingBubbleView(
 
         // State label pill directly beneath the circle ("ready", "thinking", "restarting", "not running")
         val label = stateLabel()
+        // With very large text in the phone's settings the word gets narrower letters instead of being cut off.
+        stateTextPaint.textScaleX = 1f
+        stateTextPaint.textScaleX = ((w - 8f * density) / stateTextPaint.measureText(label)).coerceAtMost(1f)
         val textW = stateTextPaint.measureText(label)
         val padH = 5f * density
         val pillW = (textW + 2f * padH).coerceAtMost(w - 2f * density)
