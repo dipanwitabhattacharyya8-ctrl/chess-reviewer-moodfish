@@ -1414,7 +1414,7 @@ object Fixes {
             try { scan.invoke(v.tracker, frame, null, null, "test") } catch (_: java.lang.reflect.InvocationTargetException) {}
             pass(1000); running = false; popup = Triple("White won by resignation", "top", 1); shownAt = Sim.now; pass(12_000)
         }, check = { resultWithin(8000) })
-    )
+    ) + OwnSite.all()
 
     /** The page's status bar shows the minute; let it change now rather than inside the part that must stay still. */
     private fun Game.awayFromMinute(needMs: Long) { val toNext = 60_000 - Sim.now % 60_000; if (toNext < needMs) pass(toNext + 1500) }
