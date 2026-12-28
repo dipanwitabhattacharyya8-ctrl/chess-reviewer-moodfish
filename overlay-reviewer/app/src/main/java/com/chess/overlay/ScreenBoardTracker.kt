@@ -246,7 +246,7 @@ class ScreenBoardTracker(
     @Volatile
     private var pendingResult: ResultSighting? = null
     /** F8: results that play went on after, in this game: the same text later is not the result. */
-    private val falseResults = HashSet<String>()
+    private val falseResults = java.util.Collections.synchronizedSet(HashSet<String>())   // the text reader and the board both use it
     /** F23: results read while the clocks ran on, in this game: text that belongs to the page. It never holds the arrow back. */
     private val pageTexts: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     /** F8: a logged result was undone by a later move, so the next result replaces that Game Log entry. */
