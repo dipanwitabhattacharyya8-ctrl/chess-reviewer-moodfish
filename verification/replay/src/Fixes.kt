@@ -326,7 +326,7 @@ object Fixes {
                 }))
     }
 
-    fun all(): List<Spec> = if (System.getenv("REVIEW2") != null) reviewTwo() else if (System.getenv("SUSPECTS") != null) suspects() else listOf(
+    fun all(): List<Spec> = if (System.getenv("SUSPECTS") == "OW2") OwnSite.open() else if (System.getenv("REVIEW2") != null) reviewTwo() else if (System.getenv("SUSPECTS") != null) suspects() else listOf(
         // SC-4: the last line of a stalemate text sits where the status message is while it is first read. With the battery
         // savings on (the normal way) the still screen was then never read again, and the result was lost.
         Spec("fix-SC4-result-touching-the-status-message", 571, w = 610, h = 1328, theme = 1, userWhite = true, clockMs = null, plies = 59,
@@ -1735,7 +1735,7 @@ object Fixes {
             try { scan.invoke(v.tracker, frame, null, null, "test") } catch (_: java.lang.reflect.InvocationTargetException) {}
             pass(1000); running = false; popup = Triple("White won by resignation", "top", 1); shownAt = Sim.now; pass(12_000)
         }, check = { resultWithin(8000) })
-    )
+    ) + OwnSite.all()
 
     /** The page's status bar shows the minute; let it change now rather than inside the part that must stay still. */
     private fun Game.awayFromMinute(needMs: Long) { val toNext = 60_000 - Sim.now % 60_000; if (toNext < needMs) pass(toNext + 1500) }
