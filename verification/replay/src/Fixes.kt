@@ -2271,6 +2271,10 @@ object Fixes {
             lockPhone(); setPosition(emptyList()); myMs = 541_000; oppMs = 541_000; awayFor(60_000); startAgain(); pass(4000)
             setPosition(k + listOf("f1c4", "f8c5")); pass(3000); waitMove(); pass(400)
         }, check = { keptGame(mark) }),
+        // M423: no board anywhere on the screen. The app has to say so, or he waits for nothing.
+        s("M423", "no-board-is-said", blink = true, noBase = PLANTED, script = {
+            boardGone = true; pass(8000); known = listOf(v.get(v.tracker, "boardNotFound").toString()); boardGone = false; pass(3000); waitMove(); pass(400)
+        }, check = { if (known != listOf("true")) "nothing says that there is no board" else if (v.get(v.tracker, "boardNotFound") != false) "it still says that there is no board" else if (shownMove() == null) "no arrow" else null }),
     )
 
     private val PLANTED = "a planted mistake, new code only"
