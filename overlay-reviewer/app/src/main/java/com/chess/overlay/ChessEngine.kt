@@ -325,7 +325,7 @@ class ChessEngine(
                 val code = try { p.exitValue() } catch (_: Exception) { -1 }
                 "what=died exit_code=$code" + if (code > 128) " signal=${code - 128}" else ""
             }
-            else -> "what=hung"
+            else -> if (what == "illegal_move") "what=illegal_move" else "what=hung" // it answered, so it doesn't hang
         }
         val line = "ENGINE_ENDED $end step=[$step] at=$what engine=${playing?.name}"
         Events.add(line, sinceStep())
@@ -706,7 +706,7 @@ class ChessEngine(
                 setState(EngineState.THINKING)
                 at("thinking, ply ${movesUci.size}")
                 var goSent = false
-                val res = try {
+                var res = try {
                     synchronized(writeLock) {
                         if (shouldAbort() || isShuttingDown) {
                             // Do not start a stale go
@@ -827,6 +827,15 @@ class ChessEngine(
                     null
                 }
 
+                // FA-1: a move his piece can't make would be drawn as the arrow. That is a failed move: the next try plays.
+                if (res != null && !shouldAbort() && wouldDrawWrongArrow(movesUci, res)) {
+                    UciLogger.log("ILLEGAL_MOVE ${res.bestMoveUci} plies=${movesUci.size} attempt=$attempt")
+                    engineFailed("illegal_move")
+                    setState(EngineState.RESTARTING)
+                    destroyProcessTreeLocked()
+                    res = null
+                }
+
                 if (res != null) {
                     playing?.let { if (run.moved(it.name)) store.clearStrikes(it.name) }
                     setState(EngineState.READY)
@@ -855,6 +864,14 @@ class ChessEngine(
             setState(EngineState.NOT_RUNNING)
             null
         }
+    }
+
+    /** Only a move from a piece of the side to move: one from any other square the tracker refuses by itself. */
+    private fun wouldDrawWrongArrow(movesUci: List<String>, res: EngineResult): Boolean {
+        if (res.isNoneMove) return false
+        val now = ChessBoardState.replayMoves(movesUci) ?: return false
+        val piece = now.board[res.from] ?: return false
+        return piece.isUpperCase() == now.sideToMoveIsWhite && !ChessBoardState.isLegalMove(now, res.bestMoveUci)
     }
 
     private fun readBestMoveBlocking(r: BufferedReader): EngineResult? {

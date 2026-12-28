@@ -38,6 +38,17 @@ class ResigningEngine(seed: Long, quick: Boolean, private val plies: Int) : Engi
     }
 }
 
+/** Answers [move], which isn't legal there, the first [times] times it is asked about a position with [plies] moves; otherwise it plays. */
+class IllegalMoveEngine(seed: Long, quick: Boolean, private val plies: Int, private val move: String, private var times: Int = 1) : EngineScript {
+    private val inner = ThinkingEngine(seed, quick)
+    override fun onGo(position: String, go: String): List<Pair<Long, String>> {
+        val n = position.substringAfter("moves ", "").split(" ").count { it.isNotEmpty() }
+        val out = inner.onGo(position, go)
+        if (n != plies || times-- <= 0) return out
+        return out.dropLast(1) + (out.last().first to "bestmove $move")
+    }
+}
+
 /** In positions with [plies] moves it answers nothing at all, not even a "stop". */
 class DeafEngine(seed: Long, quick: Boolean, private val plies: Int) : EngineScript {
     private val inner = ThinkingEngine(seed, quick)

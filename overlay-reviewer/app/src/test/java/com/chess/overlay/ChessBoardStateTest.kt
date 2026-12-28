@@ -1,8 +1,10 @@
 package com.chess.overlay
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChessBoardStateTest {
@@ -24,6 +26,23 @@ class ChessBoardStateTest {
     @Test fun replayRejectsNonsense() {
         assertNull(after("e3e4")) // nothing stands on e3
         assertNotNull(after())
+    }
+
+    @Test fun legalMoves() {
+        fun legal(uci: String, vararg m: String) = ChessBoardState.isLegalMove(after(*m)!!, uci)
+        val open = arrayOf("e2e4", "e7e5", "g1f3", "b8c6")
+        assertTrue(legal("f1c4", *open)); assertTrue(legal("f3e5", *open))
+        assertFalse(legal("d1d3", *open)) // over its own pawn
+        assertFalse(legal("f1f5", *open)) // a bishop does not go straight ahead
+        assertFalse(legal("e1g1", *open)) // the bishop is still on f1
+        assertFalse(legal("e1h1", *open)) // castling written as king takes rook
+        assertTrue(legal("e1g1", *open, "f1c4", "g8f6"))
+        assertFalse(legal("d7d6", "e2e4", "d7d5", "f1b5")) // leaves the king in check
+        val pawn = arrayOf("e2e4", "a7a6", "e4e5", "d7d5")
+        assertTrue(legal("e5d6", *pawn)) // en passant
+        val last = arrayOf(*pawn, "e5d6", "g8f6", "d6c7", "e7e6")
+        assertTrue(legal("c7b8q", *last)); assertTrue(legal("c7d8n", *last))
+        assertFalse(legal("c7b8", *last)) // a promotion without its letter
     }
 
     @Test fun squareRectsCoverTheBoard() {

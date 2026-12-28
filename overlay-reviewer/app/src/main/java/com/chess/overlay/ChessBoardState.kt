@@ -483,6 +483,21 @@ object ChessBoardState {
     }
 
     /**
+     * Whether the side to move can make [uci]: its piece moves like that and its king isn't left in check. A promotion
+     * needs its letter. Never says no to a legal move; castling through an attacked square gets through.
+     */
+    fun isLegalMove(snapshot: BoardSnapshot, uci: String): Boolean {
+        if (uci.length !in 4..5) return false
+        val from = uci.substring(0, 2)
+        val to = uci.substring(2, 4)
+        if (!isValidSquareName(from) || !isValidSquareName(to)) return false
+        val white = snapshot.sideToMoveIsWhite
+        val piece = snapshot.board[from]?.takeIf { it.isUpperCase() == white } ?: return false
+        return generateCandidateMoves(snapshot.board, from, to, piece, white)
+            .any { it.uci == uci.lowercase() && !isInCheck(applyMove(snapshot.board, it), white) }
+    }
+
+    /**
      * Exact check/attack test for legal move & mate/stalemate detection.
      */
     fun isSquareAttacked(board: Map<String, Char>, targetSq: String, byWhite: Boolean): Boolean {

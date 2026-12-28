@@ -521,6 +521,21 @@ object Fixes {
             if (told != listOf("ucinewgame", "app result loss checkmate", "ucinewgame")) "the engine was told $told"
             else if (seen.any { it.contains("result loss") || it.contains("keep game") }) "the events hold the result" else null
         }),
+        // FA-1: an engine file whose engine answers once with a move that isn't legal (the queen jumps over her own pawn).
+        // The square it starts from holds a piece of his, so today's check lets it through.
+        s("FA-1", "engine-plays-an-illegal-move-once", blink = true, noBase = "2.0.0, new code only", prepare = { FakeEngine.install(it, Installed("bbbbbbb", IllegalMoveEngine(7, true, 4, "d1d3")), Installed("aaaaaaa", ThinkingEngine(7, true))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); play("b8c6"); pass(12_000)
+        }, check = {
+            val shown = shownMove()
+            when {
+                FakeEngine.trace.none { it.contains(" go ") } -> "the engine was never asked, so this shows nothing"
+                shown == "d1d3" -> "the arrow shows d1d3, which isn't legal after ${moves.joinToString(" ")}; playing ${playingNow()}; ${engineLog()}"
+                shown == null -> "no arrow 12 s after an illegal answer, though the same engine or the one before could have been asked again: status '${v.get(v.tracker, "lastGameStatus")}'"
+                shown !in pos.legalMoves() -> "the arrow shows $shown, which isn't legal"
+                trackerMoves() != moves -> "the game was lost"
+                else -> null
+            }
+        }),
         // F25: looking back at an earlier move must not teach an increment.
         s("F25", "look-back-on-my-turn", blink = true, script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(6000); play("f1c4"); pass(800); play("f8c5"); pass(600); waitMove(); pass(1500)
