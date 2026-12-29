@@ -1607,7 +1607,10 @@ class ScreenBoardTracker(
         if (lookBackTail.isNotEmpty()) {
             val live = lookBackTail.last().second
             val next = vision.inferNextBoardForSingleMove(live.board, detected, userIsWhite, moverIsWhite = live.sideToMoveIsWhite, enPassantTarget = live.enPassantTarget)
-            if (next != null && ChessBoardState.detectMove(live.board, next, moverIsWhite = live.sideToMoveIsWhite) != null) {
+            // LR4: on a page that stands still, his own move just before the look back may not have been seen twice yet.
+            if (next != null && ChessBoardState.detectMove(live.board, next, moverIsWhite = live.sideToMoveIsWhite) != null ||
+                next == null && vision.inferNextBoardForTwoMoves(live.board, detected, userIsWhite, live.sideToMoveIsWhite) != null
+            ) {
                 UciLogger.log("LOOKBACK_FORWARD restored=${lookBackTail.size} plies=${moveList.size + lookBackTail.size} (live game moved on)")
                 clockGapTainted = true
                 evaluationGeneration.incrementAndGet()

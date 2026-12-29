@@ -2123,6 +2123,11 @@ object Fixes {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6"); waitMove(); pass(400); val k = moves
             setPosition(k.dropLast(4)); pass(2500); lockPhone(); awayFor(20_000); startAgain(); pass(4000); setPosition(k); pass(3000); waitMove(6000)
         }, check = { newGameFound() }),
+        // LR4: on a page without a clock he moves, looks back at once, and the reply is there when he returns.
+        s("LR4", "looks-back-right-after-his-move", clock = null, white = false, noBase = "x", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6", "d2d3"); waitMove(); pass(300); play("f8c5"); pass(1200)
+            val k = moves; setPosition(k.dropLast(3)); pass(2100); setPosition(k); pass(100); play("c2c3"); pass(5000); waitMove(6000)
+        }, check = { newGameFound() }),
         // LR2: b4xa5 answered by c4xb3 has the colours of Nxa5 answered by c4xb3 en passant, which only a pawn's double step allows.
         s("LR2", "pair-that-looks-like-en-passant", clock = null, blink = true, noBase = "x", script = {
             pass(1000)
