@@ -1812,7 +1812,7 @@ object Fixes {
                 val m = waitMove(6000) ?: error("no arrow"); pass(300); play(m); if (ms > 0) pass(ms.toLong()); play("g5h4"); pass(5000); waitMove(6000); pass(300)
             }, check = { newGameFound() })
         } }.toTypedArray()
-    ) + attack() + planted()
+    ) + attack() + planted() + lastRead()
 
     /** Answers [answer] the first time it is asked at each ply of [plies], or dies there when [answer] is null. */
     private class FailsOnceAt(private val plies: Set<Int>, private val answer: String? = null) : EngineScript {
@@ -2092,6 +2092,29 @@ object Fixes {
     /** 42 plies of one game. */
     private val PLANTED_LINE = ("e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 d7d6 c2c3 e8g8 h2h3 c6a5 b3c2 c7c5 " +
         "d2d4 d8c7 b1d2 c5d4 c3d4 a5c6 d2b3 a6a5 c1e3 a5a4 b3d2 c8d7 a1c1 c7b7 d2f1 f8e8 f1g3 h7h6 d4d5 c6b4 c2b1 d7c8").split(" ").toTypedArray()
+
+    /** Three moves each of a game with 5 s a move, so that both clocks stand above the start; its end is never read. */
+    private fun Game.shortGameWithIncrement() {
+        pass(1000)
+        for (m in listOf("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6")) { if (pos.white == userWhite) waitMove(); pass(900); play(m) }
+        pass(1500); newGame()
+    }
+
+    /** The last read before the app is frozen. */
+    private fun lastRead(): List<Spec> = listOf(
+        // LR1: with added seconds both clocks can stand above their start, so in the next game they fall instead of rising.
+        s("LR1", "next-game-after-added-seconds-black", clock = 60_000, inc = 5000, white = false, blink = true, noBase = "x", script = {
+            shortGameWithIncrement(); pass(2100)
+            play("d2d4"); pass(900); play("d7d5"); pass(900); play("c2c4"); pass(4000); waitMove(6000)
+        }, check = { newGameFound() }),
+        s("LR1", "next-game-after-added-seconds-white-clock-runs", clock = 60_000, inc = 5000, blink = true, noBase = "x", script = {
+            shortGameWithIncrement(); pass(300); running = true; pass(8000)
+        }, check = { newGameFound() }),
+        s("LR1", "look-back-to-the-start-keeps-the-game", clock = 60_000, inc = 5000, blink = true, noBase = "x", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6"); waitMove(); val n = newGames(); markLog = log().size
+            glimpseStart(1500); pass(4000); waitMove(6000); known = listOf(keptGame(n) ?: "ok")
+        }, check = { known[0].takeIf { it != "ok" } })
+    )
 
     /** Each catches a mistake that was planted into the app and that no test noticed: verification/planted-mistakes.md. */
     private fun planted(): List<Spec> = listOf(

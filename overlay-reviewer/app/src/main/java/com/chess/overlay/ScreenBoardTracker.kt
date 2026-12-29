@@ -2328,6 +2328,11 @@ class ScreenBoardTracker(
             if ((myReset || oppReset) && myCurr >= initMs - 1_000L && oppCurr >= initMs - 1_000L) {
                 return true
             }
+            // LR1: with added seconds a clock can stand well above the start; in the next game it falls back to it.
+            val fellBack = listOfNotNull(myEstPrev, oppLastClockMs).any { it > initMs + resetDropThreshold }
+            if (fellBack && kotlin.math.abs(myCurr - initMs) <= 1_000L && kotlin.math.abs(oppCurr - initMs) <= 1_000L) {
+                return true
+            }
             val bothEqualStandard = kotlin.math.abs(myCurr - oppCurr) <= 1_000L && isStandardStartingClockMs(myCurr)
             val bothChanged = myLastClockMs != null && oppLastClockMs != null &&
                 kotlin.math.abs(myCurr - myLastClockMs) >= 2_000L &&
