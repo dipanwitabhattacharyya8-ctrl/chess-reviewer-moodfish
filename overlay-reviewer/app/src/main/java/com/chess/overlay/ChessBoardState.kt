@@ -57,7 +57,9 @@ enum class GameOutcome {
     NONE,
     WHITE_CHECKMATE,
     BLACK_CHECKMATE,
-    STALEMATE
+    STALEMATE,
+    /** Too few pieces for anybody to give mate. */
+    DEAD_DRAW
 }
 
 data class BoardSnapshot(
@@ -683,7 +685,20 @@ object ChessBoardState {
         return false
     }
 
+    /**
+     * OW-6: neither side can give mate any more, however badly the other one plays: the kings alone, one knight besides them, or
+     * only bishops that all stand on squares of one colour. The rule his website's server ends a game by (python-chess's
+     * is_insufficient_material); two knights, or bishops on both colours, are not a draw yet. Such a game can't come alive again.
+     */
+    fun hasTooFewPieces(board: Map<String, Char>): Boolean {
+        if ('K' !in board.values || 'k' !in board.values) return false
+        val others = board.filterValues { it != 'K' && it != 'k' }
+        if (others.size == 1 && others.values.first().lowercaseChar() == 'n') return true
+        return others.values.all { it.lowercaseChar() == 'b' } && others.keys.map { (it[0].code + it[1].code) % 2 }.distinct().size <= 1
+    }
+
     fun getTerminalOutcome(snapshot: BoardSnapshot): GameOutcome {
+        if (hasTooFewPieces(snapshot.board)) return GameOutcome.DEAD_DRAW
         if (hasAnyLegalMove(snapshot)) return GameOutcome.NONE
         return if (isInCheck(snapshot.board, snapshot.sideToMoveIsWhite)) {
             if (snapshot.sideToMoveIsWhite) GameOutcome.BLACK_CHECKMATE else GameOutcome.WHITE_CHECKMATE

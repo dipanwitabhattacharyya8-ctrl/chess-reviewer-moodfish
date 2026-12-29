@@ -18,6 +18,30 @@ class ChessBoardStateTest {
         assertEquals(GameOutcome.NONE, ChessBoardState.getTerminalOutcome(after("e2e4")!!))
     }
 
+    /** OW-6: too few pieces for a mate, by the rule of his website's server, whoever is to move. */
+    @Test fun tooFewPiecesIsADraw() {
+        fun outcomes(pieces: String) = listOf(true, false).map { white ->
+            val board = pieces.split(" ").associate { it.drop(1) to it[0] }
+            ChessBoardState.getTerminalOutcome(BoardSnapshot(board, white, CastlingRights(false, false, false, false), null, 60))
+        }.distinct()
+        val draw = listOf(GameOutcome.DEAD_DRAW)
+        val playOn = listOf(GameOutcome.NONE)
+        assertEquals(draw, outcomes("Kb3 kd3 bf4")) // his game of 29 December
+        assertEquals(draw, outcomes("Kb3 kd3"))
+        assertEquals(draw, outcomes("Kb3 kd3 Bf4"))
+        assertEquals(draw, outcomes("Kb3 kd3 nf4")); assertEquals(draw, outcomes("Kb3 kd3 Nf4"))
+        assertEquals(draw, outcomes("Kb3 kd3 bf4 Bh6")) // both on dark squares
+        assertEquals(draw, outcomes("Kb3 kd3 bf4 bh6 Bd8"))
+        assertEquals(draw, outcomes("Ka1 kc1 be5 bd4")) // in check too
+        assertEquals(playOn, outcomes("Kb3 kd3 bf4 Bh7")) // a dark and a light one
+        assertEquals(playOn, outcomes("Kb3 kd3 bf4 bh7")); assertEquals(playOn, outcomes("Kb3 kd3 nf4 nh7")); assertEquals(playOn, outcomes("Kb3 kd3 nf4 Nh7"))
+        assertEquals(playOn, outcomes("Kb3 kd3 bf4 Nh7")); assertEquals(playOn, outcomes("Kb3 kd3 pf4")); assertEquals(playOn, outcomes("Kb3 kd3 bf4 Pa2"))
+        assertEquals(playOn, outcomes("Kb3 kd3 rf8")); assertEquals(playOn, outcomes("Kb3 kd3 Qh8"))
+        assertFalse(ChessBoardState.hasTooFewPieces(emptyMap())) // no picture of a board is no draw
+        assertFalse(ChessBoardState.hasTooFewPieces(mapOf("b3" to 'K', "f4" to 'b')))
+        assertFalse(ChessBoardState.hasTooFewPieces(after()!!.board))
+    }
+
     @Test fun castlingEnPassantPromotion() {
         val b = after("e2e4", "a7a6", "e4e5", "d7d5", "e5d6", "g8f6", "d6c7", "e7e6", "c7b8q", "f8e7", "g1f3", "e8g8")!!.board
         assertEquals('Q', b["b8"]); assertNull(b["d5"]); assertEquals('k', b["g8"]); assertEquals('r', b["f8"])

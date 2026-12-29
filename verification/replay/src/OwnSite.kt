@@ -18,10 +18,13 @@ object OwnSite {
     const val REPEAT = "e2e4 e7e5 g1f3 b8c6 f3g1 c6b8 g1f3 b8c6 f3g1"
     /** King and knight against king. */
     const val BARE = "g2g4 b8c6 c2c3 a8b8 d2d4 c6d4 c3d4 e7e6 c1d2 d7d5 b1a3 f8a3 b2a3 c8d7 g1h3 e6e5 d4e5 d7g4 d2c3 b8a8 d1d5 g4e2 d5b7 e2f1 b7a7 f1h3 a7c7 f7f5 e5f6 d8c7 f6g7 c7c3 e1e2 c3a3 g7h8r a3a2 a1a2 a8a2 e2d3 a2f2 h8h7 f2h2 h1h2 h3f5 d3e3 f5h7 h2h7 e8d8 e3f4 g8f6 h7h8 d8c7 h8g8 f6g8"
+    /** OW-6, the end of the game he reported on 29 December: White Kb3, Black Kd3 and Bf4; Black's king has just taken the last pawn. */
+    const val DEAD = "g1f3 c7c5 a2a4 b8a6 d2d3 g7g5 f3g5 e7e6 g5f7 e8f7 b2b4 f8g7 b4c5 a6c5 c2c3 c5a4 d1a4 g7c3 b1d2 c3d2 e1d1 d2c1 a4e4 d8f6 e4b7 f6f2 a1a7 f2f1 h1f1 c1f4 b7a8 c8a6 a7d7 f7f6 d7h7 a6d3 e2d3 h8h7 a8g8 h7h2 g8e6 f6e6 d1e1 h2g2 f1f2 g2f2 e1f2 e6e5 f2e2 e5d4 e2d1 f4b8 d1c2 b8f4 c2b3 d4d3"
     /** 99 half-moves of pieces only: the server ends it here, Black could claim with any move. */
     const val FIFTY = "b1c3 g8f6 g1f3 h8g8 f3e5 f6e4 c3a4 b8c6 a4b6 e4c5 b6d5 c5e4 e5f3 g8h8 d5f4 c6b4 f3g5 a8b8 f4g6 b8a8 h1g1 h8g8 g6e5 e4d6 g1h1 g8h8 e5d3 b4c6 g5e6 d6b5 e6g5 b5d4 g5h3 c6a5 d3b4 a5c6 b4d5 d4b3 d5c3 b3a5 h3g1 a8b8 c3a4 c6e5 a4b6 a5b3 g1f3 b8a8 b6d5 e5c6 f3h4 b3a5 h4f5 c6b4 d5e3 b4d5 e3c4 d5f4 f5g3 a5c6 c4e3 a8b8 e3d5 f4h5 h1g1 c6b4 g1h1 h5f6 d5f4 b8a8 g3e4 b4c6 f4h5 c6b8 e4g5 f6g8 h1g1 g8h6 h5g3 h6f5 g3e4 f5h4 e4c3 h4f5 c3a4 f5g3 g5e4 h8g8 a4c5 g3h5 c5a6 g8h8 e4g3 h5f4 g3e4 f4d5 g1h1 d5b4 a6c5"
     /** White is left with the king alone; then White moves once more, so it is Black's clock that runs. */
     const val WHITE_KING_ALONE = "a2a3 e7e5 e2e4 f8a3 c2c4 a3b2 h2h4 b2c1 a1a6 c1d2 d1d2 b7a6 f1d3 d8h4 g1h3 h4e4 d3e2 e4g2 d2d3 g2h1 h3g1 h1g1 e1d2 g1f2 d3e4 f2e2 d2c1 e2c4 c1b2 c4e4 b2c1 e4b1 c1b1"
+    private val PLAYED_ON = "b3b4 d3d4 b4b5 d4d5 b5b6 f4e5 b6b7 d5d6".split(" ")
     const val OPENING = "e2e4 e7e5 g1f3 b8c6"
 
     private fun s(name: String, clock: Long? = 300_000, white: Boolean = true, script: Game.() -> Unit, check: Game.() -> String?) =
@@ -95,6 +98,16 @@ object OwnSite {
                 " [the app's own windows at the end: bubble ${v.call(v.service, "getBubbleScreenRect")}, message ${v.call(v.service, "getStatusPillScreenRect")}]"
         }
     }
+
+    /** Nothing on the page says that the game is over: a program that plays on, or words that are out of sight. */
+    private fun Game.silent(show: Long = 9000) { overAt = log().size; nextAt = Int.MAX_VALUE; pass(show) }
+
+    /** The board alone says it: the draw is in the Game Log once, and no arrow came from the last capture until the next game. */
+    private fun Game.dead(): String? = noted("Draw", "insufficient material")
+        ?: log().let { l -> l.subList(overAt, minOf(nextAt, l.size)) }.firstOrNull { it.startsWith("SHOW_MOVE ") }?.let { "an arrow in a dead draw: ${it.take(60)}" }
+
+    /** The Game Log holds one game, with this result. */
+    private fun Game.oneGame(want: String): String? = v.gameLog().let { if (it.startsWith(want) && !it.contains("|")) null else "Game Log: $it, wanted $want alone" }
 
     private var next: String? = null
     private fun Game.both(label: String, vararg reason: String) = noted(label, *reason) ?: next
@@ -225,6 +238,23 @@ object OwnSite {
         s("stalemate-as-black-no-clock", clock = null, white = false, script = { go(STALEMATE); over("Stalemate: draw.") }, check = { noted("Draw", "stalemate") }),
         s("too-little-material", script = { go(BARE); over("Neither side can checkmate: draw.") }, check = { noted("Draw", "insufficient material") }),
         s("too-little-material-as-black-no-clock", clock = null, white = false, script = { go(BARE); over("Neither side can checkmate: draw.") }, check = { noted("Draw", "insufficient material") }),
+        // OW-6: the same end with nothing on the page that says so. The board shows it, as it shows a mate.
+        s("dead-draw-no-words", script = { go(DEAD); silent() }, check = { dead() }),
+        s("dead-draw-no-words-no-clock", clock = null, script = { go(DEAD); silent() }, check = { dead() }),
+        s("dead-draw-no-words-as-black", white = false, script = { go(DEAD); silent() }, check = { dead() }),
+        s("dead-draw-knight-no-words", script = { go(BARE); silent() }, check = { dead() }),
+        s("dead-draw-with-words", script = { go(DEAD); over("Neither side can checkmate: draw.") }, check = { noted("Draw", "insufficient material") }),
+        // ... the page lets them play on: still one game, no arrow; then the next game is followed
+        s("dead-draw-played-on-then-new-game", script = { go(DEAD); silent(2500); for (m in PLAYED_ON) { play(m); pass(2500) }; next = nextGame() }, check = { dead() ?: next }),
+        s("dead-draw-played-on-as-black-no-clock-then-new-game", clock = null, white = false, script = { go(DEAD); silent(2500); for (m in PLAYED_ON) { play(m); pass(2500) }; next = nextGame() }, check = { dead() ?: next }),
+        // ... the last capture is taken back and the game ends another way: that result takes the draw's place
+        s("dead-draw-taken-back", clock = null, script = { go(DEAD); pass(3000); setPosition(moves.dropLast(2)); pass(4000); go("c2b2 d4d5 b2c3"); over("$N resigned. You win!") }, check = { oneGame("Moodfish won/resignation") }),
+        // ... he only holds his king over the last pawn and plays something else: the game goes on, with arrows
+        s("dead-draw-only-held", clock = null, white = false, script = {
+            go(DEAD.substringBeforeLast(" ")); arrowNow(); drag = "d4d3"; pass(3000); drag = null; pass(1500); play("d4d5"); pass(1500); play("b3c3"); arrowNow()
+            next = if (shownMove() == null) "no arrow after the king was put back" else null
+            play("d5c5"); pass(900); over("$N resigned. You win!")
+        }, check = { next ?: oneGame("Moodfish won/resignation") }),
         s("third-repetition", script = { go(REPEAT); over("The same position came up three", "times: draw.") }, check = { noted("Draw", "repetition") }),
         s("third-repetition-as-black", white = false, script = { go(REPEAT); over("The same position came up three", "times: draw.") }, check = { noted("Draw", "repetition") }),
         // the next game starts with the same moves and ends too: both results, each once

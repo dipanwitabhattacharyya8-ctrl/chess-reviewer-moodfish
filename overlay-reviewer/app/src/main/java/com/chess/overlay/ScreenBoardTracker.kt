@@ -153,7 +153,7 @@ class ScreenBoardTracker(
     /** FB-5: the page's text hasn't said how this game ended since Moodfish resigned. */
     @Volatile
     private var resignationNotOnPage = false
-    /** The board itself shows checkmate or stalemate: the only end that no later picture can undo (F2). */
+    /** The board itself shows checkmate, stalemate or too few pieces: the only end that no later picture can undo (F2). */
     @Volatile
     private var gameEndedOnBoard = false
     @Volatile
@@ -935,6 +935,7 @@ class ScreenBoardTracker(
                 Triple(res, "checkmate", "Game over: $res (checkmate)")
             }
             GameOutcome.STALEMATE -> Triple("Draw", "stalemate", "Game over: Draw (stalemate)")
+            GameOutcome.DEAD_DRAW -> Triple("Draw", "insufficient material", "Game over: Draw (too few pieces for mate)")
             GameOutcome.NONE -> return false
         }
 
@@ -1651,7 +1652,7 @@ class ScreenBoardTracker(
                 moveList.removeAt(moveList.lastIndex)
                 currentSnapshot = before
                 if (gameEndedOnBoard) {
-                    // The held piece gave mate or stalemate there: the game never ended. As after a takeback (G9).
+                    // The held piece gave mate, stalemate or too few pieces there: the game never ended. As after a takeback (G9).
                     gameOver = false
                     gameEndedOnBoard = false
                     if (resultLoggedForCurrentGame) {
