@@ -203,9 +203,10 @@ On the PC: unit tests, all replay sets, both battery ways, the engine's suite, `
   Done 29 December on the OnePlus with the final app (`c74987b`) and engine file (`932357d`): 263 games, 4,684 moves in six hours, no death, no missed move, app 206 to 209 MB, engine 1,157 to 1,163 MB. One think of 55 s passed two thirds of the app's limit, a mark that no longer matters since R5's repair. Battery, unplugged, six rounds of 8 minutes: with the savings the app computes 23 % less and the whole phone draws 278 instead of 308 mA (9.5 % less).
 
 ### Step 8. Freeze
-- [ ] App: `app/last` into `main`, tag `v2.0.0`. Engine: `app/last` into `engine`, so the PC gets it too (its own update tests it first).
+- [x] App: `app/last` into `main`, tag `v2.0.0`. Engine: `app/last` into `engine`, so the PC gets it too (its own update tests it first).
   29 December, 21:50: the finished app is on GitHub as `app/last` (code c74987b, papers after it), the repo stays private. Built once more from it: byte for byte the app on the OnePlus. `engine` (932357d) contains the engine's `app/last` since 28 December. `main` and the tag `v2.0.0` come together with the Xiaomi, on his word: he wants every box filled before 2.0.
   29 December, 22:27: his report from the Xiaomi (app 1.6.0): a game ended with king and bishop against king, and the arrows went on. 2.0.0 knew this draw only from the page's words. Repaired as OW-6 (`eb189b3`, `155ba80`, `9a50e60`): the board alone ends such a game, by the rule his website's server uses. Fourteen games in `OwnSite.kt` (six fail without the repair, a seventh with only its first part), seventeen positions compared with python-chess; two rounds with a second reader, who found a way back into a drawn game that is played on. Played on the OnePlus with and without clocks. The released file is now 532,702,219 bytes, SHA-256 `cc32336e…`.
+  30 December, 04:35: done on his word (phone connected, "installed", 04:29): `main` moved forward to this commit, tag `v2.0.0` on it, the repo stays private.
 - [x] The engine repo's default branch on GitHub becomes `engine` (today it is `main`, from 11 December, 268,000 lines behind, and a new session would start there). `main` itself stays untouched.
   Done 28 December, still private; `main` untouched.
 - [x] **A stranger can do it:** a sub-agent that gets only the sentence "Make a new engine file for my Moodfish app, GitHub repo moodfish" and an empty folder ends with a file that installs. If it had to ask or guess, repair the guide and the tool, not the sub-agent.
@@ -214,10 +215,11 @@ On the PC: unit tests, all replay sets, both battery ways, the engine's suite, `
   Done 29 December, 21:48: 3.5 GB, made by `bin/backup` of the console folder. Built from this folder alone, with no network and the home folder hidden: 1,053 files in the app, every one the same as in the released one. A copy on the Wyse (`~/Moodfish-app-2.0.0`, only its owner can read it), every file checked there by its sum. The three files in `Download/Moodfish` on the OnePlus, the same sums; on the Xiaomi when it is plugged in.
 - [x] `FROZEN.md` in the app repo, one page: what the app does, sections 4 and 5 by reference, what only a new app could change (section 7), how to build and test it again. `memory/STATE.md` in ten lines.
   Done 28 December.
-- [ ] Both phones on 2.0.0, clean, `background_phones` back as it was, nothing left running.
+- [x] Both phones on 2.0.0, clean, `background_phones` back as it was, nothing left running.
   29 December, 21:47: the OnePlus has 2.0.0 (the released file), test files and test settings are gone, nothing runs. `background_phones` stays empty: engine files are put in by hand now, with "Update engine". The Xiaomi waits for his word.
-- [ ] Last message to the user, five plain sentences: what is different, how he updates the engine from now on, what to do on a new phone; and one sentence for T3 (the app is frozen, engine files are made with `tools/make_engine_file.py`).
-
+  30 December, 04:30: the Xiaomi has the released file too (update over the old one; data, brain and permissions as before; the file on the phone has the released sum), and the three files lie in its `Download/Moodfish` with the right sums. No game was played on it by us. The test page on the PC is stopped.
+- [x] Last message to the user, five plain sentences: what is different, how he updates the engine from now on, what to do on a new phone; and one sentence for T3 (the app is frozen, engine files are made with `tools/make_engine_file.py`).
+  30 December, 04:35: sent, with the one switch left for him on the Xiaomi and the three taps for the engine file.
 ## 7. After the freeze
 **By an engine file:** strength, style, thinking times, moods, resigning, openings, new settings and their texts, a new Allie, Stockfish or Python; a new brain (as a brain file).
 **Only by a new app:** reading the board, clocks and results; the arrow and the bubble; permissions; the AI chip; Android itself breaking something.
