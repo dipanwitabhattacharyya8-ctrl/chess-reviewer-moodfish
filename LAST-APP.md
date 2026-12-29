@@ -199,7 +199,8 @@ On the PC: unit tests, all replay sets, both battery ways, the engine's suite, `
   Done 28 December: five games with names, nothing found.
 - [x] After a restart of the phone: the installed engine plays, the settings are there, `settings_enable_monitor_phantom_procs` is still false.
   Done 29 December, 0:11, on the OnePlus with the final app (`f24bc47`) and the engine file of `932357d`: the phone was back after 21 s; app, engine file, brain, nine settings and all permissions as before, the watch on helper processes still off; then three moves shown and answered.
-- [ ] Endurance: 6 hours of games in a row on the OnePlus: no death, no missed move, memory not growing. Then `battery_run.py`, savings on against off, so the saving is known at last.
+- [x] Endurance: 6 hours of games in a row on the OnePlus: no death, no missed move, memory not growing. Then `battery_run.py`, savings on against off, so the saving is known at last.
+  Done 29 December on the OnePlus with the final app (`c74987b`) and engine file (`932357d`): 263 games, 4,684 moves in six hours, no death, no missed move, app 206 to 209 MB, engine 1,157 to 1,163 MB. One think of 55 s passed two thirds of the app's limit, a mark that no longer matters since R5's repair. Battery, unplugged, six rounds of 8 minutes: with the savings the app computes 23 % less and the whole phone draws 278 instead of 308 mA (9.5 % less).
 
 ### Step 8. Freeze
 - [ ] App: `app/last` into `main`, tag `v2.0.0`. Engine: `app/last` into `engine`, so the PC gets it too (its own update tests it first).
