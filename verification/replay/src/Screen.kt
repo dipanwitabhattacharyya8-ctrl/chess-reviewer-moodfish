@@ -46,6 +46,8 @@ class FakeOcr : com.google.mlkit.vision.text.TextRecognizer {
     /** For recorded games: answers by the CRC of the picture. */
     var recorded: Map<Long, Text>? = null
     val unknown = mutableListOf<String>()
+    /** So many of the next reads of a whole screen fail. */
+    var failures = 0
     /** Every picture sent to be read. */
     val seen = mutableListOf<Picture>()
 
@@ -56,6 +58,7 @@ class FakeOcr : com.google.mlkit.vision.text.TextRecognizer {
         if (b.height > b.width) fullCalls++
         val crc = bitmapCrc(b)
         seen.add(Picture(b, crc))
+        if (failures > 0 && b.height > b.width) { failures--; return com.google.android.gms.tasks.Task(null, RuntimeException("test"), delayMs) }
         val rec = recorded
         if (rec != null) {
             val t = rec[crc]

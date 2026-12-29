@@ -1812,7 +1812,7 @@ object Fixes {
                 val m = waitMove(6000) ?: error("no arrow"); pass(300); play(m); if (ms > 0) pass(ms.toLong()); play("g5h4"); pass(5000); waitMove(6000); pass(300)
             }, check = { newGameFound() })
         } }.toTypedArray()
-    ) + attack()
+    ) + attack() + planted()
 
     /** Answers [answer] the first time it is asked at each ply of [plies], or dies there when [answer] is null. */
     private class FailsOnceAt(private val plies: Set<Int>, private val answer: String? = null) : EngineScript {
@@ -2088,6 +2088,222 @@ object Fixes {
             pass(1000); running = false; popup = Triple("White won by resignation", "top", 1); shownAt = Sim.now; pass(12_000)
         }, check = { resultWithin(8000) })
     ) + OwnSite.all()
+
+    /** 42 plies of one game. */
+    private val PLANTED_LINE = ("e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 d7d6 c2c3 e8g8 h2h3 c6a5 b3c2 c7c5 " +
+        "d2d4 d8c7 b1d2 c5d4 c3d4 a5c6 d2b3 a6a5 c1e3 a5a4 b3d2 c8d7 a1c1 c7b7 d2f1 f8e8 f1g3 h7h6 d4d5 c6b4 c2b1 d7c8").split(" ").toTypedArray()
+
+    /** Each catches a mistake that was planted into the app and that no test noticed: verification/planted-mistakes.md. */
+    private fun planted(): List<Spec> = listOf(
+        // M009: an engine that failed now and then over weeks must not be put aside, so 20 good moves in a row clear its strikes.
+        s("M009", "good-moves-clear-the-strikes", blink = true, noBase = PLANTED, prepare = {
+            FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true))); File(it, "engine/1-bbbbbbb-000000/strikes").writeText("2")
+        }, script = { pass(1000); line(*PLANTED_LINE); waitMove(); pass(400) }, check = {
+            if (playingNow() != "1-bbbbbbb-000000") "another engine plays: ${engineLog()}"
+            else if (File(v.filesDir, "engine/1-bbbbbbb-000000/strikes").exists()) "its strikes are still there after 21 good moves" else null
+        }),
+        // M019: the engine has to be asked whether it is ready before every new search.
+        s("M019", "isready-between-two-searches", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(400)
+        }, check = {
+            val said = FakeEngine.trace.map { it.substringAfter(' ').substringBefore(' ') }.filter { it == "go" || it == "isready" }
+            if (said.count { it == "go" } < 4) "only $said" else if (said.zipWithNext().any { it == "go" to "go" }) "two searches without an isready between them: $said" else null
+        }),
+        // M020: twice the board is out of sight for a move of his and the reply. How long each thought isn't known then.
+        s("M020", "no-increment-from-turns-out-of-sight", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)
+            for ((mine, his) in listOf("f1c4" to "f8c5", "d2d3" to "d7d6", "c2c3" to "a7a6")) {
+                boardGone = true; pass(3000); play(mine); pass(4000); play(his); pass(500); boardGone = false; pass(1500); waitMove(); pass(400)
+            }
+            play("b1d2"); pass(900); play("h7h6"); pass(900); waitMove(); pass(400)
+        }, check = { falseIncrement() ?: newGameFound() }),
+        // M039: words like a result stand on the page while his clock runs on; the other clock stands still, as it does in any turn.
+        s("M039", "result-text-while-one-clock-runs", noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); popup = Triple("White won by resignation", "top", 1); pass(9000); popup = null
+            line("g1f3", "b8c6"); waitMove(); pass(400)
+        }, check = { falseResult() }),
+        // M049: `info string resign` may give a reason.
+        s("M049", "resignation-with-a-reason", blink = true, noBase = PLANTED, engine = { seed, quick -> object : EngineScript {
+            private val inner = ResigningEngine(seed, quick, 4)
+            override fun onGo(position: String, go: String) = inner.onGo(position, go).map { (at, l) -> at to if (l == "info string resign") "$l the game is lost" else l }
+        } }, script = { pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400) }, check = {
+            if (log().none { it.startsWith("RESIGN_SHOWN ") }) "the resignation was not shown: ${v.gameLog()}" else null
+        }),
+        // M061: by the starting time a new game is told from this one, so a lock must not make a later reading the start.
+        s("M061", "starting-time-after-a-lock", noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(20_000); lockPhone(); awayFor(30_000); startAgain(); pass(3000); waitMove(); pass(400)
+        }, check = { newGameFound() ?: v.get(v.tracker, "clockInitialMs").let { if (it == 600_000L) null else "a 10-minute game counts as one of $it ms after the lock" } }),
+        // M068: in a 10-minute game both clocks pass 5:00 together, just as he looks at the start position for a moment.
+        s("M068", "start-looked-at-with-both-clocks-at-5-minutes", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3"); pass(900); myMs = 301_500; oppMs = 306_000; play("b8c6"); waitMove(); play("f1c4")
+            while (left(false) > 300_900) tick(); oppMs = left(false)
+            markNow(); glimpseStart(); pass(1000); line("f8c5"); waitMove(); pass(400)
+        }, check = { keptGame(mark) ?: if (log().drop(markLog).none { it.startsWith("STARTPOS_IGNORED_CLOCKS my=300000 opp=300000 ") }) "the clocks were not what this test needs" else null }),
+        // M075: words like a result flash by once. When the next game starts, they must not end the one before.
+        s("M075", "result-text-flashes-by-then-a-new-game", clock = null, blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); popup = Triple("White won by resignation", "top", 1)
+            var n = 0; while (log().none { it.startsWith("RESULT_SEEN_ONCE ") } && n++ < 40) tick()
+            popup = null; if (n > 40) error("the text was not read"); pass(9000); newGame(); pass(8000); waitMove(); pass(400)
+        }, check = { if (v.gameLog().isNotEmpty()) "Game Log: ${v.gameLog()}" else newGameFound() }),
+        // M080: he moves while the board is out of sight, and it comes back before the reply. The app sees his move seconds late.
+        s("M080", "no-increment-from-moves-seen-late", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)
+            for ((mine, his) in listOf("f1c4" to "f8c5", "d2d3" to "d7d6", "c2c3" to "a7a6")) {
+                boardGone = true; pass(800); play(mine); pass(5000); boardGone = false; pass(1200); play(his); pass(900); waitMove(); pass(400)
+            }
+            play("b1d2"); pass(900); play("h7h6"); pass(900); waitMove(); pass(400)
+        }, check = { falseIncrement() ?: newGameFound() }),
+        // M090: both knights go out and back, so the game stands at the start position again, and goes on.
+        s("M090", "knights-out-and-back-then-on", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("g1f3", "g8f6"); pass(4000); line("f3g1", "f6g8"); pass(1000); if (waitMove() == null) error("no arrow at the repeated start position"); line("e2e4", "e7e5"); waitMove(); pass(400)
+        }, check = { newGameFound() ?: if (newGames() > 1) "a new game was started from the repeated start position" else null }),
+        // M096: an engine says what it remembers as it starts, and then its start fails. The next one still gets what was kept before.
+        s("M096", "kept-mood-survives-a-failed-start", noBase = PLANTED, prepare = {
+            FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true), names = "ccccccc", keepBeforeUciok = true), Installed("aaaaaaa", ThinkingEngine(7, true)))
+        }, script = {
+            pass(1000); val e = newEngine(); v.set(e, "keep", "the old mood")
+            if (callSuspend(e, "startEngine", v.get(v.tracker, "activeConfig")) != true) error("no engine started: ${engineLog()}")
+        }, check = { if (keepsTold().lastOrNull() == "app restore the old mood") null else "the engine that took over was given ${keepsTold()}" }),
+        // M098: his flag has fallen when the clocks of his turn are read: the game is over, and no arrow may follow.
+        s("M098", "flag-fallen-as-his-turn-begins", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(3000); myMs = 0; markLog = log().size; play("b8c6"); pass(6000)
+        }, check = {
+            val shown = log().drop(markLog).firstOrNull { it.startsWith("SHOW_MOVE ") }
+            if (!v.gameLog().startsWith("Opponent won/time out")) "Game Log: ${v.gameLog()}" else if (shown != null || shownMove() != null) "an arrow after the loss on time: $shown" else null
+        }),
+        // M112: the overlay is stopped, and its engine must not think on.
+        s("M112", "the-engine-ends-with-the-overlay", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); launched = SimProcessBuilder.last; lockPhone()
+            val end = System.nanoTime() + 5_000_000_000; while (launched!!.isAlive && System.nanoTime() < end) Thread.sleep(20) // its shutdown has a thread of its own
+        }, check = { if (launched!!.isAlive) "the engine still runs after the overlay's end" else null }),
+        // M134: without clocks, a board with one or two moves on it shows for a moment in mid-game. Only after a start position is that a new game.
+        s("M134", "another-opening-glimpsed-without-clocks", clock = null, blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(400); markNow()
+            val k = moves; setPosition(listOf("d2d4", "d7d5")); pass(1200); setPosition(k); pass(2000); line("d2d3", "d7d6"); waitMove(); pass(400)
+        }, check = { keptGame(mark) }),
+        // M149: the board changes at the very last look before the search is sent. Nothing was asked, so nothing may be waited for.
+        s("M149", "board-changes-as-the-search-is-sent", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(900)
+            val e = v.get(v.tracker, "engine")!!; var looks = 0
+            callSuspend(e, "searchMove", listOf("e2e4", "e7e5"), v.get(v.tracker, "activeConfig"), null, 30_000L, { ++looks >= 5 })
+            if (looks != 5) error("the search looked $looks times whether the board changed, this test needs 5")
+            pass(500); play("b8c6"); pass(900); waitMove(); pass(400)
+        }, check = { events().firstOrNull { it.startsWith("ENGINE_ENDED") } ?: newGameFound() }),
+        // M150: the opponent's clock reads 0:00, but the game goes on. What it really ends with takes the place of that win on time.
+        s("M150", "their-clock-misread-as-zero", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); play("g1f3"); pass(900); val his = left(false); running = false; oppMs = 0
+            var n = 0; while (log().none { it.startsWith("CLOCK_ZERO_TIMEOUT side=OPP") } && n++ < 60) tick()
+            if (n > 60) error("0:00 was not read"); oppMs = his; running = true; pass(600); play("b8c6"); pass(900); waitMove(); pass(400)
+            newGameFound()?.let { error(it) }; running = false; popup = Triple("Black won by resignation", "top", 1); pass(8000)
+        }, check = { val g = v.gameLog(); if (g.startsWith("Opponent won/resignation") && !g.contains("|")) null else "Game Log: $g" }),
+        // M160: words like a result stood there while the clocks ran, so they belong to the page, also when the next game starts.
+        s("M160", "text-of-the-page-then-a-new-game", noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); popup = Triple("White won by resignation", "top", 1); pass(8000)
+            if (log().none { it.startsWith("RESULT_TEXT_ON_PAGE ") }) error("the text was not taken for the page's"); newGame(); pass(8000); waitMove(); pass(400)
+        }, check = { if (v.gameLog().isNotEmpty()) "Game Log: ${v.gameLog()}" else newGameFound() }),
+        // M176: a line that one of the app's own windows only touches is half hidden. What it says is looked at again, not believed.
+        s("M176", "half-hidden-result", clock = null, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); popup = Triple("White won by resignation", "top", 1); pass(300)
+            val picture = android.graphics.Bitmap.createBitmap(spec.w, spec.h, android.graphics.Bitmap.Config.ARGB_8888).apply { setPixels(page.px, 0, spec.w, 0, 0, spec.w, spec.h) }
+            val at = FakeOcr.read(picture).textBlocks.flatMap { it.lines }.first { it.text.startsWith("White won") }.boundingBox!!
+            val reader = v.get(v.tracker, "resultReader")!!
+            fun read(window: android.graphics.Rect) = "${callSuspend(reader, "scanFullScreen", picture, listOf(window), true, false) != null} ${v.get(reader, "lastReadFailed")}"
+            known = listOf(read(android.graphics.Rect(0, 0, 1, 1)), read(android.graphics.Rect(at.left, at.bottom - 4, at.right, at.bottom + 40)))
+        }, check = { if (known == listOf("true false", "false true")) null else "found and failed, in the open and half hidden: $known" }),
+        // M182: the text reader fails just as the result appears on a still page. The picture has to be read again.
+        s("M182", "text-read-fails-as-the-result-appears", clock = null, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3"); pass(6000); v.ocr.failures = 1; popup = Triple("White won by resignation", "top", 1); shownAt = Sim.now; pass(15_000)
+            if (v.ocr.failures > 0) error("no read of the text failed")
+        }, check = { resultWithin(12_000) }),
+        // M183: two short looks at a start position, far apart, are not one long one.
+        s("M183", "two-glimpses-of-a-start-position-without-clocks", clock = null, blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"); waitMove(); pass(400); markNow()
+            glimpseStart(); pass(6000); glimpseStart(); waitMove(); pass(400)
+        }, check = { if (log().count { it.startsWith("STARTPOS_HOLDING_NO_CLOCK ") } != 2) "the start position was not held back twice" else keptGame(mark) }),
+        // M239: something covers the board for a second, again and again. Each time the game is there afterwards.
+        s("M239", "short-disturbances-do-not-add-up", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); markNow(); val k = moves
+            repeat(8) { setPosition(listOf("d2d4", "d7d5", "c2c4", "e7e6", "b1c3", "g8f6")); pass(1000); setPosition(k); pass(1500) }
+            waitMove(); pass(400)
+        }, check = { log().drop(markLog).firstOrNull { it.startsWith("NEEDS_NEW_GAME ") } ?: if (log().drop(markLog).none { it.startsWith("TRANSIENT_DIFF ") }) "the disturbances were not noticed" else keptGame(mark) }),
+        // M240: Moodfish resigned, he was away, and the game went on to another end: one game in the list, with that end.
+        s("M240", "resigned-then-away-then-another-end", noBase = PLANTED, blink = true, engine = { seed, quick -> ResigningEngine(seed, quick, 4) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)
+            if (!log().any { it.startsWith("RESIGN_SHOWN ") }) error("Moodfish did not resign")
+            running = false; elsewhere(40_000); pass(3000); running = true; line("f1c4", "f8c5"); waitMove(); pass(400)
+            running = false; popup = Triple("White won by checkmate", "top", 1); pass(8000)
+        }, check = { val g = v.gameLog(); if (g.startsWith("Moodfish won/checkmate") && !g.contains("|")) null else "Game Log: $g" }),
+        // M246: his capture and the recapture come as one picture, and the recapture is taken back. It is still the opponent's turn then.
+        s("M246", "pair-of-moves-then-one-taken-back", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "d7d5"); waitMove(); pass(400); play("e4d5"); play("d8d5"); pass(1500); waitMove(); pass(400)
+            setPosition(moves.dropLast(1)); pass(6000); shownMove()?.let { error("the arrow $it is shown on the opponent's turn") }
+            play("g8f6"); pass(900); waitMove(); pass(400)
+        }, check = { newGameFound() }),
+        // M255: the overlay starts while he looks at the first move of a long game. One clock near a usual starting time is not enough.
+        s("M255", "opening-position-with-clocks-of-another-long-game", white = false, blink = true, noBase = PLANTED, script = {
+            myMs = 315_000; oppMs = 322_000; setPosition(listOf("e2e4")); running = true; pass(6000)
+        }, check = { if (newGames() != 0 || shownMove() != null) "a game was started although the clocks are those of a long game" else null }),
+        // M287: with another brain the AI chip isn't wanted any more: the next game needs an engine that is started anew.
+        s("M287", "other-brain-then-a-new-game", noBase = PLANTED, blink = true, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400)
+            v.set(v.get(v.tracker, "engine")!!, "startedForChip", true)
+            markNow(); newGame(); pass(4000); waitMove(); pass(400)
+        }, check = { if (log().drop(markLog).none { it.startsWith("LAUNCH ") }) "the engine of the old brain goes on" else if (shownMove() == null) "no arrow" else null }),
+        // M329: the app has lost sight of the game and Android ends the overlay. The next start still knows the unfinished game.
+        s("M329", "locked-while-it-needs-a-new-game", noBase = PLANTED, blink = true, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); val k = moves
+            setPosition(k + listOf("f1c4", "f8c5", "d2d3")); pass(14000)
+            if (log().none { it.startsWith("NEEDS_NEW_GAME ") }) error("the game was not lost")
+            lockPhone(); setPosition(k); awayFor(60_000); startAgain(); pass(3000); waitMove(); pass(400); line("f1c4", "f8c5"); waitMove(); pass(400)
+        }, check = { newGameFound() }),
+        // M362: Moodfish resigned, he looks at the start position for a while without a clock, and then plays on.
+        s("M362", "resigned-then-a-long-look-at-the-start-then-on", clock = null, blink = true, noBase = PLANTED, engine = { seed, quick -> ResigningEngine(seed, quick, 4) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); val k = moves
+            if (log().none { it.startsWith("RESIGN_SHOWN ") }) error("Moodfish did not resign")
+            setPosition(emptyList()); pass(9000); setPosition(k); pass(3000); play("f1c4"); pass(900); play("f8c5"); pass(900); waitMove(); pass(400)
+        }, check = { if (newGames() != 2) "the start position was not taken for a new game" else newGameFound() }),
+        // M367: a game ends with mate on the board. In the next one a wrong result is read, and play goes on.
+        s("M367", "mate-then-a-game-with-a-wrong-result", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("f2f3", "e7e5", "g2g4", "d8h4"); pass(5000); newGame(); pass(4000); line("e2e4", "e7e5")
+            running = false; popup = Triple("White won by resignation", "top", 1); pass(4000); popup = null; running = true
+            if (log().count { it.startsWith("GAME_LOG_ADDED ") } != 2) error("the result was not read")
+            line("g1f3", "b8c6"); waitMove(); pass(400)
+        }, check = { if (v.get(v.tracker, "gameOver") == true) "the game still counts as over after play went on" else newGameFound() }),
+        // M380: his own time runs out. The game is over then.
+        s("M380", "his-own-time-runs-out", clock = 60_000, blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); myMs = 4_000; running = true; pass(6000); running = false; pass(5000)
+        }, check = { val g = v.gameLog(); if (!g.startsWith("Opponent won/time out") || g.contains("|")) "Game Log: $g" else if (v.get(v.tracker, "gameOver") != true) "the game doesn't count as over" else null }),
+        // M402: an unfinished game, a new one, and that one is lost from sight for a while. The engine is not told to go back.
+        s("M402", "second-game-out-of-sight-is-not-the-first", blink = true, noBase = PLANTED, prepare = { FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true))) }, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400)
+            newGame(); pass(7000); line("d2d4", "d7d5", "c2c4", "e7e6"); waitMove(); pass(400); val k = moves; mark = appLines().size
+            setPosition(k + listOf("b1c3", "g8f6", "c1g5")); pass(14000)
+            if (log().none { it.startsWith("NEEDS_NEW_GAME ") }) error("the game was not lost")
+            setPosition(k); pass(3000); line("b1c3", "g8f6"); waitMove(); pass(400)
+        }, check = { newGameFound() ?: appLines().drop(mark).let { if (it.any { l -> l == "app resumed" }) "the engine was told $it" else null } }),
+        // M403: an engine that doesn't listen to `quit` is killed, or it would go on using the phone's processor.
+        s("M403", "engine-that-stays-after-quit-is-killed", blink = true, noBase = PLANTED, prepare = { FakeEngine.install(it, Installed("bbbbbbb", ThinkingEngine(7, true), staysAfterQuit = true)) }, script = {
+            pass(1000); line("e2e4", "e7e5"); waitMove(); pass(400); launched = SimProcessBuilder.last; lockPhone()
+            val end = System.nanoTime() + 5_000_000_000; while (launched!!.isAlive && System.nanoTime() < end) Thread.sleep(20) // its shutdown has a thread of its own
+        }, check = { if (launched!!.isAlive) "the engine still runs after the overlay's end" else null }),
+        // M405: Android ended the overlay, and at its next start he looks at the start position of the same game first.
+        s("M405", "started-again-on-a-look-at-the-start", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); running = false; val k = moves; markNow()
+            lockPhone(); setPosition(emptyList()); awayFor(60_000); startAgain(); pass(4000); setPosition(k); pass(3000); waitMove(); pass(400)
+        }, check = { keptGame(mark) }),
+        // M387: the same after some moves that nobody saw, with both clocks at 9:01. Equal clocks alone are no new game.
+        s("M387", "started-again-on-a-look-at-the-start-with-equal-clocks", blink = true, noBase = PLANTED, script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6"); waitMove(); pass(400); running = false; val k = moves; markNow()
+            lockPhone(); setPosition(emptyList()); myMs = 541_000; oppMs = 541_000; awayFor(60_000); startAgain(); pass(4000)
+            setPosition(k + listOf("f1c4", "f8c5")); pass(3000); waitMove(); pass(400)
+        }, check = { keptGame(mark) }),
+        // M423: no board anywhere on the screen. The app has to say so, or he waits for nothing.
+        s("M423", "no-board-is-said", blink = true, noBase = PLANTED, script = {
+            boardGone = true; pass(8000); known = listOf(v.get(v.tracker, "boardNotFound").toString()); boardGone = false; pass(3000); waitMove(); pass(400)
+        }, check = { if (known != listOf("true")) "nothing says that there is no board" else if (v.get(v.tracker, "boardNotFound") != false) "it still says that there is no board" else if (shownMove() == null) "no arrow" else null }),
+    )
+
+    private val PLANTED = "a planted mistake, new code only"
 
     /** The page's status bar shows the minute; let it change now rather than inside the part that must stay still. */
     private fun Game.awayFromMinute(needMs: Long) { val toNext = 60_000 - Sim.now % 60_000; if (toNext < needMs) pass(toNext + 1500) }
