@@ -913,13 +913,18 @@ class ScreenBoardTracker(
         return true
     }
 
+    /**
+     * OW-6: a new queen that was read as a knight or a bishop must not end a won game: after such a promotion the board alone makes
+     * no dead draw, only the page's words do.
+     */
+    private fun newMinorPiece() = moveList.any { it.length == 5 && it[4] in "nb" }
+
     /** OW-6: they played on after a dead draw, and this position from before is as dead: the game stays over. */
-    private fun staysOver(earlier: BoardSnapshot) = gameEndedOnBoard && ChessBoardState.hasTooFewPieces(earlier.board)
+    private fun staysOver(earlier: BoardSnapshot) = gameEndedOnBoard && ChessBoardState.hasTooFewPieces(earlier.board) && !newMinorPiece()
 
     private fun checkAndHandleTerminal(snapshot: BoardSnapshot): Boolean {
         var outcome = ChessBoardState.getTerminalOutcome(snapshot)
-        // OW-6: a new queen that was read as a knight or a bishop must not end a won game: after such a promotion only the page says "draw".
-        if (outcome == GameOutcome.DEAD_DRAW && moveList.any { it.length == 5 && it[4] in "nb" }) {
+        if (outcome == GameOutcome.DEAD_DRAW && newMinorPiece()) {
             outcome = if (ChessBoardState.hasAnyLegalMove(snapshot)) GameOutcome.NONE else GameOutcome.STALEMATE
         }
         if (outcome == GameOutcome.NONE) return false
@@ -2701,12 +2706,7 @@ class ScreenBoardTracker(
             }
 
             if (result.isNoneMove) {
-                val outcome = ChessBoardState.getTerminalOutcome(snapshot)
-                if (outcome != GameOutcome.NONE) {
-                    checkAndHandleTerminal(snapshot)
-                } else {
-                    markNeedsNewGame("Engine returned ${result.bestMoveUci} on non-terminal position")
-                }
+                if (!checkAndHandleTerminal(snapshot)) markNeedsNewGame("Engine returned ${result.bestMoveUci} on non-terminal position")
                 return@launch
             }
 
