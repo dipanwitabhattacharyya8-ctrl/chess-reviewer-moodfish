@@ -2113,7 +2113,13 @@ object Fixes {
         s("LR1", "look-back-to-the-start-keeps-the-game", clock = 60_000, inc = 5000, blink = true, noBase = "x", script = {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6"); waitMove(); val n = newGames(); markLog = log().size
             glimpseStart(1500); pass(4000); waitMove(6000); known = listOf(keptGame(n) ?: "ok")
-        }, check = { known[0].takeIf { it != "ok" } })
+        }, check = { known[0].takeIf { it != "ok" } }),
+        // LR2: b4xa5 answered by c4xb3 has the colours of Nxa5 answered by c4xb3 en passant, which only a pawn's double step allows.
+        s("LR2", "pair-that-looks-like-en-passant", clock = null, blink = true, noBase = "x", script = {
+            pass(1000)
+            line(*"g1f3 c7c5 f3d4 c5c4 b2b4 a7a5 d4b3 h7h6".split(" ").toTypedArray())
+            waitMove(); pass(400); play("b4a5"); pass(100); play("c4b3"); pass(3000); waitMove(6000)
+        }, check = { newGameFound() })
     )
 
     /** Each catches a mistake that was planted into the app and that no test noticed: verification/planted-mistakes.md. */

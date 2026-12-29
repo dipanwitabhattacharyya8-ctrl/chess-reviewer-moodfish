@@ -555,7 +555,9 @@ class BoardVisionEngine {
                 val midBoard = ChessBoardState.applyMove(prevBoard, firstMove)
                 if (ChessBoardState.detectMove(prevBoard, midBoard, firstMoverIsWhite) == null) continue
 
-                val finalBoard = inferNextBoardForSingleMove(midBoard, detected, userIsWhite, !firstMoverIsWhite)
+                // LR2: only a pawn's double step can be answered en passant ("-": by no square).
+                val passed = ChessBoardState.enPassantTargetAfter(firstMove) ?: "-"
+                val finalBoard = inferNextBoardForSingleMove(midBoard, detected, userIsWhite, !firstMoverIsWhite, passed)
                 if (finalBoard != null) {
                     val secondMove = ChessBoardState.detectMove(midBoard, finalBoard, !firstMoverIsWhite)
                     if (secondMove != null) {
