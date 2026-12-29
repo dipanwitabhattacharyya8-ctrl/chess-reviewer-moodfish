@@ -2114,6 +2114,15 @@ object Fixes {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6"); waitMove(); val n = newGames(); markLog = log().size
             glimpseStart(1500); pass(4000); waitMove(6000); known = listOf(keptGame(n) ?: "ok")
         }, check = { known[0].takeIf { it != "ok" } }),
+        // LR3: he looks back at an earlier position when the phone locks. After the lock the page shows the live game again.
+        s("LR3", "locked-while-looking-back", blink = true, noBase = "x", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6"); waitMove(); pass(400); val k = moves
+            setPosition(k.dropLast(4)); pass(2500); lockPhone(); awayFor(20_000); setPosition(k); startAgain(); pass(4000); waitMove(6000)
+        }, check = { newGameFound() }),
+        s("LR3", "locked-while-looking-back-and-the-page-still-does", blink = true, noBase = "x", script = {
+            pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6"); waitMove(); pass(400); val k = moves
+            setPosition(k.dropLast(4)); pass(2500); lockPhone(); awayFor(20_000); startAgain(); pass(4000); setPosition(k); pass(3000); waitMove(6000)
+        }, check = { newGameFound() }),
         // LR2: b4xa5 answered by c4xb3 has the colours of Nxa5 answered by c4xb3 en passant, which only a pawn's double step allows.
         s("LR2", "pair-that-looks-like-en-passant", clock = null, blink = true, noBase = "x", script = {
             pass(1000)

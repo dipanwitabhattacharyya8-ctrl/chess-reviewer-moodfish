@@ -8,8 +8,14 @@ package com.chess.overlay
 object KeptGame {
     const val KEEP_MS = 15 * 60_000L
 
-    /** [game] and [position] are null when no game was under way: then only the mood goes on. [engineKeep]: see `app keep` in [AppContract]. */
-    data class Kept(val game: SavedGameState?, val position: BoardSnapshot?, val engineKeep: String?, val atMs: Long)
+    /**
+     * [game] and [position] are null when no game was under way: then only the mood goes on. [engineKeep]: see `app keep` in
+     * [AppContract]. [lookBack] (LR3): he was looking back; the moves that follow [position], each with the position after it.
+     */
+    data class Kept(
+        val game: SavedGameState?, val position: BoardSnapshot?, val engineKeep: String?, val atMs: Long,
+        val lookBack: List<Pair<String, BoardSnapshot>> = emptyList()
+    )
 
     private var kept: Kept? = null
 

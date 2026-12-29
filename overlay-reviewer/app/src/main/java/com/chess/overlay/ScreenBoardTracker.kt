@@ -213,7 +213,7 @@ class ScreenBoardTracker(
     private var pendingBoardSignature: String? = null
     private var lastFrameBoardBounds: Rect? = null
     /** F4: moves taken off by a look back (or a takeback), with their positions, until another move is played. */
-    private val lookBackTail = ArrayList<Pair<String, BoardSnapshot>>()
+    private val lookBackTail = ArrayList<Pair<String, BoardSnapshot>>(kept?.lookBack.orEmpty())
     /** F6: the last picture of the screen, to look at again when no new one comes while something waits on it. */
     @Volatile private var lastPicture: Bitmap? = null
     private var stillRecheckLogged: String? = null
@@ -629,8 +629,8 @@ class ScreenBoardTracker(
             val position = currentSnapshot
             when {
                 gameOver || gameResigned -> KeptGame.Kept(null, null, engine.keep, now)
-                position != null && moveList.isNotEmpty() -> KeptGame.Kept(buildSavedState(), position, engine.keep, now)
-                pendingSavedGame != null -> KeptGame.Kept(pendingSavedGame, pendingSavedSnapshot, engine.keep, now)
+                position != null && moveList.isNotEmpty() -> KeptGame.Kept(buildSavedState(), position, engine.keep, now, lookBackTail.toList())
+                pendingSavedGame != null -> KeptGame.Kept(pendingSavedGame, pendingSavedSnapshot, engine.keep, now, lookBackTail.toList())
                 else -> KeptGame.Kept(lastLostGame?.takeIf { !it.resultLogged }, lastLostSnapshot, engine.keep, now)
             }
         }
