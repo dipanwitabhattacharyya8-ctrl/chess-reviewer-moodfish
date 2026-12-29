@@ -24,6 +24,8 @@ object OwnSite {
     const val FIFTY = "b1c3 g8f6 g1f3 h8g8 f3e5 f6e4 c3a4 b8c6 a4b6 e4c5 b6d5 c5e4 e5f3 g8h8 d5f4 c6b4 f3g5 a8b8 f4g6 b8a8 h1g1 h8g8 g6e5 e4d6 g1h1 g8h8 e5d3 b4c6 g5e6 d6b5 e6g5 b5d4 g5h3 c6a5 d3b4 a5c6 b4d5 d4b3 d5c3 b3a5 h3g1 a8b8 c3a4 c6e5 a4b6 a5b3 g1f3 b8a8 b6d5 e5c6 f3h4 b3a5 h4f5 c6b4 d5e3 b4d5 e3c4 d5f4 f5g3 a5c6 c4e3 a8b8 e3d5 f4h5 h1g1 c6b4 g1h1 h5f6 d5f4 b8a8 g3e4 b4c6 f4h5 c6b8 e4g5 f6g8 h1g1 g8h6 h5g3 h6f5 g3e4 f5h4 e4c3 h4f5 c3a4 f5g3 g5e4 h8g8 a4c5 g3h5 c5a6 g8h8 e4g3 h5f4 g3e4 f4d5 g1h1 d5b4 a6c5"
     /** White is left with the king alone; then White moves once more, so it is Black's clock that runs. */
     const val WHITE_KING_ALONE = "a2a3 e7e5 e2e4 f8a3 c2c4 a3b2 h2h4 b2c1 a1a6 c1d2 d1d2 b7a6 f1d3 d8h4 g1h3 h4e4 d3e2 e4g2 d2d3 g2h1 h3g1 h1g1 e1d2 g1f2 d3e4 f2e2 d2c1 e2c4 c1b2 c4e4 b2c1 e4b1 c1b1"
+    /** The last pawn becomes a knight: king and knight against king, the only dead draw that no capture makes. */
+    const val KNIGHTED = "b2b4 c7c6 e2e4 b7b5 f1b5 c6b5 c1b2 b8a6 b2g7 f8g7 e1e2 f7f6 b1c3 a6b4 c3b5 b4c2 b5a7 c2a1 d1a1 a8a7 a1f6 a7a2 f6g7 a2d2 e2d2 d8c7 g7e7 g8e7 f2f3 c7h2 h1h2 h8f8 h2h7 f8f3 g1f3 d7d5 e4d5 e8d8 h7e7 d8e7 d2e2 c8f5 g2g4 f5g4 e2e1 g4f3 e1d2 e7d6 d2e1 f3e2 e1e2 d6e7 d5d6 e7f8 d6d7 f8g8 d7d8n"
     private val PLAYED_ON = "b3b4 d3d4 b4b5 d4d5 b5b6 f4e5 b6b7 d5d6".split(" ")
     const val OPENING = "e2e4 e7e5 g1f3 b8c6"
 
@@ -249,6 +251,15 @@ object OwnSite {
         s("dead-draw-played-on-as-black-no-clock-then-new-game", clock = null, white = false, script = { go(DEAD); silent(2500); for (m in PLAYED_ON) { play(m); pass(2500) }; next = nextGame() }, check = { dead() ?: next }),
         // ... the last capture is taken back and the game ends another way: that result takes the draw's place
         s("dead-draw-taken-back", clock = null, script = { go(DEAD); pass(3000); setPosition(moves.dropLast(2)); pass(4000); go("c2b2 d4d5 b2c3"); over("$N resigned. You win!") }, check = { oneGame("Moodfish won/resignation") }),
+        // ... they play on, and he goes back to an earlier position of the same dead draw, and forward again: still over
+        s("dead-draw-played-on-then-back", clock = null, script = { go(DEAD); silent(2500); for (m in PLAYED_ON.take(4)) { play(m); pass(2500) }; val all = moves; setPosition(all.dropLast(2)); pass(8000); setPosition(all); pass(6000) }, check = { dead() }),
+        s("dead-draw-played-on-then-back-as-black", white = false, script = { go(DEAD); silent(2500); for (m in PLAYED_ON.take(5)) { play(m); pass(2500) }; val all = moves; setPosition(all.dropLast(4)); pass(8000); setPosition(all); pass(6000) }, check = { dead() }),
+        // ... and a king held over one square and put on another in it: still over
+        s("dead-draw-played-on-and-held", clock = null, script = { go(DEAD); silent(2500); drag = "b3b4"; pass(3000); drag = null; play("b3a4"); pass(6000); play("d3d4"); pass(6000); play("a4b4"); pass(3000); play("d4d3"); pass(6000) }, check = { dead() }),
+        // ... a pawn that became a knight: a queen read as a knight looks the same, so the board alone doesn't end it, the page's words do
+        s("dead-draw-by-a-new-knight-no-words", clock = null, script = { go(KNIGHTED); silent(4000); play("g8f7"); arrowNow(); pass(2000) },
+            check = { if (results().isNotEmpty()) "ended on a new knight alone: ${results()}" else if (shownMove() == null) "no arrow any more" else null }),
+        s("dead-draw-by-a-new-knight", script = { go(KNIGHTED); over("Neither side can checkmate: draw.") }, check = { noted("Draw", "insufficient material") }),
         // ... he only holds his king over the last pawn and plays something else: the game goes on, with arrows
         s("dead-draw-only-held", clock = null, white = false, script = {
             go(DEAD.substringBeforeLast(" ")); arrowNow(); drag = "d4d3"; pass(3000); drag = null; pass(1500); play("d4d5"); pass(1500); play("b3c3"); arrowNow()

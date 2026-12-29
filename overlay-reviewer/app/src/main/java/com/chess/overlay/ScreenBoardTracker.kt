@@ -913,8 +913,15 @@ class ScreenBoardTracker(
         return true
     }
 
+    /** OW-6: they played on after a dead draw, and this position from before is as dead: the game stays over. */
+    private fun staysOver(earlier: BoardSnapshot) = gameEndedOnBoard && ChessBoardState.hasTooFewPieces(earlier.board)
+
     private fun checkAndHandleTerminal(snapshot: BoardSnapshot): Boolean {
-        val outcome = ChessBoardState.getTerminalOutcome(snapshot)
+        var outcome = ChessBoardState.getTerminalOutcome(snapshot)
+        // OW-6: a new queen that was read as a knight or a bishop must not end a won game: after such a promotion only the page says "draw".
+        if (outcome == GameOutcome.DEAD_DRAW && moveList.any { it.length == 5 && it[4] in "nb" }) {
+            outcome = if (ChessBoardState.hasAnyLegalMove(snapshot)) GameOutcome.NONE else GameOutcome.STALEMATE
+        }
         if (outcome == GameOutcome.NONE) return false
 
         gameOver = true
@@ -1542,6 +1549,11 @@ class ScreenBoardTracker(
             }
             val restored = history.last()
             currentSnapshot = restored
+            if (staysOver(restored)) {
+                UciLogger.log("UNDO_STILL_OVER plies=${moveList.size}")
+                OverlayService.instance?.clearReview()
+                return
+            }
             gameOver = false
             gameEndedOnBoard = false
             gameResigned = false
@@ -1651,7 +1663,7 @@ class ScreenBoardTracker(
                 history.removeLast()
                 moveList.removeAt(moveList.lastIndex)
                 currentSnapshot = before
-                if (gameEndedOnBoard) {
+                if (gameEndedOnBoard && !staysOver(before)) {
                     // The held piece gave mate, stalemate or too few pieces there: the game never ended. As after a takeback (G9).
                     gameOver = false
                     gameEndedOnBoard = false
