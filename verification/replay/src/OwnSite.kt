@@ -257,7 +257,7 @@ object OwnSite {
         // ... and a king held over one square and put on another in it: still over
         s("dead-draw-played-on-and-held", clock = null, script = { go(DEAD); silent(2500); drag = "b3b4"; pass(3000); drag = null; play("b3a4"); pass(6000); play("d3d4"); pass(6000); play("a4b4"); pass(3000); play("d4d3"); pass(6000) }, check = { dead() }),
         // ... a pawn that became a knight: a queen read as a knight looks the same, so the board alone doesn't end it, the page's words do
-        s("dead-draw-by-a-new-knight-no-words", clock = null, script = { go(KNIGHTED); silent(4000); play("g8f7"); arrowNow(); pass(2000) },
+        s("dead-draw-by-a-new-knight-no-words", clock = null, script = { go(KNIGHTED); silent(4000); play("g8g7"); arrowNow(); pass(2000) },
             check = { if (results().isNotEmpty()) "ended on a new knight alone: ${results()}" else if (shownMove() == null) "no arrow any more" else null }),
         s("dead-draw-by-a-new-knight", script = { go(KNIGHTED); over("Neither side can checkmate: draw.") }, check = { noted("Draw", "insufficient material") }),
         // ... he only holds his king over the last pawn and plays something else: the game goes on, with arrows
