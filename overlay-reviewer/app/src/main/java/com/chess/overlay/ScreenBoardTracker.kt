@@ -1915,7 +1915,7 @@ class ScreenBoardTracker(
                 resumeReason = "continued by ${move.uci}"
             } else {
                 // While the phone was locked and the overlay gone, both sides may have moved.
-                if (saved !== kept?.game) return false
+                if (saved !== kept?.game && savedSnap !== kept?.lookBack?.lastOrNull()?.second) return false // LR3: or from the live game he had looked back from
                 val (first, second, _) = vision.inferNextBoardForTwoMoves(savedSnap.board, detected, saved.userIsWhite, savedSnap.sideToMoveIsWhite) ?: return false
                 resumedMoves.add(first.uci)
                 resumedMoves.add(second.uci)
@@ -2331,8 +2331,9 @@ class ScreenBoardTracker(
             if ((myReset || oppReset) && myCurr >= initMs - 1_000L && oppCurr >= initMs - 1_000L) {
                 return true
             }
-            // LR1: with added seconds a clock can stand well above the start; in the next game it falls back to it.
-            val fellBack = listOfNotNull(myEstPrev, oppLastClockMs).any { it > initMs + resetDropThreshold }
+            // LR1: with added seconds a clock can stand well above the start; in the next game it falls back to it. Not while he
+            // steps back through the game: a page that shows the clocks of that moment has them at the start there too.
+            val fellBack = lookBackTail.isEmpty() && listOfNotNull(myEstPrev, oppLastClockMs).any { it > initMs + resetDropThreshold }
             if (fellBack && kotlin.math.abs(myCurr - initMs) <= 1_000L && kotlin.math.abs(oppCurr - initMs) <= 1_000L) {
                 return true
             }

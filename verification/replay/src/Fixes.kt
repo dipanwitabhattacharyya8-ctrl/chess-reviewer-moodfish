@@ -2100,6 +2100,31 @@ object Fixes {
         pass(1500); newGame()
     }
 
+    /** A game with added seconds, his turn, both clocks read well above the start. */
+    private fun Game.clocksAboveTheStart() {
+        pass(1000)
+        for (m in listOf("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6") + (if (userWhite) emptyList() else listOf("d2d3"))) {
+            if (pos.white == userWhite) waitMove(); pass(900); play(m); running = false
+            if (moves.size >= 4) { myMs = 70_000; oppMs = 70_000 } // the app has read the start value before
+        }
+        pass(900); waitMove(); pass(400)
+    }
+
+    private fun Game.stepsBackToTheStart() {
+        clocksAboveTheStart(); val k = moves
+        for (n in 1..5) { setPosition(k.dropLast(n)); pass(700) }
+        myMs = 60_000; oppMs = 60_000; setPosition(emptyList()); pass(1500)
+        myMs = 70_000; oppMs = 70_000; setPosition(k); pass(4500); waitMove(6000)
+    }
+
+    /** He looks four moves back when the phone locks; [meanwhile] is played before the overlay starts again. */
+    private fun Game.lockedWhileBack(vararg meanwhile: String) {
+        pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6"); if (!userWhite) { play(meanwhile[0]); pass(900) }
+        waitMove(); pass(400); val k = moves
+        setPosition(k.dropLast(4)); pass(2500); lockPhone(); awayFor(20_000)
+        setPosition(k + meanwhile.drop(if (userWhite) 0 else 1)); startAgain(); pass(4000); waitMove(6000)
+    }
+
     /** The last read before the app is frozen. */
     private fun lastRead(): List<Spec> = listOf(
         // LR1: with added seconds both clocks can stand above their start, so in the next game they fall instead of rising.
@@ -2128,6 +2153,16 @@ object Fixes {
             pass(1000); line("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6", "d2d3"); waitMove(); pass(300); play("f8c5"); pass(1200)
             val k = moves; setPosition(k.dropLast(3)); pass(2100); setPosition(k); pass(100); play("c2c3"); pass(5000); waitMove(6000)
         }, check = { newGameFound() }),
+        // LR1: he steps back to the start on a page that shows the clocks of that moment: both stand at the start, but it is no new game.
+        s("LR1", "steps-back-to-the-start-white", clock = 60_000, inc = 5000, blink = true, noBase = "x", script = { stepsBackToTheStart() }, check = { newGameFound() }),
+        s("LR1", "steps-back-to-the-start-black", clock = 60_000, inc = 5000, white = false, blink = true, noBase = "x", script = { stepsBackToTheStart() }, check = { newGameFound() }),
+        s("LR1", "next-game-after-steps-back", clock = 60_000, inc = 5000, blink = true, noBase = "x", script = {
+            clocksAboveTheStart(); val k = moves; for (n in 1..3) { setPosition(k.dropLast(n)); pass(700) }
+            newGame(); pass(5000); waitMove(6000)
+        }, check = { newGameFound() }),
+        // LR3: both sides moved while the phone was locked and he had been looking back.
+        s("LR3", "locked-while-looking-back-and-two-moves", blink = true, noBase = "x", script = { lockedWhileBack("d2d3", "f8c5") }, check = { newGameFound() }),
+        s("LR3", "locked-while-looking-back-and-two-moves-black", white = false, blink = true, noBase = "x", script = { lockedWhileBack("d2d3", "f8c5", "c2c3") }, check = { newGameFound() }),
         // LR2: b4xa5 answered by c4xb3 has the colours of Nxa5 answered by c4xb3 en passant, which only a pawn's double step allows.
         s("LR2", "pair-that-looks-like-en-passant", clock = null, blink = true, noBase = "x", script = {
             pass(1000)
