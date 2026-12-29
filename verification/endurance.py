@@ -84,6 +84,17 @@ def board_place(state: str) -> tuple[int, int, float] | None:
     return left, top, (right - left) / 8
 
 
+def out_of_time(log: str) -> bool:
+    """Has a clock really run out where the app says so? Its last reading before 0:00 must have been 3 seconds or less."""
+    side = re.search(r"CLOCK_ZERO_TIMEOUT side=(MY|OPP)", log)
+    if not side:
+        return False
+    read = [int(x) for x in re.findall(rf"CLOCK_OCR [^\n]*\b{side[1].lower()}=(\d+)ms", log[:side.start()])]
+    while read and read[-1] == 0:
+        read.pop()
+    return bool(read) and read[-1] <= 3000
+
+
 class Page(http.server.SimpleHTTPRequestHandler):
     next_query, result = "", "YW-R"
 
@@ -398,15 +409,19 @@ class Run:
             if mine:
                 asked = time.monotonic()
                 clock_left = seconds or 600
-                m = self.wait(rf"SHOW_MOVE (\S+) plies={board.ply()}\b|RESIGN_SHOWN", start, min(clock_left + 20, 260))
+                m = self.wait(rf"SHOW_MOVE (\S+) plies={board.ply()}\b|RESIGN_SHOWN|CLOCK_ZERO_TIMEOUT", start, min(clock_left + 20, 260))
                 waited = time.monotonic() - asked
                 if m and m[0] == "RESIGN_SHOWN":
                     result_from = since
                     row["end"] = "resigned"
                     break
-                if not m:
+                if m and m[0] == "CLOCK_ZERO_TIMEOUT" and out_of_time(p.events.text[start:]):
+                    result_from = since                    # lost or won on time: no move is due any more
+                    row["end"] = "time out"
+                    break
+                if not m or m[0] == "CLOCK_ZERO_TIMEOUT":  # a clock taken for 0:00 with time left is a fault as well
                     row["missed"] += 1
-                    row["end"] = f"no move at ply {board.ply()}"
+                    row["end"] = f"no move at ply {board.ply()}" + (" (a clock read as 0:00)" if m else "")
                     break
                 row["wait_max"] = max(row["wait_max"], round(waited, 1))
                 move = chess.Move.from_uci(m[1])

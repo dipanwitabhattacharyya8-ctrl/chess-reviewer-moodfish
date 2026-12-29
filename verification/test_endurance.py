@@ -42,6 +42,17 @@ class Endurance(unittest.TestCase):
         run.say = lambda text: None
         return run
 
+    def test_a_game_lost_on_time_waits_for_no_move(self):
+        """Game 225 of the six hours of 29 December 2026: 0:00.3 left, one more move, 0:00. The app wrote the result down; the check called it a missed move."""
+        clock = "2026-12-29 07:06:59.112 CLOCK_OCR opp=28000ms('0:28') | my={}ms('0:00.3') | strips=top(966..1173) bot(2613..2820)\n"
+        out = clock.format(0) + "2026-12-29 07:06:59.863 CLOCK_ZERO_TIMEOUT side=MY(Moodfish) raw='0:00' opp='0:27' trigger=turn_clock\n"
+        self.assertTrue(endurance.out_of_time(clock.format(800) + clock.format(300) + out))
+        self.assertFalse(endurance.out_of_time(clock.format(41000) + out), "read as 0:00 with 41 seconds left: a fault")
+        self.assertFalse(endurance.out_of_time(out), "never read before")
+        self.assertFalse(endurance.out_of_time(clock.format(300)), "nothing said")
+        opp = out.replace("side=MY(Moodfish)", "side=OPP")
+        self.assertFalse(endurance.out_of_time(clock.format(300) + opp), "the opponent still had 28 seconds")
+
     def test_the_board_is_tapped_where_the_app_says_it_is(self):
         phone = Phone(state='{"plies":0,"place":"0,900,1220,2120"}')
         run = self.run_of(phone)
