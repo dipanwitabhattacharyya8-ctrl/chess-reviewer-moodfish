@@ -1151,10 +1151,12 @@ def test_app_flow(dev: Device) -> List[Dict]:
         ],
     })
 
-    # 6 s startpos with running clocks (9:30 / 9:25)
+    # 6 s startpos with running clocks (8:50 / 8:45). They must stand below what the app read last (9:40 / 9:35 less the time since then),
+    # as in a game going on: a clock more than 5 s above its last reading is another game (F24, clocksOfAnotherGame). With 9:30 / 9:25
+    # that held only when less than 15 s had passed; on 30 December 2026 it was 31 s, and the app rightly began a new game.
     l_6s = len(dev.read_log())
-    dev.open_url(f"{BASE_URL}?tc=10+0&my=9:30.0&opp=9:25.0&ts={int(time.time() * 1000)}_mg6s", 6.2)
-    dev.open_url(f"{BASE_URL}?tc=10+0&my=9:30.0&opp=9:25.0&moves=e2e4,e7e5,g1f3,b8c6,d2d3,d7d6&ts={int(time.time() * 1000)}_mg6sb", 2.0)
+    dev.open_url(f"{BASE_URL}?tc=10+0&my=8:50.0&opp=8:45.0&ts={int(time.time() * 1000)}_mg6s", 6.2)
+    dev.open_url(f"{BASE_URL}?tc=10+0&my=8:50.0&opp=8:45.0&moves=e2e4,e7e5,g1f3,b8c6,d2d3,d7d6&ts={int(time.time() * 1000)}_mg6sb", 2.0)
     dev.play("b1c3", 0.8)
     res_8 = dev.play_opp_until_go("f8e7", "e2e4 e7e5 g1f3 b8c6 d2d3 d7d6 b1c3 f8e7", l_6s)
     ok_p8 = res_8["kept"]

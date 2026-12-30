@@ -1,4 +1,13 @@
-# STATE: Moodfish app 2.0.0, the last app (30 December 2026: on both phones, `main`, tag `v2.0.0`)
+# STATE: Moodfish app 2.0.1, one file for everything (30 December 2026)
+
+**2.0.1 is 2.0.0 with its brain and its newest engine inside, nothing else** (the owner's words, 30 December, 12:01 and 12:02: "You downloaded once and forget about it, right? None of the extra steps, right?", "I have lots of storage. Use."). Branch `t3/one-file`, app code dd0777d, versionCode 10.
+- At the first start the app copies its own brain to its place, checked by SHA-256 (`EngineInstaller.installOwnBrain`); a phone that has a brain keeps it. Game rules, engine (932357d) and signature are those of 2.0.0.
+- APK 1,332,433,794 bytes, SHA-256 `761e8eadc4af29a5914fa997a3e6ae820ef99efaea73783b9d656cce61f8d5f2`, certificate `812004c9...`, no INTERNET permission. On the owner's Google Drive since 12:50, downloaded again as a stranger: byte for byte the same.
+- PC: 237 unit tests, 393 fix replays with 0 bad, 120 random games exactly as 2.0.0. OnePlus, fresh install: first start (also killed at 286 MB copied and opened again), arrows, settings, nothing kept, its own brain (all pass), 15 locks with 0 wrong, check suite: 22 of 23, the one failure lay in the test's own clocks (`MG_startpos_6s`: 9:30 more than 5 s above the last reading; repeated 6 times with clocks of a running game: kept each time; 3 times late: another game, as designed). The whole suite is run again with the repaired test.
+- Not checked: updating 2.0.0 to 2.0.1 on a phone (only the signature is the same), an install from a browser with Play Protect, other phones, the six-hour run.
+- On the phones: OnePlus 2.0.1; the owner's Xiaomi still 2.0.0 (`main`, tag `v2.0.0`).
+
+What follows is the paper of 2.0.0; everything in it but the size, the files and the way to install holds for 2.0.1.
 
 1. The app is finished and frozen: `FROZEN.md`. Everything new comes as an engine file: engine repo `moodfish`, branch `engine`, `ENGINE-UPDATE.md`, one command `tools/make_engine_file.py`.
 2. APK 2.0.0 (versionCode 9), 532,702,219 bytes, SHA-256 `cc32336ea36a8036a5eeac331805b281b09cbadf82a9770323c225f013aed963`, certificate `812004c9...`, no INTERNET permission. App code = 9a50e60 (OW-6: king and bishop against king ends the game on the board alone, his report of 29 December; before it c74987b with LR1 to LR4); everything after it is papers.
