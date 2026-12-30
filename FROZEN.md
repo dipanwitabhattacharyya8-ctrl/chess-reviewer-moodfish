@@ -1,6 +1,7 @@
 # The app is finished
 
-Version 2.0.0 (December 2026) is the last version of this app. New strength, style, moods, times and settings come as an
+Version 2.0.1 (30 December 2026) is the last version of this app: 2.0.0 with its brain and the newest engine inside, so that one download
+is all there is (his wish of that day). New strength, style, moods, times and settings come as an
 **engine file**, which the user installs himself with the button "Update engine". How one is made: `ENGINE-UPDATE.md` in the
 repo `moodfish`, branch `engine`. If the job is "a new engine for my app", you are in the wrong repo.
 

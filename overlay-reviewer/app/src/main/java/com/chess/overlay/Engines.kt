@@ -1,9 +1,9 @@
 package com.chess.overlay
 
 import android.content.Context
-import android.content.res.AssetManager
 import java.io.File
-import java.io.FileNotFoundException
+import java.io.IOException
+import java.io.InputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -87,18 +87,15 @@ object Engines {
         return installer.installFromPc(progress).also { forgetSeen() }
     }
 
-    private const val OWN_BRAIN = "brain"
+    /** A file of the brain inside the app; null when this app has none. */
+    private fun ownBrain(context: Context, name: String): InputStream? =
+        try { context.applicationContext.assets.open("brain/$name") } catch (_: IOException) { null }
 
     /** This phone has no brain, and the app brought one. */
     fun ownBrainWaits(context: Context): Boolean =
-        store(context).brainId() == null && context.applicationContext.assets.list(OWN_BRAIN).orEmpty().contains(Manifest.FILE)
+        store(context).brainId() == null && ownBrain(context, Manifest.FILE)?.use { true } == true
 
     /** Null when there is nothing to do. Takes long: not on the main thread. */
-    fun installOwnBrain(context: Context, progress: (Float) -> Unit = {}): EngineInstaller.Outcome? {
-        val assets = context.applicationContext.assets
-        val open = { name: String ->
-            try { assets.open("$OWN_BRAIN/$name", AssetManager.ACCESS_STREAMING) } catch (_: FileNotFoundException) { null }
-        }
-        return installer(context).installOwnBrain(open, progress).also { forgetSeen() }
-    }
+    fun installOwnBrain(context: Context, progress: (Float) -> Unit = {}): EngineInstaller.Outcome? =
+        installer(context).installOwnBrain({ ownBrain(context, it) }, progress).also { forgetSeen() }
 }

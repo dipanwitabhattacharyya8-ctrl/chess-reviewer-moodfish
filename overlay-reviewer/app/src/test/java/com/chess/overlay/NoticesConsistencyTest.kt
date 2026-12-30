@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** GE-1: THIRD_PARTY_NOTICES.md must match what Moodfish 2.0.0 ships and what the Licences card names. */
+/** GE-1: THIRD_PARTY_NOTICES.md must match what Moodfish 2.0.1 ships and what the Licences card names. */
 class NoticesConsistencyTest {
     private val main = generateSequence(File("").absoluteFile) { it.parentFile }
         .flatMap { d -> sequenceOf("src/main", "app/src/main", "overlay-reviewer/app/src/main").map { File(d, it) } }
@@ -23,7 +23,7 @@ class NoticesConsistencyTest {
         assertTrue("THIRD_PARTY_NOTICES.md must mention libmaia_qnn_jni.so", "libmaia_qnn_jni.so" in notices)
         assertFalse("THIRD_PARTY_NOTICES.md still calls itself Engine v3", "Moodfish Android Engine v3" in notices)
         assertFalse(
-            "THIRD_PARTY_NOTICES.md falsely claims PC tables are excluded from APK 2.0.0",
+            "THIRD_PARTY_NOTICES.md falsely claims PC tables are excluded from APK 2.0.1",
             "are **not** included in this package" in notices
         )
     }

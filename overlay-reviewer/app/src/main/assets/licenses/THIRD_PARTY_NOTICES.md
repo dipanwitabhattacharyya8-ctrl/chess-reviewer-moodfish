@@ -1,4 +1,4 @@
-# Third-Party Notices — Moodfish 2.0.0
+# Third-Party Notices — Moodfish 2.0.1
 
 This app bundles or runs alongside the third-party software, models, and data listed below.
 
@@ -43,7 +43,7 @@ This app bundles or runs alongside the third-party software, models, and data li
 ## 8. Allie, the new brain (`liballie_sidecar.so`)
 - **Licence:** MIT License (`Allie-MIT.txt`), for allie (commit `1cd7f7e`) with Moodfish's changes for this phone's processor.
 - **Built with:** the Rust crates `shakmaty` 0.27.3 (GNU General Public License v3.0 or later, `Stockfish-GPL-3.0.txt`), `serde`, `serde_json` and `libc` (MIT or Apache-2.0), plus transitive runtime crates in `Cargo.lock` (`arrayvec`, `bitflags`, `btoi`, `itoa`, `memchr`, `nohash-hasher`, `num-traits`, `serde_core`, `zmij`).
-- **Weights:** not part of the app; they arrive as a brain file or from the PC.
+- **Weights:** `assets/brain` (`model.safetensors`, `look.safetensors`, `strength.json`: Allie 2.2S, MIT); the app copies them into its own storage at the first start.
 
 ## 9. Qualcomm AI Engine Direct 2.42.0 (`libQnn*.so`), for the AI chip
 - **Licence:** Qualcomm's own licence; not open source.
