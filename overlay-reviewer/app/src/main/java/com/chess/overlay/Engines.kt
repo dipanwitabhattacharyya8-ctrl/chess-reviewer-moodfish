@@ -1,7 +1,9 @@
 package com.chess.overlay
 
 import android.content.Context
+import android.content.res.AssetManager
 import java.io.File
+import java.io.FileNotFoundException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -83,5 +85,20 @@ object Engines {
         val installer = installer(context)
         if (installer.waiting() == null) return null
         return installer.installFromPc(progress).also { forgetSeen() }
+    }
+
+    private const val OWN_BRAIN = "brain"
+
+    /** This phone has no brain, and the app brought one. */
+    fun ownBrainWaits(context: Context): Boolean =
+        store(context).brainId() == null && context.applicationContext.assets.list(OWN_BRAIN).orEmpty().contains(Manifest.FILE)
+
+    /** Null when there is nothing to do. Takes long: not on the main thread. */
+    fun installOwnBrain(context: Context, progress: (Float) -> Unit = {}): EngineInstaller.Outcome? {
+        val assets = context.applicationContext.assets
+        val open = { name: String ->
+            try { assets.open("$OWN_BRAIN/$name", AssetManager.ACCESS_STREAMING) } catch (_: FileNotFoundException) { null }
+        }
+        return installer(context).installOwnBrain(open, progress).also { forgetSeen() }
     }
 }

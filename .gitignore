@@ -11,6 +11,8 @@
 *.pth
 *.tflite
 *.graph
+*.safetensors
+**/assets/brain/
 *.png
 *.jpg
 *.jpeg

@@ -24,8 +24,8 @@ android {
         applicationId 'com.chess.overlay'
         minSdk 26
         targetSdk 35
-        versionCode 9
-        versionName '2.0.0'
+        versionCode 10
+        versionName '2.0.1'
 
         ndk {
             abiFilters 'arm64-v8a'
@@ -67,6 +67,11 @@ android {
 
     buildFeatures {
         viewBinding true
+    }
+
+    androidResources {
+        // The brain in assets/brain (800 MB, not in git: bin/build-app puts it there) doesn't get smaller, and stored plainly it is read quicker.
+        noCompress 'safetensors'
     }
 
     packaging {

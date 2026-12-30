@@ -283,4 +283,95 @@ class EngineInstallerTest {
     fun killedAtAnyMomentOfABrainExchange() {
         checkAll({ it.install(Phone.brainFile("allie-2.2", "weights")) }, { assertTrue(it.install(Phone.brainFile("allie-3", "new")).ok) }, 4)
     }
+
+    // ----- the brain inside the app ------------------------------------------------------------------------------------
+
+    /** What the app's `assets/brain` holds: the files of a brain file, unpacked. */
+    private fun assets(id: String = "allie-2.2", weights: String = "weights"): MutableMap<String, ByteArray> {
+        val files = LinkedHashMap<String, ByteArray>()
+        java.util.zip.ZipInputStream(ByteArrayInputStream(Phone.brainFile(id, weights))).use { z ->
+            while (true) files[(z.nextEntry ?: break).name] = z.readBytes()
+        }
+        return files
+    }
+
+    private fun own(p: Phone, files: Map<String, ByteArray>, progress: (Float) -> Unit = {}) =
+        p.installer.installOwnBrain({ files[it]?.let(::ByteArrayInputStream) }, progress)
+
+    @Test
+    fun theAppsOwnBrainIsPutInPlaceOnce() {
+        val seen = ArrayList<Float>()
+        val outcome = own(phone, assets()) { seen.add(it) }!!
+        assertTrue(outcome.detail, outcome.ok)
+        assertEquals(EngineInstaller.READY, outcome.sentence)
+        assertEquals("allie-2.2", store.brainId())
+        assertEquals("weights", File(phone.brain, "model.safetensors").readText())
+        assertFalse(File(phone.brain, "model.safetensors").canWrite())
+        assertEquals(seen.sorted(), seen)
+        assertEquals(1f, seen.last())
+        assertEquals(EngineStore.OWN, store.currentName())
+        assertFalse(File(phone.brain.path + ".part").exists())
+        assertNull(phone.installer.installOwnBrain({ throw AssertionError("read again: $it") }))
+        // The engine file of the same brain is now taken, too.
+        assertTrue(phone.install(Phone.engine("ccccccc", 4000, brain = "allie-2.2")).ok)
+    }
+
+    @Test
+    fun aBrainOnThePhoneStays() {
+        phone.pushBrain()
+        assertNull(phone.installer.installOwnBrain({ throw AssertionError("read: $it") }))
+        assertEquals("pushed model.safetensors", File(phone.brain, "model.safetensors").readText())
+        val newer = Phone(tmp())
+        assertTrue(newer.install(Phone.brainFile("allie-3", "new")).ok)
+        assertNull(own(newer, assets()))
+        assertEquals("allie-3", newer.store.brainId())
+    }
+
+    @Test
+    fun anAppWithoutABrainDoesNothing() {
+        assertNull(own(phone, emptyMap()))
+        assertNull(store.brainId())
+    }
+
+    @Test
+    fun aDamagedOwnBrainIsNeverPutInPlace() {
+        val good = assets()
+        val bad = listOf(
+            good - "model.safetensors", good - "strength.json",
+            good + ("model.safetensors" to "weighty".toByteArray()), good + ("model.safetensors" to "weight".toByteArray()),
+            good + ("model.safetensors" to "weights and more".toByteArray()), good + (Manifest.FILE to "{}".toByteArray()),
+            good + (Manifest.FILE to ByteArray(Manifest.MAX_BYTES + 1)),
+            good + (Manifest.FILE to String(good.getValue(Manifest.FILE)).replace("look.safetensors", "../look").toByteArray())
+        )
+        for ((n, files) in bad.withIndex()) {
+            val outcome = own(phone, files)!!
+            assertFalse("$n", outcome.ok)
+            assertEquals("$n: ${outcome.detail}", EngineInstaller.DAMAGED_OWN, outcome.sentence)
+            assertNull("$n", store.brainId())
+            assertFalse("$n", File(phone.brain.path + ".part").exists())
+        }
+        assertTrue(own(phone, good)!!.ok)
+    }
+
+    @Test
+    fun withoutRoomTheOwnBrainWaits() {
+        phone.space = 50L shl 20
+        val outcome = own(phone, assets())!!
+        assertEquals(EngineInstaller.NO_SPACE_OWN, outcome.sentence)
+        assertNull(store.brainId())
+        assertFalse(File(phone.brain.path + ".part").exists())
+        phone.space = Long.MAX_VALUE
+        assertTrue(own(phone, assets())!!.ok)
+    }
+
+    @Test
+    fun killedAtAnyMomentOfTheOwnBrain() {
+        checkAll({}, { assertTrue(own(it, assets())!!.ok) }, 5)
+        // Killed half way, the next look at the app puts it in place all the same.
+        for ((at, p) in everyMoment({}, { own(it, assets()) })) {
+            val again = own(p, assets())
+            assertTrue(at, again?.ok ?: true)
+            assertEquals(at, "allie-2.2", p.store.brainId())
+        }
+    }
 }

@@ -43,6 +43,9 @@ class EngineInstaller(
         const val NOT_WANTED = "Nothing was changed."
         const val FAILED_TRIAL = "This engine didn't work in a test on this phone, so the one before stays."
         const val UNREADABLE = "The file couldn't be read, so nothing was changed."
+        const val READY = "Moodfish is set up on this phone."
+        const val NO_SPACE_OWN = "This phone needs more free space for Moodfish's better brain. Until then a smaller one plays."
+        const val DAMAGED_OWN = "A part of this app is damaged, so install it again. Until then a smaller brain plays."
 
         private const val MAX_FILES = 64
         private const val MAX_ENGINE_BYTES = 2L shl 30
@@ -128,6 +131,49 @@ class EngineInstaller(
                 }
             }
         }
+    }
+
+    /**
+     * Puts the brain that came inside the app in place on a phone that has none, so that one download is all there is.
+     * [open] gives a file of the app's `assets/brain`, null when it isn't there. Null when there is nothing to do.
+     * The files are checked while they are copied, straight to their place: there is never a second copy of them.
+     */
+    fun installOwnBrain(open: (String) -> InputStream?, progress: (Float) -> Unit = {}): Outcome? = synchronized(EngineStore.installLock) {
+        store.recoverBrain()
+        if (store.brainId() != null) return null
+        val home = store.brainDir.absoluteFile.parentFile!!
+        val target = File(store.brainDir.path + ".part")
+        val outcome = try {
+            val bytes = (open(Manifest.FILE) ?: return null).use { atMost(it, Manifest.MAX_BYTES) } ?: throw Refused(DAMAGED_OWN, "manifest too large")
+            val m = Manifest.parse(String(bytes, Charsets.UTF_8))
+                ?.takeIf { it.kind == "brain" && !it.id.isNullOrEmpty() && it.files.isNotEmpty() && it.files.keys.all { f -> plain(f, false) } }
+                ?: throw Refused(DAMAGED_OWN, "manifest unreadable")
+            val total = m.files.values.sumOf { it.first }
+            home.mkdirs()
+            if (freeSpace(home) < total + SPARE) throw Refused(NO_SPACE_OWN)
+            if (!target.mkdirs()) throw IOException("can't make ${target.name}")
+            var done = 0L
+            for ((name, of) in m.files) {
+                val from = open(name) ?: throw Refused(DAMAGED_OWN, "missing: $name")
+                copyChecked(from, name, File(target, name), of) {
+                    done += it
+                    progress(0.79f * done / total.coerceAtLeast(1))
+                }
+                step("own brain: $name")
+            }
+            write(File(target, Manifest.FILE), bytes)
+            step("own brain whole")
+            switchBrain(target)
+            Outcome(true, READY)
+        } catch (e: Refused) {
+            Outcome(false, if (e.sentence == DAMAGED) DAMAGED_OWN else e.sentence, e.detail)
+        } catch (e: Exception) {
+            Outcome(false, if (freeSpace(home) < SPARE) NO_SPACE_OWN else DAMAGED_OWN, e.toString())
+        } finally {
+            target.deleteRecursively()
+        }
+        progress(1f)
+        outcome
     }
 
     private fun looksLikeZip(file: File): Boolean = try {
@@ -270,18 +316,21 @@ class EngineInstaller(
         return null
     }
 
-    /** Never writes more than the manifest's size, whatever the zip holds. */
-    private fun unpack(zip: ZipFile, entry: ZipEntry, to: File, of: Pair<Long, String>, wrote: (Int) -> Unit) {
-        to.parentFile?.mkdirs()
+    private fun unpack(zip: ZipFile, entry: ZipEntry, to: File, of: Pair<Long, String>, wrote: (Int) -> Unit) =
+        copyChecked(zip.getInputStream(entry), entry.name, to, of, wrote)
+
+    /** Never writes more than the manifest's size, whatever [source] holds, and closes it. */
+    private fun copyChecked(source: InputStream, name: String, to: File, of: Pair<Long, String>, wrote: (Int) -> Unit) {
         val digest = MessageDigest.getInstance("SHA-256")
         var left = of.first
-        zip.getInputStream(entry).use { from ->
+        source.use { from ->
+            to.parentFile?.mkdirs()
             FileOutputStream(to).use { out ->
                 val buffer = ByteArray(1 shl 16)
                 while (true) {
                     val n = from.read(buffer)
                     if (n < 0) break
-                    if (n > left) throw Refused(DAMAGED, "longer than said: ${entry.name}")
+                    if (n > left) throw Refused(DAMAGED, "longer than said: $name")
                     left -= n
                     out.write(buffer, 0, n)
                     digest.update(buffer, 0, n)
@@ -290,7 +339,7 @@ class EngineInstaller(
                 out.fd.sync()
             }
         }
-        if (left != 0L || hex(digest.digest()) != of.second) throw Refused(DAMAGED, "checksum: ${entry.name}")
+        if (left != 0L || hex(digest.digest()) != of.second) throw Refused(DAMAGED, "checksum: $name")
         to.setReadOnly()
     }
 

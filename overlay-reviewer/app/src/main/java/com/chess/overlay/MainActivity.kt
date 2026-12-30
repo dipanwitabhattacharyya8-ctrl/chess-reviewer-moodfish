@@ -52,6 +52,9 @@ class MainActivity : AppCompatActivity() {
         const val GAMES_SHOWN = 8
         const val WAIT_FOR_UPDATE = "Wait until the update is done."
 
+        @Volatile
+        var ownBrainFailed = false
+
         /** A start of the overlay takes a moment until the service is there; meanwhile it counts as running. */
         const val START_MS = 5_000L
         var startedAtMs = 0L
@@ -376,23 +379,31 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** The file the PC put there, installed when the screen opens with the overlay stopped. */
+    /**
+     * The brain that came with the app on a phone that has none, then the file the PC put there. Both are installed when the
+     * screen opens with the overlay stopped. The brain first: an engine from the PC may need it.
+     */
     private fun installWaiting() {
         val app = applicationContext
         if (reader.isShutdown) return
         reader.execute {
-            if (Engines.installer(app).waiting() == null) return@execute
+            if (!brainWaits(app) && Engines.installer(app).waiting() == null) return@execute
             runOnUiThread {
-                // A start under way installs it by itself, before its engine starts.
+                // A start under way installs the PC's file by itself, before its engine starts.
                 if (overlayUp() || capturing) return@runOnUiThread
                 Installation.shared.start { _, progress ->
-                    Engines.installWaiting(app, progress)?.also {
-                        UciLogger.log("ENGINE_INSTALL ok=${it.ok} what=[${it.sentence}] ${it.detail}")
-                    }
+                    val brain = if (brainWaits(app)) Engines.installOwnBrain(app, progress) else null
+                    if (brain?.ok == false) ownBrainFailed = true
+                    val engine = Engines.installWaiting(app, progress)
+                    listOfNotNull(brain, engine).forEach { UciLogger.log("ENGINE_INSTALL ok=${it.ok} what=[${it.sentence}] ${it.detail}") }
+                    engine ?: brain
                 }
             }
         }
     }
+
+    /** Once it has failed it isn't tried again until the app is opened anew: the same message on every look would be a nuisance. */
+    private fun brainWaits(app: Context): Boolean = !ownBrainFailed && Engines.ownBrainWaits(app)
 
     private fun goBack() {
         if (overlayUp()) {
